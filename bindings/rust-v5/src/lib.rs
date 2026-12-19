@@ -195,6 +195,74 @@ struct Extension<F> {
     function: F,
 }
 type Analyze = unsafe extern "C" fn(Raw, usize, *mut Proof) -> u32;
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CostNode {
+    pub kind: u64,
+    pub offset: u64,
+    pub count: u64,
+    pub cost: u64,
+}
+#[repr(C)]
+#[derive(Debug)]
+pub struct Explanation {
+    pub proof: Proof,
+    pub admission: u64,
+    pub continuation_bytes: u64,
+    pub continuation_upper: u64,
+    pub early_upper: u64,
+    node_count: u64,
+}
+#[repr(C)]
+struct AnalysisV2 {
+    base: Extension<Analyze>,
+    explain: unsafe extern "C" fn(Raw, usize, *mut Explanation, *mut CostNode, usize) -> u32,
+    approve_proven: unsafe extern "C" fn(Raw, *const Approval, *mut Raw) -> u32,
+}
+fn analysis_v2() -> Result<AnalysisV2, Error> {
+    let size = size_of::<AnalysisV2>();
+    let mut ext = MaybeUninit::<AnalysisV2>::uninit();
+    unsafe {
+        check(bc5_query_extension(1, 2, size, ext.as_mut_ptr().cast()))?;
+        let table = ext.assume_init();
+        if table.base.version != 2
+            || table.base.size as usize != size
+            || table.base.features & 1 == 0
+        {
+            return Err(Error::Host(1));
+        }
+        Ok(table)
+    }
+}
+impl Program {
+    pub fn explain(&self, input_bytes: usize) -> Result<(Explanation, Vec<CostNode>), Error> {
+        let table = analysis_v2()?;
+        let mut nodes = vec![CostNode::default(); self.1.instructions as usize];
+        let mut out = MaybeUninit::uninit();
+        let info = unsafe {
+            check((table.explain)(
+                self.0,
+                input_bytes,
+                out.as_mut_ptr(),
+                nodes.as_mut_ptr(),
+                nodes.len(),
+            ))?;
+            out.assume_init()
+        };
+        nodes.truncate(info.node_count as usize);
+        Ok((info, nodes))
+    }
+    /// Require a finite bound covered by the grant and all subsequent executions.
+    pub fn approve_proven(&self, a: &Approval) -> Result<Plan, Error> {
+        let table = analysis_v2()?;
+        let mut h = ptr::null_mut();
+        unsafe {
+            check((table.approve_proven)(self.0, a, &mut h))?;
+        }
+        Ok(Plan(h, a.digest, a.limits))
+    }
+}
+
 type Encode = unsafe extern "C" fn(Raw, *const NamedCell, usize, *mut u8, usize) -> u32;
 
 // Only request the function type paired with the ID in brownie_v5.h.
@@ -386,6 +454,38 @@ mod typed_tests {
             .is_err());
         p.revoke(1)?;
         assert!(matches!(plan.evaluate(&row), Err(Error::Host(5))));
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod proof_tests {
+    use super::*;
+    #[test]
+    fn guards_and_strict_plan() -> Result<(), Error> {
+        let p=Program::compile(b"rule f(n: index): i32 { if n > 7 { fail Limit }\nvar x := 0\nfor j in 0..n { x += 1 }\nreturn x }")?;
+        let (info, nodes) = p.explain(8)?;
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].count, 7);
+        assert_eq!(info.proof.bound(), p.analyze(8)?.bound());
+        let mut a = Approval {
+            digest: p.descriptor().digest,
+            generation: 1,
+            limits: Limits {
+                fuel: info.proof.fuel_upper - 1,
+                deadline_ms: 1000,
+                input_bytes: 8,
+            },
+        };
+        assert!(matches!(p.approve_proven(&a), Err(Error::Host(4))));
+        a.limits.fuel += 1;
+        let plan = p.approve_proven(&a)?;
+        assert_eq!(plan.evaluate(&p.input().index("n", 7)?)?.bits, 7);
+        a.limits.fuel -= 1;
+        assert!(matches!(
+            plan.execute(&a.limits, &7u64.to_le_bytes()),
+            Err(Error::Host(4))
+        ));
         Ok(())
     }
 }

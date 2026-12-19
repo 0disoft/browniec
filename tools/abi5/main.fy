@@ -1145,30 +1145,158 @@ fn usize times_cost(usize a,usize b){
     if(a>16000000/b){return 16000001;}
     return a*b;
 }
-fn usize iterations(ref Program p,usize pc,usize n){
-    let Inst back=p.code[pc];
-    if(back.b==2){return n;}
-    if(back.b==3 || back.b==4){
-        let usize size=switch(cells::unpack(p.constants[pc],0)){case .ok(x):{x}case .err(_):{return 16000002;}};
-        return if(back.b==3){n/size}else{size+1};
-    }
-    let Inst cmp=p.code[back.a];
-    let Inst hi=p.code[p.code[cmp.b].a];
-    let Inst lo=p.code[p.code[cmp.a].a];
-    var usize stop=n;
-    if(hi.op==1){
-        stop=switch(cells::unpack(p.constants[p.code[cmp.b].a],0)){case .ok(x):{x}case .err(_):{return 16000002;}};
-    }else if(hi.op!=30){return 16000002;}
-    var usize start=0;
-    if(lo.op==1){
-        start=switch(cells::unpack(p.constants[p.code[cmp.a].a],0)){case .ok(x):{x}case .err(_):{return 16000002;}};
-    }
-    if(stop<=start){return 0;}
-    return if(stop-start>16000000){16000001}else{stop-start};
+// Only unsigned values have an interval. The full domain also represents
+// unknown values. Saturation widens arithmetic facts instead of wrapping.
+struct Interval { usize low; usize high; }
+fn usize top(){return 18446744073709551615;}
+fn usize smaller(usize x,usize y){return if(x<y){x}else{y};}
+fn usize larger(usize x,usize y){return if(x>y){x}else{y};}
+fn usize magnitude(i64 x){
+    return switch(cells::unpack(x,0)){case .ok(v):{v}case .err(_):{top()}};
 }
-// Back edges delimit properly nested regions emitted by loop_body.
-// Forward branches count both arms. Calls reference earlier summaries.
-fn usize region_cost(ref Program p,usize start,usize end,usize n,ref usize[] costs,usize depth){
+fn usize sum_max(usize x,usize y){return if(x>top()-y){top()}else{x+y};}
+fn usize product_max(usize x,usize y){return if(y!=0 && x>top()/y){top()}else{x*y};}
+fn usize distance(usize hi,usize lo){return if(hi>lo){hi-lo}else{0};}
+fn Interval domain(u8 tag){
+    let usize high=if(tag==10){255}else if(tag==5){65535}else if(tag==11){4294967295}else{top()};
+    return Interval{.low=0,.high=high};
+}
+fn Interval intersect(Interval a,Interval b){
+    let usize lo=larger(a.low,b.low);
+    let usize hi=smaller(a.high,b.high);
+    if(lo>hi){return a;}
+    return Interval{.low=lo,.high=hi};
+}
+fn bool equivalent(Inst x,Inst y){
+    if(x.op==30 && y.op==30){return true;}
+    // Record bindings are read-only. Repeated loads must agree on the
+    // same record register, wire order, scalar type and field offset.
+    return (x.op==55 || x.op==57) && x.op==y.op && x.tag==y.tag && x.a==y.a && x.b==y.b;
+}
+fn Interval derive(ref Program p,usize pc,usize n,ref Interval[] facts){
+    let Inst x=p.code[pc];
+    let Interval full=domain(x.tag);
+    if(x.op==30){return Interval{.low=0,.high=n};}
+    if(!unsigned_type(x.tag) || x.tag>=13){return full;}
+    if(x.op==1){
+        let usize v=magnitude(p.constants[pc]);
+        return Interval{.low=v,.high=v};
+    }
+    if(x.op==17 || (x.op==26 && unsigned_type(p.code[x.a].tag))){
+        return intersect(full,facts[x.a]);
+    }
+    if(x.op==2 || x.op==3 || x.op==4 || x.op==52 || x.op==53){
+        let Interval a=facts[x.a];
+        let Interval b=facts[x.b];
+        var Interval out=full;
+        if(x.op==2){out=Interval{.low=sum_max(a.low,b.low),.high=sum_max(a.high,b.high)};}
+        if(x.op==3){out=Interval{.low=distance(a.low,b.high),.high=distance(a.high,b.low)};}
+        if(x.op==4){out=Interval{.low=product_max(a.low,b.low),.high=product_max(a.high,b.high)};}
+        if(x.op==52){out=Interval{.low=smaller(a.low,b.low),.high=smaller(a.high,b.high)};}
+        if(x.op==53){out=Interval{.low=larger(a.low,b.low),.high=larger(a.high,b.high)};}
+        return intersect(full,out);
+    }
+    return full;
+}
+// Only the false edge survives an unconditional rejection or return.
+// A guard inside a bypassable block must never narrow the enclosing scope.
+fn void narrow_guard(ref Program p,Inst cmp,ref mut Interval[] facts,ref bool[] written){
+    let usize a=cmp.a;
+    let usize b=cmp.b;
+    if(cmp.op<12 || cmp.op>16 || !unsigned_type(p.code[a].tag) || p.code[a].tag>=13){return;}
+    let Interval x=facts[a];
+    let Interval y=facts[b];
+    var Interval left=x;
+    var Interval right=y;
+    if(cmp.op==12){left=intersect(x,y);right=intersect(y,x);}
+    if(cmp.op==15 || cmp.op==16){
+        let usize delta=if(cmp.op==16){1}else{0};
+        left.high=smaller(x.high,distance(y.high,delta));
+        right.low=larger(y.low,sum_max(x.low,delta));
+    }
+    if(cmp.op==13 || cmp.op==14){
+        let usize delta=if(cmp.op==14){1}else{0};
+        left.low=larger(x.low,sum_max(y.low,delta));
+        right.high=smaller(y.high,distance(x.high,delta));
+    }
+    if(!written[a]){facts[a]=intersect(x,left);}
+    if(!written[b]){facts[b]=intersect(y,right);}
+}
+fn usize width_bound(ref Interval[] facts,usize lo,usize hi,usize n){
+    return distance(smaller(n,facts[hi].high),facts[lo].low);
+}
+struct Split { usize stop; usize cap; }
+fn Split infer(ref Program p,usize start,usize end,usize n,ref mut Interval[] facts,ref mut bool[] written){
+    var usize pc=start;
+    while(pc<end){
+        let Inst x=p.code[pc];
+        if(x.op==18 && x.a>=start){written[x.a]=true;}
+        pc+=1;
+    }
+    var Split split=Split{.stop=0,.cap=n};
+    var usize barrier=start;
+    pc=start;
+    while(pc<end){
+        let Inst x=p.code[pc];
+        var Interval v=domain(x.tag);
+        if(!written[pc]){
+            v=derive(p,pc,n,facts);
+            if(x.op==30 || ((x.op==55 || x.op==57) && p.code[x.a].op==54)){
+                var usize j=pc;
+                while(j>start){
+                    j-=1;
+                    if(equivalent(x,p.code[j])){v=intersect(v,facts[j]);break;}
+                }
+            }
+        }
+        if(x.op==58){v.high=width_bound(facts,x.a,x.b,n);}
+        // Save the initial cursor separately. Loop-carried registers must
+        // keep their full domain for expressions in the body.
+        if(x.op==19 && x.a<pc && x.b!=4){
+            let Inst cmp=p.code[x.a];
+            let Inst cursor=p.code[cmp.a];
+            let usize lo=if(cursor.op==17){facts[cursor.a].low}else{0};
+            let usize hi=if(x.b==1){facts[cmp.b].high}else{smaller(n,facts[cmp.b].high)};
+            v.high=if(x.b==3){distance(hi,lo)/magnitude(p.constants[pc])}else{distance(hi,lo)};
+        }
+        facts[pc]=v;
+        if(x.op==20 || x.op==21){
+            if(pc>=barrier && x.op==20 && x.a+1==pc && x.b<=end &&
+               ((x.b==pc+2 && (p.code[pc+1].op==33 || p.code[pc+1].op==8)) ||
+                (x.b==pc+3 && p.code[pc+1].op==1 && p.code[pc+2].op==8))){
+                let Inst cmp=p.code[x.a];
+                narrow_guard(p,cmp,facts,written);
+                if(cmp.op>=12 && cmp.op<=16){
+                    if(p.code[cmp.a].op==30 && facts[cmp.a].high<split.cap){
+                        split=Split{.stop=x.b,.cap=facts[cmp.a].high};
+                    }
+                    if(p.code[cmp.b].op==30 && facts[cmp.b].high<split.cap){
+                        split=Split{.stop=x.b,.cap=facts[cmp.b].high};
+                    }
+                }
+            }
+            barrier=larger(barrier,x.b);
+        }
+        if(x.op==19 && x.a>pc){barrier=larger(barrier,x.a);}
+        pc+=1;
+    }
+    return split;
+}
+fn usize iterations(ref Program p,usize pc,ref Interval[] facts){
+    if(p.code[pc].b==4){return magnitude(p.constants[pc])+1;}
+    let usize count=facts[pc].high;
+    if(count==top()){return 16000002;}
+    return smaller(count,16000001);
+}
+// One local summary per PC. Loop costs include nested work, so these
+// explanations are not additive. A zero-length buffer requests totals only.
+fn void explain(ref mut usize[] trace,usize pc,usize kind,usize at,usize count,usize cost){
+    if(trace.len==0){return;}
+    let usize i=pc*4;
+    trace[i]=kind;trace[i+1]=at;trace[i+2]=count;trace[i+3]=cost;
+}
+fn usize region_cost(ref Program p,usize start,usize end,ref Interval[] facts,
+    ref usize[] costs,ref mut usize[] suffix,ref mut usize[] trace,usize depth){
     if(depth>32){return 16000002;}
     var usize pc=end;
     var usize total=0;
@@ -1177,35 +1305,64 @@ fn usize region_cost(ref Program p,usize start,usize end,usize n,ref usize[] cos
         let Inst ins=p.code[pc];
         if(ins.op==19 && ins.a<pc){
             if(ins.a<start){return 16000002;}
-            let usize body=region_cost(p,ins.a,pc,n,costs,depth+1);
-            let usize count=iterations(p,pc,n);
+            let usize body=region_cost(p,ins.a,pc,facts,costs,suffix,trace,depth+1);
+            let usize count=iterations(p,pc,facts);
             let usize work=times_cost(count,plus_cost(body,1));
-            total=plus_cost(total,plus_cost(work,if(ins.b==4){0}else{2}));
+            let usize cost=plus_cost(work,if(ins.b==4){0}else{2});
+            explain(trace,pc,ins.b,p.sites[pc],count,cost);
+            total=plus_cost(total,cost);
             pc=ins.a;
         }else{
-            total=plus_cost(total,ins.price as usize);
-            if(ins.op==9){total=plus_cost(total,costs[ins.a]);}
-            if(ins.op>=60 && ins.op<=68){total=plus_cost(total,n);}
+            if(ins.op==8 || ins.op==33){total=0;}
+            if(ins.op==19){total=if(ins.a>=end){0}else{suffix[ins.a]};}
+            if((ins.op==20 || ins.op==21) && ins.b<end){total=larger(total,suffix[ins.b]);}
+            var usize local_cost=ins.price as usize;
+            if(ins.op==9){
+                local_cost=plus_cost(local_cost,costs[ins.a]);
+                explain(trace,pc,6,p.sites[pc],1,local_cost);
+            }
+            if(ins.op>=60 && ins.op<=68){
+                let usize bytes=facts[ins.a].high;
+                local_cost=plus_cost(local_cost,bytes);
+                explain(trace,pc,5,p.sites[pc],bytes,local_cost);
+            }
+            total=plus_cost(total,local_cost);
         }
+        suffix[pc]=total;
     }
     return total;
 }
-struct Proof { usize bound; usize ranges; usize slices; usize records; usize bounded; usize reductions; usize masks; usize fields; }
-fn Proof analyze(ref Program p,usize n){
-    var Proof out=Proof{.bound=0,.ranges=0,.slices=0,.records=0,.bounded=0,.reductions=0,.masks=0,.fields=0};
+struct Proof { usize bound; usize ranges; usize slices; usize records; usize bounded; usize reductions; usize masks; usize fields; usize admission; usize cap; usize continuation; usize early; }
+fn Proof analyze(ref Program p,usize n,ref mut usize[] trace){
+    let Interval unknown=domain(0);
+    var Interval[4096] facts=[unknown;4096];
+    var bool[4096] written=[false;4096];
+    var usize[4096] suffix=[0;4096];
+    var Proof out=Proof{.bound=0,.ranges=0,.slices=0,.records=0,.bounded=0,.reductions=0,.masks=0,.fields=0,.admission=0,.cap=n,.continuation=0,.early=0};
     var usize[128] costs=[0;128];
     var usize f=0;
     while(f<p.functions){
         let Function fun=p.fnlist[f];
         let usize end=if(f+1==p.functions){p.count}else{p.fnlist[f+1].start};
-        let usize cost=region_cost(p,fun.start+fun.count,end,n,ref costs[..],0);
+        let Split split=infer(p,fun.start,end,n,ref mut facts[..],ref mut written[..]);
+        // Oversized rows can only reach the rejecting prefix. Only charge
+        // the full body alongside the surviving input ceiling.
+        if(f==p.entry && split.stop!=0){
+            out.cap=split.cap;
+            let usize prefix=region_cost(p,fun.start+fun.count,split.stop,ref facts[..],ref costs[..],ref mut suffix[..],trace,0);
+            out.early=plus_cost(1+(n+31)/32,prefix);
+        }
+        let usize cost=region_cost(p,fun.start+fun.count,end,ref facts[..],ref costs[..],ref mut suffix[..],trace,0);
         costs[f]=cost;
         f+=1;
     }
     let Function entry=p.fnlist[p.entry];
     let bool binary=entry.count==1 && p.code[entry.start].tag==7;
     let usize admission=1+if(binary){(n+31)/32}else{entry.count};
-    out.bound=plus_cost(admission,costs[p.entry]);
+    out.admission=admission;
+    let usize entry_fee=if(binary){1+(out.cap+31)/32}else{admission};
+    out.continuation=plus_cost(entry_fee,costs[p.entry]);
+    out.bound=larger(out.early,out.continuation);
     var usize i=0;
     while(i<p.count){
         let Inst ins=p.code[i];
@@ -1406,7 +1563,9 @@ fn i32 main(){
     discard execute(ref p,data,1,1,1,0,r_view,base_view,lengths_view,present_view,stack_view);
     unsafe{bc5_marker(4)};
     discard migration::convert(data,1);
+    var usize[1] trace=[0;1];
+    let ref mut usize[] view_trace=ref mut trace[..0];
     unsafe{bc5_marker(5)};
-    discard analyze(ref p,1);
+    discard analyze(ref p,1,view_trace);
     return 0;
 }

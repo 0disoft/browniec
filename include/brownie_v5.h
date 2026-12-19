@@ -79,6 +79,21 @@ typedef struct {
     uint32_t (*encode)(const bc5_image *,const bc5_named_cell *,size_t count,
                        uint8_t *out,size_t capacity);
 } bc5_input_v1;
+/* SDK 3.5 analysis v2. A node's local cost includes nested work.
+   Allocate descriptor.instructions nodes. Counts for while include
+   the final check. Sentinel values apply to cost and loop count. */
+enum bc5_cost_kind { BC5_RANGE=1, BC5_SLICE, BC5_RECORD, BC5_WHILE, BC5_REDUCTION, BC5_CALL };
+typedef struct { uint64_t kind,offset,count,cost; } bc5_cost_node;
+typedef struct {
+    bc5_proof proof;
+    uint64_t admission,continuation_bytes,continuation_upper,early_upper,node_count;
+} bc5_explanation;
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*analyze)(const bc5_image *,size_t,bc5_proof *);
+    uint32_t (*explain)(const bc5_image *,size_t,bc5_explanation *,bc5_cost_node *,size_t);
+    uint32_t (*approve_proven)(bc5_image *,const bc5_approval *,bc5_plan **);
+} bc5_analysis_v2;
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out);
 uint32_t bc_get_api_v5(uint32_t,size_t,bc5_api *);
 #ifdef __cplusplus

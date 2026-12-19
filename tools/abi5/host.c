@@ -17,7 +17,7 @@ struct bc5_image {
     program body;
     uint8_t source[];
 };
-struct bc5_plan { bc5_image *image; bc5_approval grant; };
+struct bc5_plan { bc5_image *image; bc5_approval grant; uint64_t minimum_fuel; };
 
 static _Thread_local const bc5_plan *active;
 uint32_t bc5_stopped(void){
@@ -80,6 +80,7 @@ static uint32_t approve(bc5_image *image,const bc5_approval *a,bc5_plan **out){
     atomic_fetch_add(&image->refs,1);
     p->image=image;
     p->grant=*a;
+    p->minimum_fuel=0;
     *out=p;
     return BC5_OK;
 }
@@ -94,7 +95,7 @@ uint32_t bc5_execute_mode(uint32_t mode,bc5_plan *plan,const bc5_limits *l,const
     if(!plan || !l || (!input && n) || !out)return BC5_ARGUMENT;
     bc5_image *im=plan->image;
     bc5_approval a=plan->grant;
-    if(!valid(&im->desc,*l) || l->fuel>a.limits.fuel || l->deadline_ms>a.limits.deadline_ms ||
+    if(!valid(&im->desc,*l) || l->fuel<plan->minimum_fuel || l->fuel>a.limits.fuel || l->deadline_ms>a.limits.deadline_ms ||
        l->input_bytes>a.limits.input_bytes || n>l->input_bytes)return BC5_DENIED;
     if(a.generation<=atomic_load(&im->revoked))return BC5_REVOKED;
     uint64_t now=bc_runtime_engine_monotonic_ticks(),duration=l->deadline_ms*10000;
@@ -128,13 +129,45 @@ uint32_t bc5_execute_mode(uint32_t mode,bc5_plan *plan,const bc5_limits *l,const
 static uint32_t execute(bc5_plan *p,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
     return bc5_execute_mode(0,p,l,input,n,out);
 }
-uint32_t bc5_analyze(const bc5_image *im,size_t n,bc5_proof *out){
+static uint32_t analyze_image(const bc5_image *im,size_t n,bc5_explanation *out,
+                              bc5_cost_node *nodes,size_t capacity){
     if(!im || !out || n>BC5_INPUT_MAX)return BC5_ARGUMENT;
     const bc5_descriptor *d=&im->desc;
     if(!(d->count && d->fields[0].type==BC5_BYTES) && n!=8*d->count)return BC5_ARGUMENT;
-    __auto_type v=V5(&im->body,n);
-    *out=(bc5_proof){v.f_0,v.f_1,v.f_2,v.f_3,v.f_4,v.f_5,v.f_6,v.f_7,bc5_width()};
+    if(nodes && capacity<d->instructions)return BC5_LIMIT;
+    size_t words=nodes?4*d->instructions:0;
+    uintptr_t *scratch=nodes?calloc(words,sizeof *scratch):NULL;
+    if(nodes && !scratch)return BC5_LIMIT;
+    __auto_type v=V5(&im->body,n,(fy_mut_usize_slice){scratch,words});
+    *out=(bc5_explanation){{v.f_0,v.f_1,v.f_2,v.f_3,v.f_4,v.f_5,v.f_6,v.f_7,bc5_width()},
+                           v.f_8,v.f_9,v.f_10,v.f_11,0};
+    for(size_t i=0;i<words;i+=4){
+        if(scratch[i])nodes[out->node_count++]=(bc5_cost_node){
+            scratch[i],scratch[i+1],scratch[i+2],scratch[i+3]};
+    }
+    free(scratch);
     return BC5_OK;
+}
+uint32_t bc5_analyze(const bc5_image *im,size_t n,bc5_proof *out){
+    if(!out)return BC5_ARGUMENT;
+    bc5_explanation report;
+    uint32_t status=analyze_image(im,n,&report,NULL,0);
+    if(!status)*out=report.proof;
+    return status;
+}
+static uint32_t explain(const bc5_image *im,size_t n,bc5_explanation *out,
+                        bc5_cost_node *nodes,size_t capacity){
+    if(!nodes)return BC5_ARGUMENT;
+    return analyze_image(im,n,out,nodes,capacity);
+}
+static uint32_t approve_proven(bc5_image *im,const bc5_approval *a,bc5_plan **out){
+    if(!im || !a || !out)return BC5_ARGUMENT;
+    bc5_proof proof;
+    if(bc5_analyze(im,a->limits.input_bytes,&proof) || proof.fuel_upper>a->limits.fuel)
+        return BC5_DENIED;
+    uint32_t status=approve(im,a,out);
+    if(!status)(*out)->minimum_fuel=proof.fuel_upper;
+    return status;
 }
 static uint32_t migrate(const uint8_t *src,size_t n,uint8_t *out,size_t cap,size_t *written,bc5_result *diag){
     if(!src || !n || !out || !written || !diag)return BC5_ARGUMENT;
@@ -195,9 +228,16 @@ static uint32_t encode(const bc5_image *im,const bc5_named_cell *cells,size_t co
 }
 
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out){
-    if(!out || version!=1)return BC5_ARGUMENT;
+    if(!out)return BC5_ARGUMENT;
     const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|BC5_FEATURE(BC5_EXT_EXECUTION)|
                             BC5_FEATURE(BC5_EXT_INPUT);
+    if(id==BC5_EXT_ANALYSIS && version==2){
+        if(capacity<sizeof(bc5_analysis_v2))return BC5_LIMIT;
+        const bc5_analysis_v2 ext={{2,sizeof ext,features},bc5_analyze,explain,approve_proven};
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
+    if(version!=1)return BC5_ARGUMENT;
 #define PUBLISH(table,fn) do { \
     if(capacity<sizeof(table))return BC5_LIMIT; \
     const table ext={{1,sizeof(table),features},fn}; \

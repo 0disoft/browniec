@@ -1,4 +1,4 @@
-# Brownie C 3.4.0 rule SDK
+# Brownie C 3.5.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,68 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Path-sensitive Fuel analysis in 3.5
+
+```sh
+bin/brownie analyze examples/ledger.brc --explain
+bin/brownie prepare examples/ledger.brc --output review --require-proof --input-bytes 261
+```
+
+The analyzer tracks unsigned and index intervals for literals, immutable
+bindings, input length, repeated fields of the same record, checked
+addition, subtraction and multiplication, min/max and unsigned conversions.
+Only dominating direct comparisons followed by an unconditional fail or
+simple return narrow later expressions. Guards inside bypassable blocks
+do not constrain the enclosing path. Mutable registers retain conservative
+domains. Arithmetic facts saturate at the analysis domain boundary.
+The runtime still traps on overflow and charges the original Fuel 4 costs.
+
+The analyzer takes the maximum of alternative control-flow paths and
+summarizes nested loops and earlier callees. It bounds partial spans and
+record counts using their endpoints. A bounded while includes one extra
+condition check and may include the whole final body in its upper bound.
+Unbounded range stops stay unknown. Helper summaries are independent of
+call arguments. The analysis may overestimate work.
+
+For ledger.brc the one MiB ceiling previously yielded 8945731 Fuel.
+The count guard allows at most 64 four-byte items, so the checksum covers
+at most 260 bytes and the full valid packet fits in 261 bytes. The
+continuation bound is 2122 including admission. Longer rows can reach
+the rejecting prefix with up to 32769 admission units and 37 more units.
+The maximum of those bounds is 32806. These are input-dependent limits,
+not elapsed times. A local Ubuntu AMD64 comparison with 3.4 found identical
+events including offsets and debits for 260 rows, covering zero through
+64 items, truncated bodies, bad checksums and padding to one MiB.
+
+The explanation reports the full admission ceiling, the surviving byte
+ceiling, the continuation and early bounds, and the recommended Fuel.
+A null early bound with no split means no separate prefix was needed.
+For each loop, reduction or helper call, nodes report a byte offset,
+one-based line, count and local upper cost. Counts are iterations,
+while checks, bytes or calls respectively. The loop's cost includes its
+nested work. Do not sum nodes. Source nodes include uncalled helpers.
+UNPROVEN_RANGE and FUEL_LIMIT_EXCEEDED distinguish an unknown estimate
+from an estimate above the maximum grant. Neither yields a recommendation.
+
+Use --require-proof on prepare to reject unproven or insufficient draft
+budgets. Use it separately on run, stream or pipeline to enforce proof
+at approval time for each stage. This flag is an invocation option and
+is not persisted in policy/4. Only the trusted host can require it.
+The strict plan keeps the approved input ceiling's Fuel bound as its
+minimum, including when the caller later lowers its input limit. This
+guarantee covers Fuel only. Deadlines, invalid data, revocation and
+guest errors remain possible.
+
+The unchanged analysis v1 table returns the refined bound. Query
+BC5_EXT_ANALYSIS version 2 with sizeof(bc5_analysis_v2) for explain and
+approve_proven. Supply space for descriptor.instructions cost nodes
+and read node_count entries. Use BC5_UNKNOWN_BOUND and BC5_OVER_BUDGET
+for nonnumeric bounds. Rust exposes Program::explain and
+Program::approve_proven. The ordinary approval API remains available.
+Previous deployment digests and the original ABI 5 table are unchanged.
+When rolling back, restore the previous SDK and recheck budgets for its
+more conservative analyzer. Hosts requiring proof must require v2.
 
 ## Project setup and review in 3.4
 
@@ -65,7 +127,7 @@ Prepare does not issue approvals, persist generations or change live plans.
 ## Optional ABI 5 extensions
 
 The original table and the direct bc5_analyze and bc5_execute_mode symbols
-remain available. New hosts link against the 3.4 library. Use
+remain available. New hosts link against the 3.4 library. For the original extensions use
 bc5_query_extension with version 1 and the capacity of the corresponding
 table. The header reports version, size and a mask of supported features
 using BC5_FEATURE(id). IDs 1, 2 and 3 select analysis, execution mode and
@@ -243,10 +305,8 @@ image and ceiling. The ABI 5 table and deployment schema are unchanged.
 For bounded programs fuel_upper includes admission, setup, per-iteration
 work and exit. A backward edge preserves loop kind and stride or limit.
 The analyzer folds inner regions before outer ones and includes earlier
-helper costs at each call site. It counts both sides of branches and a
-full extra iteration for bounded while conditions. Record loops use the
-input ceiling divided by stride. Range stops must be literal constants
-or the input length. An unknown start uses zero as the lower bound.
+helper costs at each call site. See the 3.5 section for branch, range and
+record refinements. An unknown start uses zero as the lower bound.
 An unproved stop produces unknown. An upper estimate above 16 million
 produces over_budget. Both return a null JSON bound and distinct C
 sentinels. Neither status predicts failure on a particular row.

@@ -344,6 +344,85 @@ def exercise(sdk, work):
         body = b"FB\x01" + bytes([len(items) // 4]) + items
         return body + bytes([sum(body) % 251])
 
+    full = call("analyze", "ledger.brc", "--explain")
+    report = full["explanation"]
+    assert report["admission_upper"] == 32769
+    assert report["continuation_bytes"] == 261
+    assert (
+        report["recommended_fuel"]
+        == full["fuel_upper"]
+        == max(report["continuation_upper"], report["early_upper"])
+    )
+    assert full["fuel_upper"] < 33000
+    assert [(e["kind"], e["count"]) for e in report["nodes"]] == [
+        ("reduction_bytes", 260),
+        ("records", 64),
+    ]
+    assert all(e["line"] > 0 and e["offset"] > 0 for e in report["nodes"])
+    maximum = packet(b"".join(bytes([k, 2, 3, 0]) for k in range(1, 65)))
+    normal = run(ledger, maximum)
+    assert (
+        normal["value"] == 384 and normal["fuel_used"] == report["continuation_upper"]
+    )
+    oversized = run(ledger, maximum.ljust(1048576, b"\0"))
+    assert (
+        oversized["reason"] == "InvalidLength"
+        and oversized["fuel_used"] == report["early_upper"]
+    )
+    assert run(ledger, maximum[:-1])["reason"] == "InvalidLength"
+    call(
+        "prepare",
+        "ledger.brc",
+        "--output",
+        "strict",
+        "--require-proof",
+        "--fuel",
+        "3000",
+        reject=True,
+    )
+    call(
+        "prepare",
+        "ledger.brc",
+        "--output",
+        "strict",
+        "--require-proof",
+        "--input-bytes",
+        "261",
+    )
+    call(
+        "prepare",
+        "dynamic.brc",
+        "--output",
+        "strict_dynamic",
+        "--fuel",
+        "500",
+        "--require-proof",
+        reject=True,
+    )
+    dynamic = call("analyze", "dynamic.brc", "--explain")["explanation"]
+    assert dynamic["reason"] == "UNPROVEN_RANGE" and dynamic["recommended_fuel"] is None
+    strict = prepare("ledger", full["fuel_upper"])
+    (work / "row").write_bytes(maximum)
+    args = [
+        "run",
+        "ledger.json",
+        "--deployment",
+        strict["deployment"],
+        "--policy",
+        strict["policy"],
+        "--run",
+        strict["run"],
+        "--input",
+        "row",
+        "--require-proof",
+    ]
+    assert call(*args)["value"] == 384
+    prepare("ledger", full["fuel_upper"] - 1)
+    call(*args, reject=True)
+    ledger = prepare("ledger")
+    print(
+        "PASS ledger admission split, early rejection, strict approval and source costs"
+    )
     sample = packet(bytes([1, 2, 44, 1, 2, 3, 10, 0]))
     assert run(ledger, sample)["value"] == 630
     assert run(ledger, packet(b""))["value"] == 0
@@ -562,7 +641,13 @@ def main():
         work = Path(tmp)
         sdk = work / "sdk"
         shutil.copytree(args.sdk, sdk, symlinks=True)
-        for source in ("abi5.c", "abi5_bulk.c", "abi5_dispatch.c", "abi5_extensions.c"):
+        for source in (
+            "abi5.c",
+            "abi5_bulk.c",
+            "abi5_dispatch.c",
+            "abi5_extensions.c",
+            "abi5_proof.c",
+        ):
             subprocess.run(
                 [
                     "gcc",

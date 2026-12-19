@@ -278,7 +278,7 @@ def compile_rule(api, stack, path):
     return im, d, dep
 
 
-def authorize(api, stack, im, d, dep, deployment, policy, run):
+def authorize(api, stack, im, d, dep, deployment, policy, run, strict_lib=None):
     require(load(deployment) == dep, "stale deployment")
     a, r = load(policy), load(run)
     for name, obj in [("policy", a), ("run", r)]:
@@ -323,7 +323,10 @@ def authorize(api, stack, im, d, dep, deployment, policy, run):
     )
     plan = V()
     approval = Approval(d.digest, a["generation"], Limits(**a["limits"]))
-    require(api.approve(im, c.byref(approval), c.byref(plan)) == 0, "approval denied")
+    approve = (
+        api.approve if strict_lib is None else analysis_v2(strict_lib).approve_proven
+    )
+    require(approve(im, c.byref(approval), c.byref(plan)) == 0, "approval denied")
     stack.callback(api.drop_plan, plan)
     return plan, Limits(**r["limits"])
 
@@ -440,6 +443,83 @@ class Analysis(c.Structure):
     ]
 
 
+class CostNode(c.Structure):
+    _fields_ = [(name, H) for name in ("kind", "offset", "count", "cost")]
+
+
+class Explanation(c.Structure):
+    _fields_ = [
+        ("proof", Proof),
+        ("admission", H),
+        ("continuation_bytes", H),
+        ("continuation_upper", H),
+        ("early_upper", H),
+        ("node_count", H),
+    ]
+
+
+class AnalysisV2(Analysis):
+    _fields_ = [
+        ("explain", F(U, V, H, P(Explanation), P(CostNode), H)),
+        ("approve_proven", F(U, V, P(Approval), P(V))),
+    ]
+
+
+def analysis_v2(lib):
+    table = AnalysisV2()
+    lib.bc5_query_extension.argtypes = [U, U, H, V]
+    require(
+        lib.bc5_query_extension(1, 2, c.sizeof(table), c.byref(table)) == 0
+        and table.version == 2
+        and table.size == c.sizeof(table)
+        and table.features & 1,
+        "analysis extension v2 required",
+    )
+    return table
+
+
+def explain(lib, im, d, report, path, dep):
+    table = analysis_v2(lib)
+    details = Explanation()
+    nodes = (CostNode * d.instructions)()
+    require(
+        table.explain(im, report["input_bytes"], c.byref(details), nodes, len(nodes))
+        == 0,
+        "analysis failed",
+    )
+    src = read(path.parent / dep["project"]["source"])
+    require(
+        program_digest(src) == dep["program_digest"], "source changed during analysis"
+    )
+    kinds = ("", "range", "bytes", "records", "while_checks", "reduction_bytes", "call")
+    reasons = {16000001: "FUEL_LIMIT_EXCEEDED", 16000002: "UNPROVEN_RANGE"}
+
+    def bound(value):
+        return None if value in reasons else value
+
+    entries = []
+    for node in nodes[: details.node_count]:
+        entries.append(
+            {
+                "kind": kinds[node.kind],
+                "offset": node.offset,
+                "line": src.count(b"\n", 0, node.offset) + 1,
+                "count": bound(node.count) if node.kind <= 4 else node.count,
+                "local_upper": bound(node.cost),
+                "reason": reasons.get(node.cost),
+            }
+        )
+    return {
+        "admission_upper": details.admission,
+        "continuation_bytes": details.continuation_bytes,
+        "continuation_upper": bound(details.continuation_upper),
+        "early_upper": bound(details.early_upper) if details.early_upper else None,
+        "recommended_fuel": report["fuel_upper"],
+        "reason": reasons.get(details.proof.fuel_upper),
+        "nodes": entries,
+    }
+
+
 def analyze(lib, im, d, n):
     if n is None:
         n = 1048576 if d.count and d.fields[0].type == 7 else 8 * d.count
@@ -506,6 +586,11 @@ def prepare(lib, im, d, dep, args):
     n = report["input_bytes"]
     require(n > 0 or not d.count, "expected positive input limit")
     fuel = args.fuel if args.fuel is not None else report["fuel_upper"]
+    if args.require_proof:
+        require(
+            report["fuel_upper"] is not None and fuel >= report["fuel_upper"],
+            "proof does not fit fuel budget",
+        )
     require(fuel is not None, "unproven budget: supply --fuel for review")
     require(1 <= fuel <= 16000000 and 1 <= args.deadline_ms <= 60000, "invalid limits")
     require(1 <= args.generation < 2**64, "invalid generation")
@@ -587,6 +672,7 @@ def invoke(lib, api, stack, args):
                 files["deployment"],
                 files["policy"],
                 files["run"],
+                lib if args.require_proof else None,
             )
             jobs.append((plan, limits, dep))
         require(
@@ -623,7 +709,10 @@ def invoke(lib, api, stack, args):
     if args.command == "prepare":
         return prepare(lib, im, d, dep, args)
     if args.command == "analyze":
-        return dict(analyze(lib, im, d, args.input_bytes), rule=dep["rule"])
+        report = dict(analyze(lib, im, d, args.input_bytes), rule=dep["rule"])
+        if args.explain:
+            report["explanation"] = explain(lib, im, d, report, args.project, dep)
+        return report
     if args.command == "inspect":
         return dep
     if args.command == "check":
@@ -636,7 +725,15 @@ def invoke(lib, api, stack, args):
             "output": dep["output"],
         }
     plan, limits = authorize(
-        api, stack, im, d, dep, args.deployment, args.policy, args.run
+        api,
+        stack,
+        im,
+        d,
+        dep,
+        args.deployment,
+        args.policy,
+        args.run,
+        lib if args.require_proof else None,
     )
     if args.command == "stream":
         return stream(api, plan, limits, dep, args.input)
@@ -668,6 +765,10 @@ def main():
             cmd.add_argument("--json", action="store_true")
         if name == "init":
             cmd.add_argument("--template", choices=("shipping", "checkout", "ledger"))
+        if name == "analyze":
+            cmd.add_argument("--explain", action="store_true")
+        if name in ("prepare", "run", "stream", "pipeline"):
+            cmd.add_argument("--require-proof", action="store_true")
         if name == "prepare":
             cmd.add_argument("--output", type=Path)
             cmd.add_argument("--fuel", type=int)
