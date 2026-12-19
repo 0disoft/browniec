@@ -1,4 +1,4 @@
-# Brownie C 3.7.0 rule SDK
+# Brownie C 3.8.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -21,13 +21,57 @@ The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
 
+## Shared deadlines and batched streams in 3.8
+
+The CLI accepts `stream --batch-size N` for 1 to 4096 rows. The default
+of 1 retains immediate per-row output. Larger values use execution v3,
+grouping up to N frames or 1 MiB of input payload, whichever comes first.
+From an approved project directory with a framed input file, run
+
+```sh
+brownie stream project.json --deployment deployment.json --policy policy.json \
+  --run run.json --input frames --batch-size 256
+```
+
+The CLI computes one boot-clock deadline before opening the input file.
+Reading, decoding and earlier batches consume time available for subsequent
+VM work. The deadline applies to VM execution, including a running row.
+The CLI flushes completed events together in order, with zero-based indexes.
+A bad frame first flushes any pending valid rows within the same budget.
+A host error stops at the first uncompleted row. Guest failures and traps
+remain events. Output encoding and blocking writes can extend elapsed
+time beyond the cutoff. Use smaller batches for lower first-event latency.
+
+C hosts query BC5_EXT_EXECUTION version 3 with sizeof(bc5_execution_v3).
+The embedded base table retains execute_mode and execute_batch. Call
+deadline_after once with a millisecond budget and pass its result as
+the last argument to execute_until across calls. Zero indicates an expired
+or unavailable deadline. This absolute value uses CLOCK_BOOTTIME ticks
+of 100 ns and must never be persisted across boots. Rust hosts create
+`let end = BatchDeadline::after_ms(1000)?;` once and pass it to
+`plan.execute_batch_until(&limits, &rows, end)` for each chunk.
+Both paths enforce the earlier of the row deadline and shared cutoff.
+Fuel stays per row. BC5_DEADLINE (6) preserves the completed prefix.
+Old binaries can still use execution v2 without an aggregate limit.
+A request for v3 fails on older libraries without silently dropping the limit.
+
+On Ubuntu Linux AMD64 with Fairy C 2.88.1, a CLI comparison used
+20000 shipping frames alternating signed 64-bit cells 29999 and 30000,
+--require-proof and a 10000 ms deadline. The host captured stdout
+through a pipe. All outputs matched byte for byte. After one warmup
+pair, eight pairs alternated execution order. Median elapsed time
+including startup and JSON output was 1054.6 ms for individual rows
+and 572.2 ms for batches of 256. The median paired reduction was 41.7%.
+Host load varied considerably. This measures CLI overhead and VM work
+together and does not establish an interpreter speedup.
+
 ## Ordered batches in 3.7
 
 Use execution extension v2 to run up to 4096 rows against one approved
 plan on the calling thread. The host validates the shared limits once
 and reuses one stack workspace. It clears registers before each row and
 checks revocation before and after each execution. Each row has its own
-Fuel, input ceiling and deadline. There is no aggregate time budget.
+Fuel, input ceiling and deadline. Execution v2 has no aggregate time budget.
 Choose smaller batches when the caller needs to regain control sooner.
 
 Given a live plan, valid limits and two eight-byte scalar cells on Linux
@@ -604,7 +648,7 @@ manifest and --input. Each stage references sibling project, deployment,
 policy and run JSON files. Two to eight stages run with exact type matches,
 a combined Fuel ceiling and the shortest stage deadline. Fail or trap
 stops the chain. These two operations are CLI host adapters. ABI 5 does
-not yet expose ABI 4's resumable stream, batch, proof or route APIs.
+not expose ABI 4's resumable stream or route APIs.
 
 ## Migration and rollback
 

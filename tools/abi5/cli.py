@@ -354,6 +354,10 @@ def execute(api, plan, limits, dep, data, *, intermediate=False):
     ptr, size = (c.byref(data), 8) if isinstance(data, Result) else (data, len(data))
     status = api.execute(plan, c.byref(limits), ptr, size, c.byref(result))
     require(status == 0, f"ABI 5 status {status}")
+    return describe_result(result, dep, intermediate)
+
+
+def describe_result(result, dep, intermediate=False):
     kind = dep["output"]
     value = (
         None
@@ -389,11 +393,101 @@ def migrate(api, path):
     sys.stdout.buffer.write(target.raw[: written.value])
 
 
-def stream(api, plan, limits, dep, path):
-    until = time.monotonic_ns() + limits.deadline_ms * 1000000
+class Row(c.Structure):
+    _fields_ = [("data", c.c_char_p), ("size", H)]
+
+
+class ExecutionV3(c.Structure):
+    _fields_ = [
+        ("version", U),
+        ("size", U),
+        ("features", H),
+        ("execute_mode", V),
+        ("execute_batch", V),
+        ("deadline_after", F(H, H)),
+        ("execute_until", F(U, U, V, P(Limits), P(Row), H, P(Result), H, P(H), H)),
+    ]
+
+
+def stream_batch(lib, plan, limits, dep, source, batch_size, until):
+    table = ExecutionV3()
+    lib.bc5_query_extension.argtypes = [U, U, H, V]
+    require(
+        lib.bc5_query_extension(2, 3, c.sizeof(table), c.byref(table)) == 0
+        and table.version == 3
+        and table.size == c.sizeof(table)
+        and table.features & 2,
+        "execution extension v3 required",
+    )
+    pending = []
+    events = (Result * batch_size)()
+    start = payload = 0
+
+    def flush():
+        nonlocal start, payload
+        count = len(pending)
+        if not count:
+            return
+        rows = (Row * count)(*(Row(data, len(data)) for data in pending))
+        done = H()
+        status = table.execute_until(
+            0, plan, c.byref(limits), rows, count, events, batch_size, c.byref(done), until
+        )
+        lines = []
+        for i in range(done.value):
+            event = describe_result(events[i], dep)
+            lines.append(json.dumps(dict(index=start + i, **event)))
+        if lines:
+            print("\n".join(lines), flush=True)
+        start += done.value
+        require(status != 6, "stream deadline")
+        require(status == 0, f"ABI 5 status {status} at row {start}")
+        pending.clear()
+        payload = 0
+
+    while True:
+        require(
+            time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 100 < until, "stream deadline"
+        )
+        try:
+            header = source.read(4)
+            if not header:
+                break
+            require(len(header) == 4, f"truncated header {start + len(pending)}")
+            n = int.from_bytes(header, "little")
+            require(n <= limits.input_bytes, f"oversized frame {start + len(pending)}")
+        except (ValueError, OSError):
+            flush()
+            raise
+        if payload + n > 1048576:
+            flush()
+        try:
+            data = source.read(n)
+            require(len(data) == n, f"truncated row {start + len(pending)}")
+        except (ValueError, OSError):
+            flush()
+            raise
+        pending.append(data)
+        del data
+        payload += n
+        if len(pending) == batch_size:
+            flush()
+    flush()
+
+
+def stream(lib, api, plan, limits, dep, path, batch_size):
+    require(1 <= batch_size <= 4096, "batch size must be 1..4096")
+    if batch_size > 1:
+        until = (
+            time.clock_gettime_ns(time.CLOCK_BOOTTIME) // 100 + limits.deadline_ms * 10000
+        )
+    else:
+        until = time.monotonic_ns() + limits.deadline_ms * 1000000
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as source:
         require(stat.S_ISREG(os.fstat(fd).st_mode), "regular file required")
+        if batch_size > 1:
+            return stream_batch(lib, plan, limits, dep, source, batch_size, until)
         index = 0
         while header := source.read(4):
             require(len(header) == 4, f"truncated header {index}")
@@ -736,7 +830,7 @@ def invoke(lib, api, stack, args):
         lib if args.require_proof else None,
     )
     if args.command == "stream":
-        return stream(api, plan, limits, dep, args.input)
+        return stream(lib, api, plan, limits, dep, args.input, args.batch_size)
     return execute(
         api, plan, limits, dep, input_data(dep, args.input, limits.input_bytes)
     )
@@ -761,6 +855,10 @@ def main():
     ):
         cmd = commands.add_parser(name)
         cmd.add_argument("project", type=Path)
+        if name == "stream":
+            cmd.add_argument(
+                "--batch-size", type=int, default=1, help="rows per call (1..4096)"
+            )
         if name == "check":
             cmd.add_argument("--json", action="store_true")
         if name == "init":

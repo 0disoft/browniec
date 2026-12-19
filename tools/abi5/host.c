@@ -144,14 +144,15 @@ static uint32_t admit(uint32_t mode,const bc5_plan *plan,const bc5_limits *l){
 // Stack entries are read only after a push in this invocation.
 static inline uint32_t run_row(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
         const uint8_t *input,size_t n,bc5_result *out,int64_t *values,
-        uintptr_t *bases,uintptr_t *lengths,uint8_t *tags,uintptr_t *stack){
+        uintptr_t *bases,uintptr_t *lengths,uint8_t *tags,uintptr_t *stack,uint64_t deadline){
     if(!input && n)return BC5_ARGUMENT;
     if(n>l->input_bytes)return BC5_DENIED;
     bc5_image *im=plan->image;
     const uint64_t generation=plan->grant.generation;
     if(generation<=atomic_load(&im->revoked))return BC5_REVOKED;
     uint64_t now=bc_runtime_engine_monotonic_ticks(),duration=l->deadline_ms*10000;
-    if(now>=UINT64_MAX-duration)return BC5_DEADLINE;
+    if(now>=deadline || now>=UINT64_MAX-duration)return BC5_DEADLINE;
+    const uint64_t until=now+duration<deadline?now+duration:deadline;
     static const uint8_t empty=0;
     const size_t slots=im->desc.instructions, frames=im->desc.functions;
     memset(values,0,slots*sizeof *values);
@@ -159,13 +160,13 @@ static inline uint32_t run_row(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
     memset(bases,0,slots*sizeof *bases);
     memset(lengths,0,slots*sizeof *lengths);
     active=plan;
-    __auto_type e=V3(im->code,im->constants,im->sites,im->functions,n?input:&empty,n,l->fuel,now+duration,mode,
+    __auto_type e=V3(im->code,im->constants,im->sites,im->functions,n?input:&empty,n,l->fuel,until,mode,
         (fy_mut_i64_slice){values,slots},(fy_mut_usize_slice){bases,slots},
         (fy_mut_usize_slice){lengths,slots},(fy_mut_byte_slice){tags,slots},
         (fy_mut_usize_slice){stack,frames});
     active=NULL;
     if(generation<=atomic_load(&im->revoked))return BC5_REVOKED;
-    if(e.data[ERROR_CODE]==30 || bc_runtime_engine_monotonic_ticks()>=now+duration)return BC5_DEADLINE;
+    if(e.data[ERROR_CODE]==30 || bc_runtime_engine_monotonic_ticks()>=until)return BC5_DEADLINE;
     if(e.data[ERROR_CODE]==10)return BC5_ARGUMENT;
     bc5_result result={.value=(uint64_t)e.data[VALUE],.fuel_used=e.data[USED],.offset=e.data[OFFSET],
         .generation=generation,.error=e.data[ERROR_CODE],.outcome=e.data[ERROR_CODE]==40?BC5_FAIL:e.data[ERROR_CODE]?BC5_TRAP:BC5_RETURN};
@@ -181,10 +182,15 @@ uint32_t bc5_execute_mode(uint32_t mode,bc5_plan *plan,const bc5_limits *l,const
     int64_t values[slots];
     uintptr_t bases[slots],lengths[slots],stack[plan->image->desc.functions];
     uint8_t tags[slots];
-    return run_row(mode,plan,l,input,n,out,values,bases,lengths,tags,stack);
+    return run_row(mode,plan,l,input,n,out,values,bases,lengths,tags,stack,UINT64_MAX);
 }
-static uint32_t execute_batch(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
-        const bc5_row *rows,size_t count,bc5_result *out,size_t capacity,size_t *completed){
+static uint64_t deadline_after(uint64_t milliseconds){
+    uint64_t now=bc_runtime_engine_monotonic_ticks();
+    if(now==UINT64_MAX || milliseconds>(UINT64_MAX-now)/10000)return 0;
+    return now+milliseconds*10000;
+}
+static uint32_t execute_until(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
+        const bc5_row *rows,size_t count,bc5_result *out,size_t capacity,size_t *completed,uint64_t deadline){
     if(!completed)return BC5_ARGUMENT;
     *completed=0;
     if(count>BC5_BATCH_MAX || count>capacity)return BC5_LIMIT;
@@ -196,11 +202,15 @@ static uint32_t execute_batch(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
     uintptr_t bases[slots],lengths[slots],stack[plan->image->desc.functions];
     uint8_t tags[slots];
     for(size_t i=0;i<count;i++){
-        status=run_row(mode,plan,l,rows[i].data,rows[i].size,out+i,values,bases,lengths,tags,stack);
+        status=run_row(mode,plan,l,rows[i].data,rows[i].size,out+i,values,bases,lengths,tags,stack,deadline);
         if(status)return status;
         *completed=i+1;
     }
     return BC5_OK;
+}
+static uint32_t execute_batch(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
+        const bc5_row *rows,size_t count,bc5_result *out,size_t capacity,size_t *completed){
+    return execute_until(mode,plan,l,rows,count,out,capacity,completed,UINT64_MAX);
 }
 static uint32_t execute(bc5_plan *p,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
     return bc5_execute_mode(0,p,l,input,n,out);
@@ -317,6 +327,14 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
     if(id==BC5_EXT_EXECUTION && version==2){
         if(capacity<sizeof(bc5_execution_v2))return BC5_LIMIT;
         const bc5_execution_v2 ext={{2,sizeof ext,features},bc5_execute_mode,execute_batch};
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
+    if(id==BC5_EXT_EXECUTION && version==3){
+        if(capacity<sizeof(bc5_execution_v3))return BC5_LIMIT;
+        const bc5_execution_v3 ext={
+            {{3,sizeof ext,features},bc5_execute_mode,execute_batch},deadline_after,execute_until
+        };
         memcpy(out,&ext,sizeof ext);
         return BC5_OK;
     }

@@ -106,6 +106,16 @@ typedef struct {
     uint32_t (*execute_batch)(uint32_t,bc5_plan *,const bc5_limits *,const bc5_row *,size_t count,
                               bc5_result *out,size_t capacity,size_t *completed);
 } bc5_execution_v2;
+/* SDK 3.8 execution v3. deadline_after returns an absolute deadline
+   in 100 ns CLOCK_BOOTTIME ticks, or zero for clock/overflow errors.
+   Reuse it across batches in this boot. Zero is already expired.
+   execute_until retains the per-row limits and v2 prefix semantics. */
+typedef struct {
+    bc5_execution_v2 base;
+    uint64_t (*deadline_after)(uint64_t milliseconds);
+    uint32_t (*execute_until)(uint32_t,bc5_plan *,const bc5_limits *,const bc5_row *,size_t count,
+                              bc5_result *out,size_t capacity,size_t *completed,uint64_t deadline);
+} bc5_execution_v3;
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out);
 uint32_t bc_get_api_v5(uint32_t,size_t,bc5_api *);
 #ifdef __cplusplus

@@ -293,28 +293,83 @@ struct ExecutionV2 {
     ) -> u32,
 }
 
+type ExecuteUntil = unsafe extern "C" fn(
+    u32,
+    Raw,
+    *const Limits,
+    *const Row,
+    usize,
+    *mut Event,
+    usize,
+    *mut usize,
+    u64,
+) -> u32;
+
+#[repr(C)]
+struct ExecutionV3 {
+    base: ExecutionV2,
+    deadline_after: unsafe extern "C" fn(u64) -> u64,
+    execute_until: ExecuteUntil,
+}
+
+/// Absolute boot-clock cutoff. Copy it to share one budget across calls.
+#[derive(Clone, Copy)]
+pub struct BatchDeadline {
+    ticks: u64,
+    execute: ExecuteUntil,
+}
+impl BatchDeadline {
+    pub fn after_ms(milliseconds: u64) -> Result<Self, Error> {
+        let size = size_of::<ExecutionV3>();
+        let mut ext = MaybeUninit::<ExecutionV3>::uninit();
+        let table = unsafe {
+            check(bc5_query_extension(2, 3, size, ext.as_mut_ptr().cast()))?;
+            ext.assume_init()
+        };
+        let header = &table.base.base;
+        if header.version != 3 || header.size as usize != size || header.features & 2 == 0 {
+            return Err(Error::Host(1));
+        }
+        let ticks = unsafe { (table.deadline_after)(milliseconds) };
+        if ticks == 0 {
+            return Err(Error::Host(6));
+        }
+        Ok(Self {
+            ticks,
+            execute: table.execute_until,
+        })
+    }
+}
+
 impl Plan {
     /// Execute in order with independent limits. Guest failures and traps are
     /// events. A host error retains the successful prefix in BatchError.
     pub fn execute_batch(&self, limits: &Limits, rows: &[&[u8]]) -> Result<Vec<Event>, BatchError> {
+        self.batch_impl(limits, rows, None)
+    }
+
+    /// Apply the earlier of the shared deadline and each row's limit.
+    pub fn execute_batch_until(
+        &self,
+        limits: &Limits,
+        rows: &[&[u8]],
+        deadline: BatchDeadline,
+    ) -> Result<Vec<Event>, BatchError> {
+        self.batch_impl(limits, rows, Some(deadline))
+    }
+
+    fn batch_impl(
+        &self,
+        limits: &Limits,
+        rows: &[&[u8]],
+        deadline: Option<BatchDeadline>,
+    ) -> Result<Vec<Event>, BatchError> {
         let empty = |error| BatchError {
             error,
             completed: Vec::new(),
         };
         if rows.len() > BATCH_MAX {
             return Err(empty(Error::Host(2)));
-        }
-        let size = size_of::<ExecutionV2>();
-        let mut ext = MaybeUninit::<ExecutionV2>::uninit();
-        let table = unsafe {
-            check(bc5_query_extension(2, 2, size, ext.as_mut_ptr().cast())).map_err(empty)?;
-            ext.assume_init()
-        };
-        if table.base.version != 2
-            || table.base.size as usize != size
-            || table.base.features & 2 == 0
-        {
-            return Err(empty(Error::Host(1)));
         }
         let inputs: Vec<_> = rows
             .iter()
@@ -326,16 +381,31 @@ impl Plan {
         let mut events = Vec::with_capacity(inputs.len());
         let mut completed = 0;
         let status = unsafe {
-            (table.batch)(
-                0,
-                self.0,
-                limits,
-                inputs.as_ptr(),
-                inputs.len(),
-                events.as_mut_ptr(),
-                inputs.len(),
-                &mut completed,
-            )
+            if let Some(d) = deadline {
+                (d.execute)(
+                    0,
+                    self.0,
+                    limits,
+                    inputs.as_ptr(),
+                    inputs.len(),
+                    events.as_mut_ptr(),
+                    inputs.len(),
+                    &mut completed,
+                    d.ticks,
+                )
+            } else {
+                let table = execution_v2().map_err(empty)?;
+                (table.batch)(
+                    0,
+                    self.0,
+                    limits,
+                    inputs.as_ptr(),
+                    inputs.len(),
+                    events.as_mut_ptr(),
+                    inputs.len(),
+                    &mut completed,
+                )
+            }
         };
         assert!(completed <= inputs.len());
         // Execution v2 initializes exactly the completed prefix, even on error.
@@ -348,6 +418,19 @@ impl Plan {
             }),
         }
     }
+}
+
+fn execution_v2() -> Result<ExecutionV2, Error> {
+    let size = size_of::<ExecutionV2>();
+    let mut ext = MaybeUninit::<ExecutionV2>::uninit();
+    let table = unsafe {
+        check(bc5_query_extension(2, 2, size, ext.as_mut_ptr().cast()))?;
+        ext.assume_init()
+    };
+    if table.base.version != 2 || table.base.size as usize != size || table.base.features & 2 == 0 {
+        return Err(Error::Host(1));
+    }
+    Ok(table)
 }
 
 type Encode = unsafe extern "C" fn(Raw, *const NamedCell, usize, *mut u8, usize) -> u32;
@@ -469,6 +552,19 @@ mod tests {
             .unwrap();
         let row = 41i64.to_le_bytes();
         assert!(plan.execute_batch(&limits, &[]).unwrap().is_empty());
+        let expired = BatchDeadline::after_ms(0).unwrap();
+        let failure = plan
+            .execute_batch_until(&limits, &[&row], expired)
+            .unwrap_err();
+        assert!(matches!(failure.error, Error::Host(6)));
+        assert!(failure.completed.is_empty());
+        let deadline = BatchDeadline::after_ms(5000).unwrap();
+        for _ in 0..2 {
+            let out = plan
+                .execute_batch_until(&limits, &[&row], deadline)
+                .unwrap();
+            assert_eq!(out[0].bits, 42);
+        }
         let events = plan
             .execute_batch(&limits, &[&row, &i64::MAX.to_le_bytes(), &row])
             .unwrap();

@@ -73,6 +73,21 @@ int main(int argc,char **argv){
     assert(ext.execute_batch(8,p,&l,rows,1,results,1,&done)==BC5_ARGUMENT && !done);
     assert(ext.execute_batch(0,p,&l,rows,2,results,1,&done)==BC5_LIMIT && !done);
     assert(ext.execute_batch(0,p,&l,rows,4097,results,4097,&done)==BC5_LIMIT && !done);
+    bc5_execution_v3 timed={0};
+    assert(bc5_query_extension(BC5_EXT_EXECUTION,3,sizeof timed-1,&timed)==BC5_LIMIT);
+    assert(!timed.base.header.version);
+    assert(!bc5_query_extension(BC5_EXT_EXECUTION,3,sizeof timed,&timed));
+    assert(timed.base.header.version==3 && timed.base.header.size==sizeof timed);
+    assert(timed.base.execute_batch==ext.execute_batch);
+    assert(!timed.deadline_after(UINT64_MAX));
+    results[0].value=99;
+    assert(timed.execute_until(0,p,&l,rows,4,results,4,&done,timed.deadline_after(0))==BC5_DEADLINE);
+    assert(!done && results[0].value==99);
+    uint64_t until=timed.deadline_after(5000);
+    for(size_t i=0;i<2;i++){
+        assert(!timed.execute_until(0,p,&l,rows,4,results,4,&done,until));
+        assert(done==4 && results[0].value==42 && results[3].value==1);
+    }
     compare(p,l,BC5_BATCH_MAX);
     assert(results[0].value==42 && results[1].outcome==BC5_FAIL && results[2].outcome==BC5_TRAP);
     compare(p,(bc5_limits){1,5000,8},4);
@@ -101,4 +116,5 @@ int main(int argc,char **argv){
     assert(results[0].outcome==BC5_TRAP && results[257].value==9);
     api.drop_plan(p);
     puts("PASS ordered batches, quota, partial publication, revocation and byte slices");
+    return 0;
 }

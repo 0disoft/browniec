@@ -492,6 +492,41 @@ def exercise(sdk, work):
         and "truncated" in bad.stderr
         and json.loads(bad.stdout)["value"] == 30
     )
+    def batched(size):
+        return subprocess.run(
+            [*cmd, "--batch-size", str(size)], cwd=work, capture_output=True,
+            text=True, timeout=10, check=False,
+        )
+
+    truncated = batched(16)
+    assert truncated.returncode == 2 and "truncated header 1" in truncated.stderr
+    assert truncated.stdout == bad.stdout
+    for size in (0, 4097):
+        invalid = batched(size)
+        assert invalid.returncode == 2 and "batch size" in invalid.stderr
+    frames.write_bytes(b"")
+    empty = batched(4096)
+    assert empty.returncode == 0 and not empty.stdout
+
+    def framed(data):
+        return len(data).to_bytes(4, "little") + data
+
+    valid = b"".join(framed(row) for row in (b"abc", b"", bytes(600000), bytes(500000), b"a\0b"))
+    frames.write_bytes(valid)
+    reference = batched(1)
+    assert reference.returncode == 0 and len(reference.stdout.splitlines()) == 5
+    for size in (2, 4096):
+        ordered = batched(size)
+        assert ordered.returncode == 0 and ordered.stdout == reference.stdout
+    for suffix, error in [
+        (framed(b"abc")[:-1], "truncated row 5"),
+        ((1048577).to_bytes(4, "little"), "oversized frame 5"),
+    ]:
+        frames.write_bytes(valid + suffix)
+        failed = batched(4)
+        assert failed.returncode == 2 and error in failed.stderr
+        assert failed.stdout == reference.stdout
+    print("PASS shared deadline stream framing, payload cap and prefix publication")
     print("PASS migration candidates, framed rows and truncated EOF")
     manifest = {"schema": "brownie.pipeline/2", "stages": stages}
     validate("pipeline", manifest)
