@@ -1143,6 +1143,38 @@ def check_contract_publication(work):
                 raise AssertionError("failed contract publication reported success")
         assert first.read_text() == "original" and last.read_text() == "local edits"
         assert not new.exists() and not list(work.glob(".abi5-contracts-*"))
+        middle = work / "host.c"
+        middle.write_text("uncommitted edits")
+        original = OSError(28, "disk full")
+        backups = []
+
+        def fail_publish_and_restore(path, target):
+            if target == last:
+                raise original
+            if target == middle and middle.read_text() == "replacement":
+                backups.append(path)
+                raise OSError(5, "restore failed")
+            return replace(path, target)
+
+        with patch.object(Path, "replace", fail_publish_and_restore):
+            try:
+                publish({first: "updated", new: "generated", middle: "replacement", last: "updated"})
+            except OSError as exc:
+                assert exc is original
+                notes = "\n".join(exc.__notes__)
+            else:
+                raise AssertionError("incomplete contract rollback reported success")
+
+        # Rollback must continue past the failed restore, preserving the only
+        # remaining copy of the local edits and identifying it for recovery.
+        assert first.read_text() == "original" and not new.exists()
+        assert last.read_text() == "local edits" and middle.read_text() == "replacement"
+        backup, = backups
+        assert "restore failed" in notes and str(backup) in notes and str(middle) in notes
+        backup.replace(middle)
+        assert middle.read_text() == "uncommitted edits"
+        print("PASS incomplete contract rollback, error context and manual recovery")
+
         publish(changes)
         assert all(path.read_text() == text for path, text in changes.items())
         assert first.stat().st_mode & 0o777 == 0o755
