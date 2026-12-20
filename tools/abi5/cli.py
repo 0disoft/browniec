@@ -1126,32 +1126,43 @@ def compare_prepared(lib, api, stack, args):
     if left is None or right is None:
         return report
 
-    def signature(inputs):
-        return {f["name"]: f["type"] for f in inputs}
-
-    old_inputs, new_inputs = old["inputs"], new["inputs"]
-    binary = old_inputs and old_inputs[0]["type"] == "bytes"
-    if binary:
-        require(
-            new_inputs and new_inputs[0]["type"] == "bytes", "incompatible input types"
-        )
-    else:
-        require(
-            signature(old_inputs) == signature(new_inputs), "incompatible input fields"
-        )
-
+    encode = comparison_encoder(old["inputs"], new["inputs"])
     if args.corpus is not None:
-        report["corpus"] = compare_corpus(api, left, right, args, binary)
+        report["corpus"] = compare_corpus(api, left, right, args, encode)
         return report
     require(args.format is None and args.max_differences is None, "expected --corpus")
-    if binary:
+    if encode is None:
         payload = read(args.input, CAPS["input_bytes"])
         rows = (payload, payload)
     else:
-        values = load(args.input)
-        rows = (scalar_row(old_inputs, values), scalar_row(new_inputs, values))
+        rows = encode(load(args.input))
     report.update(compare_rows(api, left, right, rows))
     return report
+
+
+def comparison_encoder(old_inputs, new_inputs):
+    """Validate both signatures and prepare scalar encoding, or None for raw bytes."""
+    if old_inputs and old_inputs[0]["type"] == "bytes":
+        require(
+            new_inputs and new_inputs[0]["type"] == "bytes", "incompatible input types"
+        )
+        return None
+
+    old = {f["name"]: f["type"] for f in old_inputs}
+    new = {f["name"]: f["type"] for f in new_inputs}
+    require(old == new, "incompatible input fields")
+    names = tuple(old)
+    order = [names.index(name) for name in new] if names != tuple(new) else None
+    expected = f"expected fields {names}"
+
+    def encode(values):
+        require(type(values) is dict and values.keys() == old.keys(), expected)
+        cells = [pack(values[name], kind) for name, kind in old.items()]
+        old_row = b"".join(cells)
+        new_row = old_row if order is None else b"".join(cells[i] for i in order)
+        return old_row, new_row
+
+    return encode
 
 
 def compare_rows(api, left, right, rows):
@@ -1177,8 +1188,8 @@ def compare_rows(api, left, right, rows):
     }
 
 
-def corpus_rows(source, binary, old_inputs, new_inputs):
-    if binary:
+def corpus_rows(source, encode):
+    if encode is None:
         while header := source.read(4):
             if len(header) != 4:
                 yield None, "short_header"
@@ -1194,11 +1205,7 @@ def corpus_rows(source, binary, old_inputs, new_inputs):
             yield (payload, payload), None
         return
 
-    # compare_prepared already checked that field names and types match.
     decoder = json.JSONDecoder(object_pairs_hook=unique)
-    columns = [(f["name"], f["type"]) for f in old_inputs]
-    slots = {name: i for i, (name, _) in enumerate(columns)}
-    order = [slots[f["name"]] for f in new_inputs] if old_inputs != new_inputs else None
     while line := source.readline(SOURCE_MAX + 2):
         if len(line.removesuffix(b"\n").removesuffix(b"\r")) > SOURCE_MAX:
             while line and not line.endswith(b"\n"):
@@ -1206,20 +1213,15 @@ def corpus_rows(source, binary, old_inputs, new_inputs):
             yield None, "oversized_line"
             continue
         try:
-            values = decoder.decode(line.decode())
-            require(type(values) is dict and values.keys() == slots.keys(), "invalid fields")
-            cells = [pack(values[name], kind) for name, kind in columns]
-            old_row = b"".join(cells)
-            new_row = old_row if order is None else b"".join(cells[i] for i in order)
-            rows = old_row, new_row
+            rows = encode(decoder.decode(line.decode()))
         except (ValueError, OverflowError, RecursionError):
             yield None, "invalid_row"
             continue
         yield rows, None
 
 
-def compare_corpus(api, left, right, args, binary):
-    expected = "framed" if binary else "jsonl"
+def compare_corpus(api, left, right, args, encode):
+    expected = "framed" if encode is None else "jsonl"
     require(args.format == expected, f"expected --format {expected}")
     limit = 10 if args.max_differences is None else args.max_differences
     require(0 <= limit <= 1000, "max differences must be 0..1000")
@@ -1229,7 +1231,7 @@ def compare_corpus(api, left, right, args, binary):
     fd = os.open(args.corpus, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as source:
         require(stat.S_ISREG(os.fstat(fd).st_mode), "expected regular file")
-        records = corpus_rows(source, binary, left[2]["inputs"], right[2]["inputs"])
+        records = corpus_rows(source, encode)
         for index, (rows, error) in enumerate(records, 1):
             if error:
                 kind = "invalid"
