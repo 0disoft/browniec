@@ -26,6 +26,7 @@ struct bc5_image {
     const uint8_t *source;
     size_t source_size;
     bc5_workspace_size scratch;
+    size_t entry_base;
 };
 struct bc5_plan {
     _Atomic(struct meter *) meter;
@@ -73,11 +74,12 @@ static bc5_image *freeze(const workspace *p,const uint8_t *source,size_t size){
     int64_t *values=(int64_t *)(fn+functions);
     uintptr_t *sites=(uintptr_t *)(values+pool);
     uint8_t *src=(uint8_t *)(sites+count);
-    uintptr_t sizes[3]={0};
+    uintptr_t sizes[4]={0};
     if(!V7(p,(fy_mut_struct_slice){code,count},(fy_mut_i64_slice){values,pool},
            (fy_mut_usize_slice){sites,count},(fy_mut_struct_slice){fn,functions},
-           (fy_mut_usize_slice){sizes,3}) || !sizes[0] || sizes[0]>count ||
-           sizes[1]>sizes[0] || sizes[2]>sizes[0]){
+           (fy_mut_usize_slice){sizes,4}) || !sizes[0] || sizes[0]>count ||
+           sizes[1]>sizes[0] || sizes[2]>sizes[0] ||
+           sizes[3]>sizes[0] || meta[2]>sizes[0]-sizes[3]){
         free(image);
         return NULL;
     }
@@ -85,6 +87,7 @@ static bc5_image *freeze(const workspace *p,const uint8_t *source,size_t size){
     image->scratch=(bc5_workspace_size){
         sizes[0]+2*sizes[1]+frames+(sizes[2]+7)/8,sizes[0],sizes[1],sizes[2],frames
     };
+    image->entry_base=sizes[3];
     image->code=(fy_struct_slice){code,count};
     image->functions=(fy_struct_slice){fn,functions};
     image->constants=(fy_i64_slice){values,pool};
@@ -182,14 +185,25 @@ static inline uint32_t evaluate_row(uint32_t mode,bc5_plan *plan,const bc5_limit
     bc5_image *im=plan->image;
     const uint64_t generation=plan->grant.generation;
     if(generation<=atomic_load(&im->revoked))return BC5_REVOKED;
+    uint64_t *cells=storage+im->entry_base;
+    // Copy each unaligned wire cell once. Defer malformed-cell errors
+    // until the VM has charged admission, after range-policy checks.
+    size_t invalid=0;
+    if(n && n==BC5_CELL_BYTES*im->desc.count && im->desc.fields[0].type!=BC5_BYTES){
+        for(size_t i=0;i<im->desc.count;i++){
+            uint64_t value;
+            memcpy(&value,input+i*BC5_CELL_BYTES,sizeof value);
+            cells[i]=value;
+            if(!canonical_cell(im->desc.fields[i].type,value) && !invalid)invalid=i+1;
+        }
+    }
     if(plan->count){
         if(n!=BC5_CELL_BYTES*im->desc.count)return BC5_DENIED;
         for(size_t j=0;j<plan->count;j++){
             const bc5_range r=plan->ranges[j];
             const uint8_t t=im->desc.fields[r.field].type;
-            uint64_t v;
-            memcpy(&v,input+BC5_CELL_BYTES*r.field,sizeof v);
-            if(!canonical_cell(t,v) || ordered(t,v)<ordered(t,r.minimum) ||
+            uint64_t v=cells[r.field];
+            if((invalid && !canonical_cell(t,v)) || ordered(t,v)<ordered(t,r.minimum) ||
                ordered(t,v)>ordered(t,r.maximum))return BC5_DENIED;
         }
     }
@@ -201,7 +215,7 @@ static inline uint32_t evaluate_row(uint32_t mode,bc5_plan *plan,const bc5_limit
     uint64_t *bases=storage+w->values,*lengths=bases+w->views,*stack=lengths+w->views;
     uint8_t *tags=(uint8_t *)(stack+w->frames);
     active=plan;
-    __auto_type e=V3(im->code,im->constants,im->sites,im->functions,n?input:&empty,n,l->fuel,until,mode,
+    __auto_type e=V3(im->code,im->constants,im->sites,im->functions,n?input:&empty,n,l->fuel,until,mode,invalid,
         (fy_mut_i64_slice){(int64_t *)storage,w->values},(fy_mut_usize_slice){bases,w->views},
         (fy_mut_usize_slice){lengths,w->views},(fy_mut_byte_slice){tags,w->flags},
         (fy_mut_usize_slice){stack,w->frames});

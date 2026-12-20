@@ -115,8 +115,52 @@ static void reuse(void){
     puts("PASS caller-owned scratch, nested lifetimes, array aliases and wrapper flags");
 }
 
+static void scalar_entry(void){
+    const char *src="fn pick(x: u64): u64 { return x }\n"
+        "rule cells(a: i8,b: i16,c: i32,d: i64,e: u8,f: u16,g: bool,h: u64): u64 { "
+        "if g { return pick(h) }\nreturn 0 }";
+    bc5_image *im;
+    bc5_limits l={100,5000,64};
+    bc5_plan *p=prepare(src,&im,l);
+    uint64_t values[8]={UINT64_MAX,UINT64_MAX,UINT64_MAX,INT64_MIN,255,65535,1,UINT64_MAX};
+    _Alignas(8) uint8_t raw[65];
+    memcpy(raw+1,values,64);
+    bc5_result event;
+    assert(!api.execute(p,&l,raw+1,64,&event));
+    assert(event.outcome==BC5_RETURN && event.value==UINT64_MAX);
+    raw[1+6*8]=2;
+    assert(api.execute(p,&l,raw+1,64,&event)==BC5_ARGUMENT);
+    l.fuel=8;
+    assert(!api.execute(p,&l,raw+1,64,&event));
+    assert(event.outcome==BC5_TRAP && event.error==8 && !event.fuel_used);
+    assert(api.execute(p,&l,raw+1,63,&event)==BC5_ARGUMENT);
+    api.drop_plan(p);
+    api.drop_image(im);
+
+    // A malformed unconstrained field cannot hide a later range rejection.
+    const char *pair="rule pair(a: bool,b: i32): i32 { return b }";
+    bc5_descriptor desc;
+    assert(!api.compile((const uint8_t *)pair,strlen(pair),&im,&desc,&event));
+    bc5_analysis_v3 analysis;
+    assert(!bc5_query_extension(BC5_EXT_ANALYSIS,3,sizeof analysis,&analysis));
+    bc5_approval grant={.generation=1,.limits={100,5000,16}};
+    memcpy(grant.digest,desc.digest,64);
+    bc5_range range={1,1,10};
+    assert(!analysis.approve_ranges(im,&grant,&range,1,&p));
+    uint64_t args[]={2,11};
+    memcpy(raw+1,args,sizeof args);
+    assert(api.execute(p,&grant.limits,raw+1,16,&event)==BC5_DENIED);
+    raw[9]=10;
+    assert(api.execute(p,&grant.limits,raw+1,16,&event)==BC5_ARGUMENT);
+    raw[1]=1;
+    assert(!api.execute(p,&grant.limits,raw+1,16,&event) && event.value==10);
+    api.drop_plan(p);
+    api.drop_image(im);
+}
+
 int main(int argc,char **argv){
     assert(!bc_get_api_v5(5,sizeof api,&api));
+    scalar_entry();
     reuse();
     assert(bc5_query_extension(BC5_EXT_EXECUTION,2,sizeof ext-1,&ext)==BC5_LIMIT);
     assert(!ext.header.version);

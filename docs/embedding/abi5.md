@@ -1,4 +1,4 @@
-# Brownie C 3.16.0 rule SDK
+# Brownie C 3.17.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,51 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Scalar entry in 3.17
+
+The compiler checks that the entry parameters occupy consecutive registers
+when freezing the image. The host loads little-endian cells into that bank
+once per row, including unaligned input. Range checks reuse those cells.
+The register bank is part of the existing workspace. Neither its public
+size contract nor Fuel/4 changes. Invalid length precedes admission Fuel.
+A malformed scalar outside the approval checks still reports BC5_ARGUMENT
+only after admission succeeds. A violated range still returns BC5_DENIED.
+Byte rules continue to read the original payload.
+
+To compare two Linux AMD64 SDKs from the repository root, set OLD and NEW
+to their absolute libbrownie.so.5 paths and choose an available CPU.
+
+```sh
+gcc -O2 -Iinclude tools/bench-abi5-scalars.c -ldl -o build/scalars
+taskset -c 2 build/scalars "$OLD" "$NEW" examples/v3/{shipping,checkout,ratio}.brc
+```
+
+Each output line gives rule-ranged-batch and old/new thread CPU nanoseconds
+per row. Both switches are 0 or 1. Each block uses 4,096 single calls or
+one 4,096-row batch, alternating order for four warm-up and 40 measured
+pairs. The benchmark checks all returned events. It excludes compilation,
+approval and file I/O. It also generates an eight-argument sum.
+
+### Local measurements
+
+Ubuntu Linux AMD64, CPU 2, Fairy C 2.95.0. Comparing 3.16.0
+(library SHA-256 2cfe0752cbda6a853510fb29b25d6806b869d783b8a103d518811c0cc195f02c)
+with 3.17.0 (aea0cc92562b19fa8cd5fcead39f4c6a43782bb266425f742fcef72a7053804d),
+the table gives percentage reductions in paired median CPU time
+(1 minus the median new/old ratio) in two runs. The three-rule column
+uses the geometric mean of the shipping, checkout and ratio ratios.
+
+| Mode | Shipping | Checkout | Ratio | Three rules | Eight cells |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Single | 6.0 / 5.9 | 8.0 / 8.3 | 3.4 / 3.9 | 5.8 / 6.1 | 27.4 / 27.1 |
+| Single with ranges | 6.5 / 7.7 | 8.4 / 7.9 | 5.5 / 5.5 | 6.8 / 7.0 | 22.8 / 25.4 |
+| Batch | 6.6 / 7.5 | 6.7 / 8.0 | 5.7 / 4.8 | 6.3 / 6.8 | 29.0 / 27.5 |
+| Batch with ranges | 7.1 / 7.4 | 8.4 / 9.8 | 5.9 / 5.3 | 7.1 / 7.5 | 25.4 / 24.2 |
+
+The 8% three-rule target remains open. Timings vary with machine load.
+A separate literal-return fusion experiment regressed ratio single calls
+and was discarded. For rollback retain the previous SDK and approved sources.
 
 ## Compare a corpus in 3.16
 

@@ -12,7 +12,7 @@ unsafe extern C fn u32 bc5_stopped();
 // The allocator keeps simultaneous functions disjoint. Only the low
 // operand halves participate in dispatch. Jumps and sites use logical PCs.
 fn usize destination(ir::Inst ins){return (ins.a>>20)&4095;}
-pub fn usize[5] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,ptr u8 data,usize length,usize fuel,usize until,usize mode,
+pub fn usize[5] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,ptr u8 data,usize length,usize fuel,usize until,usize mode,usize invalid,
     ref mut i64[] r,ref mut usize[] base,ref mut usize[] lengths,ref mut u8[] present,ref mut usize[] stack){
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     let ir::Function entry=functions[(functions.len-1)];
@@ -21,16 +21,7 @@ pub fn usize[5] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] site
     if(!binary && length!=entry.count*8){return ir::event(0,0,0,10,0);}
     var usize used=ir::admission_cost(binary,entry.count,length);
     if(used>fuel){return ir::event(0,0,0,8,0);}
-    var usize i=0;
-    while(!binary && i<entry.count){
-        var usize bits=0;
-        var usize j=8;
-        while(j>0){j-=1;bits=(bits<<8)|(input[i*8+j] as usize);}
-        let i64 v=switch(cells::pack(bits,0)){case .ok(x):{x}case .err(_):{return ir::event(0,0,0,10,0);}};
-        if(!scalar::fits(v,code[entry.start+i].tag)){return ir::event(0,0,0,10,i);}
-        r[destination(code[entry.start+i])]=v;
-        i+=1;
-    }
+    if(invalid!=0){return ir::event(0,0,0,10,invalid-1);}
     var usize pc=entry.start+entry.count;
     var usize ticks=0;
     while(pc<code.len){

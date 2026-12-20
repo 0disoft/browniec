@@ -33,7 +33,7 @@ fn i32 main(){
     let ref usize[] sites=ref p.sites[..];
     let ref ir::Function[] functions=ref p.fnlist[..];
     unsafe{bc5_marker(3)};
-    discard vm::execute(code,constants,sites,functions,data,1,1,1,0,r_view,base_view,lengths_view,present_view,stack_view);
+    discard vm::execute(code,constants,sites,functions,data,1,1,1,0,0,r_view,base_view,lengths_view,present_view,stack_view);
     var u8[4096] candidate=[0;4096];
     let ref mut u8[] target=ref mut candidate[..];
     unsafe{bc5_marker(4)};
@@ -54,7 +54,7 @@ fn i32 main(){
     let ref mut ir::Function[] fn_view=ref mut fun[..];
     let ref mut usize[] dest=ref mut header[..];
     let ref mut i64[] pool=ref mut r[..];
-    var usize[3] sizes=[0;3];
+    var usize[4] sizes=[0;4];
     let ref mut usize[] shape=ref mut sizes[..];
     unsafe{bc5_marker(7)};
     discard bridge::freeze(ref p,op_view,pool,dest,fn_view,shape);

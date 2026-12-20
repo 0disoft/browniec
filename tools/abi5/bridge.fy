@@ -37,6 +37,17 @@ pub fn bool freeze(ref ir::Workspace p,ref mut ir::Inst[] code,ref mut i64[] con
     ref mut usize[] sites,ref mut ir::Function[] functions,ref mut usize[] sizes){
     var usize[4096] reg=[0;4096];
     sizes[0]=registers::assign(p,ref mut reg[..]);
+    // The host copies scalar cells directly into the entry register bank.
+    let ir::Function entry=p.fnlist[p.entry];
+    sizes[3]=0;
+    if(entry.count>0){
+        sizes[3]=reg[entry.start];
+        var usize field=0;
+        while(field<entry.count){
+            if(reg[entry.start+field]!=sizes[3]+field){return false;}
+            field+=1;
+        }
+    }
     if(code.len!=p.count || sites.len!=p.count || functions.len!=p.functions){return false;}
     var usize i=0;
     while(i<p.functions){functions[i]=p.fnlist[i];i+=1;}
