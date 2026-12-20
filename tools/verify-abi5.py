@@ -1118,12 +1118,44 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     print("PASS grammar rejections, 3903 instructions, 128 functions and 64 KiB source")
 
 
+def check_contract_publication(work):
+    contracts = runpy.run_path(str(ROOT / "tools/abi5/contracts.py"))
+    publish = contracts["publish"]
+    first, new, last = (work / name for name in ("cli.py", "instructions.md", "ir.fy"))
+    first.write_text("original")
+    first.chmod(0o755)
+    last.write_text("local edits")
+    changes = {first: "updated", new: "generated", last: "updated"}
+    replace = Path.replace
+
+    def fail_last(path, target):
+        if target == last:
+            raise OSError(28, "disk full")
+        return replace(path, target)
+
+    with patch.dict(publish.__globals__, ROOT=work):
+        with patch.object(Path, "replace", fail_last):
+            try:
+                publish(changes)
+            except OSError as exc:
+                assert exc.errno == 28
+            else:
+                raise AssertionError("failed contract publication reported success")
+        assert first.read_text() == "original" and last.read_text() == "local edits"
+        assert not new.exists() and not list(work.glob(".abi5-contracts-*"))
+        publish(changes)
+        assert all(path.read_text() == text for path, text in changes.items())
+        assert first.stat().st_mode & 0o777 == 0o755
+    print("PASS contract rollback, retry and executable mode")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("sdk", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
+        check_contract_publication(work)
         sdk = work / "sdk"
         shutil.copytree(args.sdk, sdk, symlinks=True)
         for source in (

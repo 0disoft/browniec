@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import shutil
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -138,6 +140,45 @@ def scalar_checks(types):
         code.append(f"    if({test}){{return {width};}}")
     code.extend(["    return 64;", "}"])
     return "\n".join(code), "\n".join(cases)
+
+
+def publish(changes):
+    stage = Path(tempfile.mkdtemp(dir=ROOT, prefix=".abi5-contracts-"))
+    pending = []
+    undo = []
+    keep = False
+    try:
+        for i, (path, text) in enumerate(changes.items()):
+            output = stage / f"{i}.new"
+            output.write_text(text)
+            backup = None
+            if path.exists():
+                backup = stage / f"{i}.old"
+                backup.hardlink_to(path)
+                shutil.copymode(path, output)
+            pending.append((path, output, backup))
+        for path, output, backup in pending:
+            undo.append((path, output, backup))
+            output.replace(path)
+    except BaseException as original:
+        failures = []
+        for path, output, backup in reversed(undo):
+            try:
+                if output.exists():
+                    continue
+                if backup is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    backup.replace(path)
+            except OSError as exc:
+                keep = True
+                failures.append(f"{backup} -> {path}: {exc}")
+        if failures:
+            original.add_note(f"Incomplete rollback in {stage}: " + " | ".join(failures))
+        raise
+    finally:
+        if not keep:
+            shutil.rmtree(stage)
 
 
 def generate(write=False):
@@ -312,14 +353,15 @@ def generate(write=False):
         "\nTYPE_INFO =",
         "CONTRACT = " + "json.loads(r'''" + json.dumps(contract, indent=2) + "''')",
     )
-    stale = []
-    for path, text in files.items():
-        if not path.exists() or path.read_text() != text:
-            if write:
-                path.write_text(text)
-            else:
-                stale.append(path.name)
-    if stale:
+    changes = {
+        path: text
+        for path, text in files.items()
+        if not path.exists() or path.read_text() != text
+    }
+    if changes and write:
+        publish(changes)
+    elif changes:
+        stale = [path.name for path in changes]
         raise ValueError(f"Run python3 tools/abi5/contracts.py --write for {stale}")
 
 
