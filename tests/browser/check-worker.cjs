@@ -11,7 +11,7 @@ assert.deepEqual(record.imports, [])
 assert.equal(record.memoryBytes, 16 << 20)
 assert.ok(record.arguments.includes('-sALLOW_MEMORY_GROWTH=0'))
 const files = new Map()
-for (const name of ['fairyc.wasm', 'fairyc.mjs', 'session.mjs', 'echo-worker.mjs']) {
+for (const name of ['fairyc.wasm', 'fairyc.mjs', 'session.mjs', 'echo-worker.mjs', 'batch-worker.mjs', 'batch.mjs']) {
     const bytes = fs.readFileSync(path.join(name.startsWith('fairyc.') ? site : __dirname, name))
     if (name.startsWith('fairyc.')) {
         assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'), record.sha256[name])
@@ -37,6 +37,11 @@ server.listen(0, '127.0.0.1', async () => {
         browser = await chromium.launch({channel: 'chrome', headless: true})
         const page = await browser.newPage()
         await page.goto('http://127.0.0.1:' + server.address().port)
+        if (process.argv[3] === '--batch') {
+            const measurements = await page.evaluate(async () => (await import('./batch.mjs')).measure())
+            console.log(JSON.stringify({chrome: browser.version(), measurements}))
+            return
+        }
         const report = await page.evaluate(async () => {
             const {Session} = await import('./session.mjs')
             const s = new Session(new URL('./echo-worker.mjs', location.href))

@@ -118,3 +118,8 @@ overflow, Fuel deferral and stale handles. The native deadline and revoke
 tests also passed. Browser testing of Brownie approval, source recovery,
 event parity and resource limits remains blocked on the stage 8 link.
 The probe is excluded from the SDK and provides no guest-facing API.
+
+## Stage 10 measurement handoff
+
+The [native and browser measurements](abi5-game-batch.md) separate plan
+execution from message costs. Neither changes the default SDK path.
