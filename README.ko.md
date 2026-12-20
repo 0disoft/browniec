@@ -4,16 +4,17 @@
 
 Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베디드 규칙·바이트 변환 언어입니다. 프로그램은 실행 전 정적 검사를 거치며, 가비지 컬렉터·부동소수점 연산·임의 파일 및 네트워크 접근 없이 명시적인 Fuel 연산 예산 안에서 실행됩니다.
 
-[3.22.0 SDK 가이드 (ABI 5)](docs/embedding/abi5.md) ·
+[3.23.0 SDK 가이드 (ABI 5)](docs/embedding/abi5.md) ·
 [언어 요약 명세](tools/abi5/spec/language.md) ·
 [문법](tools/abi5/grammar.ebnf) ·
 [문서 사이트](docs-site/src/content/docs/ko/index.md) ·
 [릴리스](https://github.com/0disoft/browniec/releases)
 
-## 최신 버전: Brownie C 3.22.0 (ABI 5)
+## 최신 버전: Brownie C 3.23.0 (ABI 5)
 
-현재 개발 라인은 Linux AMD64용 **Brownie C 3.22.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **`v2.102.0`** 툴체인(`toolchain.json`)으로 빌드합니다.
+현재 개발 라인은 Linux AMD64용 **Brownie C 3.23.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **`v2.102.0`** 툴체인(`toolchain.json`)으로 빌드합니다.
 
+- [게임 틱(3.23)](docs/embedding/abi5.md#game-ticks-in-323)은 여러 규칙의 Fuel을 합산하고 모두 성공할 때만 결과를 공개합니다.
 - [엔진 어댑터(3.22)](docs/embedding/abi5.md#engine-adapter-in-322)에서 정수 핸들, 승인 후 교체, 바이트 버퍼 기반 결과 처리를 지원합니다.
 - [네이티브 게임 규칙 예제(3.21)](docs/embedding/abi5.md#native-movement-rule-in-321)에서 승인 재사용, 오버플로 처리, 틱 시간 측정을 확인할 수 있습니다.
 - **후보 규칙 비교(3.20)**: 활성 응답을 먼저 전달한 뒤 선택한 요청만 별도 시간 제한으로 후보와 비교합니다. [호스트 API](docs/embedding/abi5.md#sampled-deployment-comparison-in-320)
@@ -91,7 +92,7 @@ python3 -B tools/build-abi5.py
 ## 레거시 CLI 및 언어 (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> 루트 `fairy.toml` 매니페스트, 기존 예제(`examples/*.brc`), `browniec` CLI는 `brownie` 3.22.0(ABI 5)과 분리된 레거시 `brownie.safe/0.3` / `0.73` 라인을 유지합니다. [문서 사이트](docs-site/src/content/docs/ko/index.md) 역시 이전 기준선에서 갱신이 예정되어 있습니다.
+> 루트 `fairy.toml` 매니페스트, 기존 예제(`examples/*.brc`), `browniec` CLI는 `brownie` 3.23.0(ABI 5)과 분리된 레거시 `brownie.safe/0.3` / `0.73` 라인을 유지합니다. [문서 사이트](docs-site/src/content/docs/ko/index.md) 역시 이전 기준선에서 갱신이 예정되어 있습니다.
 
 ### 한눈에 보기
 
@@ -197,7 +198,7 @@ Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 
 
 | 주제 | 문서 |
 | --- | --- |
-| 최신 3.22.0 SDK 및 언어 | [ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
+| 최신 3.23.0 SDK 및 언어 | [ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
 | 이전 SDK | [ABI 4 가이드](docs/embedding/abi4.md) · [ABI 3 가이드](docs/embedding/abi3.md) |
 | 튜토리얼 사이트 (레거시 기준선) | [docs-site](docs-site/src/content/docs/ko/index.md) · [v0.39.0 릴리스 노트](docs/ops/releases/v0.39.0.md) |
 | 아키텍처 및 신뢰 경계 | [ARCHITECTURE.md](ARCHITECTURE.md) · [제품 명세](docs/product/02-spec.md) · [설계 기준선](docs/design-baseline.md) |

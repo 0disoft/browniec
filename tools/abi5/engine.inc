@@ -12,7 +12,7 @@ _Static_assert(BC5_ENGINE_SLOTS == 256, "eight slot bits");
 
 uint32_t bc5_engine_version(void) { return BC5_ENGINE_VERSION; }
 uint32_t bc5_engine_features(void) {
-    return BC5_ENGINE_PROVEN | BC5_ENGINE_REPLACE | BC5_ENGINE_BYTES;
+    return BC5_ENGINE_PROVEN | BC5_ENGINE_REPLACE | BC5_ENGINE_BYTES | BC5_ENGINE_TICK;
 }
 
 static int engine_span(uint32_t size, uint32_t offset, uint32_t length) {
@@ -108,14 +108,19 @@ uint32_t bc5_engine_prepare(uint32_t previous, uint8_t *arena, uint32_t size,
     return BC5_OK;
 }
 
-uint32_t bc5_engine_execute(uint32_t handle, uint8_t *arena, uint32_t size,
-                            uint32_t input, uint32_t length, uint32_t output) {
-    if (!arena || !engine_span(size, input, length) || !engine_span(size, output, BC5_E_SIZE))
-        return BC5_ARGUMENT;
+static bc5_plan *engine_acquire(uint32_t handle) {
     pthread_mutex_lock(&engine_lock);
     bc5_plan *plan = engine_lookup(handle);
     if (plan) atomic_fetch_add(&plan->refs, 1);
     pthread_mutex_unlock(&engine_lock);
+    return plan;
+}
+
+uint32_t bc5_engine_execute(uint32_t handle, uint8_t *arena, uint32_t size,
+                            uint32_t input, uint32_t length, uint32_t output) {
+    if (!arena || !engine_span(size, input, length) || !engine_span(size, output, BC5_E_SIZE))
+        return BC5_ARGUMENT;
+    bc5_plan *plan = engine_acquire(handle);
     if (!plan) return BC5_DENIED;
     bc5_result event;
     uint32_t status = bc5_execute_mode(0, plan, &plan->grant.limits, arena + input, length, &event);
@@ -131,5 +136,83 @@ uint32_t bc5_engine_release(uint32_t handle) {
     pthread_mutex_unlock(&engine_lock);
     if (!plan) return BC5_DENIED;
     drop_plan(plan);
+    return BC5_OK;
+}
+
+static uint32_t engine_u32(const uint8_t *data) {
+    uint32_t value;
+    memcpy(&value, data, sizeof value);
+    return value;
+}
+
+uint32_t bc5_engine_tick(uint8_t *arena, uint32_t size, uint32_t requests,
+                         uint32_t count, uint64_t fuel, uint32_t events, uint32_t report) {
+    if (!arena || !count) return BC5_ARGUMENT;
+    if (count > BC5_BATCH_MAX) return BC5_LIMIT;
+    uint32_t bytes = count * BC5_E_SIZE;
+    if (!engine_span(size, requests, count * BC5_T_REQUEST_SIZE) ||
+        !engine_span(size, events, bytes) || !engine_span(size, report, BC5_T_REPORT_SIZE) ||
+        (events < report + BC5_T_REPORT_SIZE && report < events + bytes))
+        return BC5_ARGUMENT;
+
+    uint8_t *staged = malloc(bytes);
+    if (!staged) return BC5_LIMIT;
+    uint64_t spent = 0;
+    uint32_t i = 0, state = BC5_T_COMMITTED, status = BC5_OK, unknown = 0, handle = 0;
+    bc5_result event;
+    for (; i < count; ++i) {
+        const uint8_t *req = arena + requests + i * BC5_T_REQUEST_SIZE;
+        handle = engine_u32(req + BC5_T_HANDLE);
+        uint32_t input = engine_u32(req + BC5_T_INPUT);
+        uint32_t length = engine_u32(req + BC5_T_LENGTH);
+        uint32_t cap = engine_u32(req + BC5_T_CAP);
+        if (!engine_span(size, input, length)) {
+            status = BC5_ARGUMENT;
+            state = BC5_T_HOST;
+            break;
+        }
+        bc5_plan *plan = engine_acquire(handle);
+        if (!plan) {
+            status = BC5_DENIED;
+            state = BC5_T_HOST;
+            break;
+        }
+        bc5_limits limits = plan->grant.limits;
+        if (limits.fuel > cap) limits.fuel = cap;
+        if (limits.fuel > fuel - spent) limits.fuel = fuel - spent;
+        if (limits.fuel < plan->minimum_fuel) {
+            drop_plan(plan);
+            state = BC5_T_DEFERRED;
+            break;
+        }
+        status = bc5_execute_mode(0, plan, &limits, arena + input, length, &event);
+        drop_plan(plan);
+        if (status) {
+            /* No event is available to account for work inside the host call. */
+            state = BC5_T_HOST;
+            unknown = 1;
+            break;
+        }
+        spent += event.fuel_used;
+        if (event.outcome != BC5_RETURN) {
+            state = BC5_T_GUEST;
+            break;
+        }
+        engine_write(staged + i * BC5_E_SIZE, handle, &event);
+    }
+
+    uint8_t *out = arena + report;
+    memcpy(out + BC5_T_STATE, &state, 4);
+    memcpy(out + BC5_T_INDEX, &i, 4);
+    memcpy(out + BC5_T_STATUS, &status, 4);
+    memcpy(out + BC5_T_UNKNOWN, &unknown, 4);
+    memcpy(out + BC5_T_SPENT, &spent, 8);
+    if (state == BC5_T_COMMITTED) {
+        engine_write(out + BC5_T_EVENT, 0, NULL);
+        memcpy(arena + events, staged, bytes);
+    } else {
+        engine_write(out + BC5_T_EVENT, handle, state == BC5_T_GUEST ? &event : NULL);
+    }
+    free(staged);
     return BC5_OK;
 }

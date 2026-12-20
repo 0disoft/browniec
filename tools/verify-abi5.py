@@ -149,6 +149,21 @@ def exercise(sdk, work):
 
     for path in (sdk / "examples").glob("*.brc"):
         shutil.copy(path, work)
+    game = work / "game_tick_v1"
+    subprocess.run([
+        "gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I" + str(sdk / "include"),
+        sdk / "examples/game_tick_v1.c", "-L" + str(sdk / "lib"), "-l:libbrownie.so.5", "-o", game,
+    ], check=True)
+    ticks = subprocess.check_output(
+        [game], env=dict(os.environ, LD_LIBRARY_PATH=str(sdk / "lib")), text=True, timeout=10
+    )
+    assert ticks.splitlines() == [
+        "committed spent=15 x=7 hp=80 cooldown=2",
+        "stopped rule=cool budget spent=10 x=7 hp=80 cooldown=2",
+        "stopped rule=hurt trap=6 spent=9 x=7 hp=80 cooldown=2",
+    ], ticks
+    print("PASS relocated game ticks commit once and preserve state on failure")
+
     movement = sdk / "examples/move_x_v1"
     vectors = json.loads(movement.with_suffix(".json").read_bytes())
     files = prepare("move_x_v1", 5)
@@ -1228,6 +1243,7 @@ def main():
             "abi5_dispatch.c",
             "abi5_move_x.c",
             "abi5_engine.c",
+            "abi5_tick.c",
             "abi5_batch.c",
             "abi5_composition.c",
             "abi5_deadline.c",

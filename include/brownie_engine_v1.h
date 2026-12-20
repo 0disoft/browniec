@@ -10,6 +10,7 @@ extern "C" {
 #define BC5_ENGINE_PROVEN 1u
 #define BC5_ENGINE_REPLACE 2u
 #define BC5_ENGINE_BYTES 4u
+#define BC5_ENGINE_TICK 8u
 #define BC5_ENGINE_SLOTS 256u
 
 /* Little-endian byte offsets. No alignment or native struct layout required.
@@ -36,6 +37,27 @@ uint32_t bc5_engine_prepare(uint32_t previous, uint8_t *arena, uint32_t size,
 uint32_t bc5_engine_execute(uint32_t handle, uint8_t *arena, uint32_t size,
                             uint32_t input, uint32_t length, uint32_t output);
 uint32_t bc5_engine_release(uint32_t handle);
+
+/* Ordered, independent inputs. One request is four little-endian u32s.
+   On BC5_OK inspect the report before consuming events. Only COMMITTED
+   writes the event array. Other host return codes leave both outputs intact. */
+enum {
+    BC5_T_HANDLE = 0, BC5_T_INPUT = 4, BC5_T_LENGTH = 8, BC5_T_CAP = 12,
+    BC5_T_REQUEST_SIZE = 16
+};
+enum {
+    BC5_T_COMMITTED, BC5_T_DEFERRED, BC5_T_GUEST, BC5_T_HOST
+};
+enum {
+    BC5_T_STATE = 0, BC5_T_INDEX = 4, BC5_T_STATUS = 8, BC5_T_UNKNOWN = 12,
+    BC5_T_SPENT = 16, BC5_T_EVENT = 24, BC5_T_REPORT_SIZE = BC5_T_EVENT + BC5_E_SIZE
+};
+/* count is 1..BC5_BATCH_MAX. Fuel caps are per request. Zero defers.
+   INDEX is the first stopped row or count. SPENT is confirmed Fuel only.
+   UNKNOWN means the failed host call may have consumed additional Fuel.
+   EVENT includes the stopped handle and, for GUEST, the full fail/trap. */
+uint32_t bc5_engine_tick(uint8_t *arena, uint32_t size, uint32_t requests,
+                         uint32_t count, uint64_t fuel, uint32_t events, uint32_t report);
 
 #ifdef __cplusplus
 }

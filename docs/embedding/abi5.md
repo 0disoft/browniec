@@ -1,4 +1,4 @@
-# Brownie C 3.22.0 rule SDK
+# Brownie C 3.23.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -21,6 +21,57 @@ The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
 
+## Game ticks in 3.23
+
+Check `BC5_ENGINE_TICK` in `bc5_engine_features()` before using
+`bc5_engine_tick(arena, size, requests, count, fuel, events, report)`.
+The trusted host supplies 1 to 4096 independent inputs from one state
+snapshot, in execution order. Each request occupies 16 bytes at requests
+and contains four little-endian u32 fields in order: engine handle, input
+offset, input length and per-call Fuel cap. The tick total is a u64.
+Use the adapter's proven plans. Each call keeps its own deadline.
+
+The cap for each call is the minimum of the approved Fuel, the request
+cap and remaining tick Fuel. If it cannot cover the proven upper bound,
+defer that row and stop. Charge actual Fuel for returns, fails and traps.
+Resolve and retain each handle at its turn. A concurrent release cannot
+interrupt a pinned call, but a stale handle on a later row stops the tick.
+Use one owner for the arena and keep the request-to-rule name mapping.
+
+Reserve separate, non-overlapping output ranges for count times 104 bytes
+of events and a 128-byte report. Invalid outer ranges, invalid counts and
+allocation failures return a host status and write neither range.
+BC5_OK means a report is available. Read these little-endian fields:
+
+| Offset | Type | Meaning |
+|---:|---|---|
+| 0 | u32 | COMMITTED (0), DEFERRED (1), GUEST (2) or HOST (3) |
+| 4 | u32 | Zero-based stopped request, or count on commit |
+| 8 | u32 | Host status for HOST, otherwise zero |
+| 12 | u32 | 1 if a failed execution did not report its consumption |
+| 16 | u64 | Confirmed Fuel consumed, including the failing guest event |
+| 24 | 104 bytes | Stopped handle and guest event if available, all zero on commit |
+
+Only COMMITTED writes the event array in request order. Validate returned
+handles and values, then replace host state once. On any other state leave
+the world unchanged. Log the rule name by index, cause and confirmed Fuel.
+Never spend an unknown balance or replay a successful prefix automatically.
+The transaction covers the caller's staged state, not external effects.
+The original batch API continues to publish completed prefixes. Older
+SDKs can use single calls but do not implement this tick contract.
+
+Run the example from the SDK root:
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude examples/game_tick_v1.c -Llib -l:libbrownie.so.5 -o game_tick_v1
+LD_LIBRARY_PATH="$PWD/lib" ./game_tick_v1
+```
+
+Movement, damage and cooldown commit together with 15 Fuel. With 14 the
+third rule is deferred after 10 Fuel. Overflow in damage consumes four
+more units after movement, for nine total. Both stopped ticks preserve
+the last committed values (7, 80, 2).
+
 ## Engine adapter in 3.22
 
 Include `brownie_engine_v1.h` and link libbrownie.so.5. This optional Linux
@@ -30,8 +81,8 @@ No image, plan, C struct or function table crosses the adapter boundary.
 Use the original API with SDK 3.21 if rolling back.
 
 1. Check `bc5_engine_version() == 1` and the bits in `bc5_engine_features()`
-   (1 proven execution, 2 replacement, 4 byte inputs). No tick-wide budget,
-   browser runtime or asynchronous cancellation is provided.
+   (1 proven execution, 2 replacement, 4 byte inputs, 8 game ticks).
+   Browser execution and asynchronous cancellation are not provided.
 2. Pass a live writable arena, its actual size and byte offsets. The caller
    owns this memory throughout the call and must not mutate it concurrently.
    Inputs are consumed before output is written. No alignment is required.
