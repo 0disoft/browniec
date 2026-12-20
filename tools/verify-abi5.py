@@ -279,6 +279,21 @@ def exercise(sdk, work):
         call("prepare", f"{name}.brc")
     assert call("diff", "first.prepared", "flipped.prepared", "--strict-contract")["contract"]["compatible"]
     assert call("diff", "first.prepared", "big.prepared", "--strict-contract")["contract"]["reasons"] == ["layouts"]
+    for name, kind, lo, hi in [
+        ("flag_range", "bool", False, True),
+        ("int_range", "i32", 0, 1),
+    ]:
+        (work / f"{name}.brc").write_text(f"rule flag(x: {kind}): i32 {{ return 1 }}")
+        save("endpoints.json", {"x": {"min": lo, "max": hi}})
+        call("prepare", f"{name}.brc", "--ranges", "endpoints.json", "--fuel", "100")
+    pair = ("flag_range.prepared", "int_range.prepared")
+    for left, right in (pair, pair[::-1]):
+        report = call("diff", left, right, "--strict-contract")
+        assert report["contract"]["policy_changes"] == ["ranges"]
+        changed = report["changes"]["ranges"]
+        assert changed["old"]["x"]["max"] == 1 and changed["new"]["x"]["max"] == 1
+        assert type(changed["old"]["x"]["max"]) is (bool if left == pair[0] else int)
+        assert type(changed["new"]["x"]["max"]) is (bool if right == pair[0] else int)
     changes = call("diff", *dirs)
     assert not changes["same_interface"] and changes["same_layouts"]
     assert {"inputs", "generation", "program_digest", "deployment_digest", "fuel_upper"} <= changes["changes"].keys()

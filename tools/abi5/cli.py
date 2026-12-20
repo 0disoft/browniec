@@ -1095,7 +1095,10 @@ def compare_prepared(lib, api, stack, args):
     old, old_image, left = prepared(lib, api, stack, args.old, run, strict)
     new, new_image, right = prepared(lib, api, stack, args.new, run, strict)
     changes = {
-        key: {"old": old[key], "new": new[key]} for key in old if old[key] != new[key]
+        key: {"old": old[key], "new": new[key]}
+        for key in old
+        # JSON distinguishes Boolean range endpoints from integer 0 and 1.
+        if json.dumps(old[key], sort_keys=True) != json.dumps(new[key], sort_keys=True)
     }
     compatible = not ({"inputs", "output"} & changes.keys())
     report = {
