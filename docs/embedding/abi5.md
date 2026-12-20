@@ -1,4 +1,4 @@
-# Brownie C 3.21.0 rule SDK
+# Brownie C 3.22.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,68 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Engine adapter in 3.22
+
+Include `brownie_engine_v1.h` and link libbrownie.so.5. This optional Linux
+AMD64 API uses the existing ABI 5 compiler, verifier and proven plans.
+The host trusts the supplied rule source and controls approval limits.
+No image, plan, C struct or function table crosses the adapter boundary.
+Use the original API with SDK 3.21 if rolling back.
+
+1. Check `bc5_engine_version() == 1` and the bits in `bc5_engine_features()`
+   (1 proven execution, 2 replacement, 4 byte inputs). No tick-wide budget,
+   browser runtime or asynchronous cancellation is provided.
+2. Pass a live writable arena, its actual size and byte offsets. The caller
+   owns this memory throughout the call and must not mutate it concurrently.
+   Inputs are consumed before output is written. No alignment is required.
+   Use separate arenas for concurrent calls. All lengths and offsets are u32.
+3. Call `bc5_engine_prepare` with previous handle zero for a new rule, source
+   bytes and an exact signature. The signature starts with output type and
+   input count, then a length-prefixed ASCII rule name. Append the type and
+   length-prefixed name of each field in order. Types use bc5_type numbers.
+   All tags, counts and name lengths are single bytes. For move_x the hex is
+   `01 02 06 6d 6f 76 65 5f 78 01 01 78 01 02 64 78`.
+   Supply Fuel, deadline in milliseconds and input byte limit (5, 1000, 16
+   for move_x). Unproven or over-budget approval fails. Read the new
+   nonzero handle only on BC5_OK. To replace a rule, supply its live handle
+   and the expected new signature. Failed preparation leaves the old plan
+   intact. Keep the handle separately from the output buffer.
+4. Call `bc5_engine_execute` with that handle and the input range. Scalars
+   use one LE 64-bit cell each, signed inputs sign-extended. A bytes rule
+   takes the raw payload. Check the host status before reading the event.
+   Commit a validated return only. A guest fail or trap is a completed event.
+5. Call `bc5_engine_release` once for each remaining live handle. A successful
+   replacement retires the old handle automatically. Calls already holding
+   a reference may complete. Check the echoed handle before applying a late
+   result. Stale handles and duplicate releases return BC5_DENIED.
+
+The module owns 256 slots. The low eight bits select the slot and the upper
+24 bits identify its generation. Exhausted slots retire instead of wrapping.
+Handles are local to a loaded module and are not persistent identities or
+access credentials. A full registry returns BC5_LIMIT for new allocations.
+
+Reserve 104 bytes at the output offset. Integer fields are little-endian.
+
+| Offset | Size | Meaning |
+|---:|---:|---|
+| 0 | 4 | New or executing handle |
+| 4 | 4 | BC5_RETURN, BC5_FAIL or BC5_TRAP |
+| 8 | 4 | Guest error or compiler diagnostic |
+| 12 | 4 | Source byte offset |
+| 16 | 8 | Result bits, interpreted using the expected output type |
+| 24 | 8 | Fuel consumed |
+| 32 | 65 | NUL-terminated reason |
+| 97 | 7 | Reserved, zero |
+
+Preparation writes only the handle on success or diagnostic code and offset
+on BC5_COMPILE, zeroing the rest. Other host errors leave output untouched.
+Run the packaged integration test from the SDK root.
+
+```sh
+gcc -std=c11 -Wall -Wextra -Werror -Iinclude abi5_engine.c -Llib -l:libbrownie.so.5 -o engine_test
+LD_LIBRARY_PATH="$PWD/lib" ./engine_test
+```
 
 ## Native movement rule in 3.21
 

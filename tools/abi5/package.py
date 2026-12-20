@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def package(sdk):
     (sdk / "include").mkdir()
     shutil.copy(ROOT / "include/brownie_v5.h", sdk / "include")
+    shutil.copy(ROOT / "include/brownie_engine_v1.h", sdk / "include")
     (sdk / "bin").mkdir()
     shutil.copy(ROOT / "tools/abi5/cli.py", sdk / "bin/brownie")
     shutil.copytree(ROOT / "examples/v3", sdk / "examples")
@@ -26,6 +27,7 @@ def package(sdk):
     shutil.copytree(sdk / "examples", sdk / "spec/examples")
     shutil.copyfile(ROOT / "docs/embedding/abi5.md", sdk / "README.md")
     shutil.copy(ROOT / "tests/embed/abi5.c", sdk)
+    shutil.copy(ROOT / "tests/embed/abi5_engine.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_bulk.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_dispatch.c", sdk)
     shutil.copy(ROOT / "tests/embed/abi5_batch.c", sdk)

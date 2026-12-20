@@ -561,3 +561,5 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
     }
 #undef PUBLISH
 }
+
+#include "engine.inc"

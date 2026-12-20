@@ -1,1 +1,1 @@
-BROWNIE_5 { global: bc_get_api_v5; bc5_analyze; bc5_execute_mode; bc5_query_extension; local: *; };
+BROWNIE_5 { global: bc_get_api_v5; bc5_analyze; bc5_execute_mode; bc5_query_extension; bc5_engine_version; bc5_engine_features; bc5_engine_prepare; bc5_engine_execute; bc5_engine_release; local: *; };
