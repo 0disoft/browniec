@@ -1,0 +1,13 @@
+[
+  {
+    "input": {"x": 10, "dx": -3},
+    "cells_le": "0a00000000000000 fdffffffffffffff",
+    "expected": {"outcome": "return", "x": 7, "error": 0, "offset": 0, "fuel_used": 5, "generation": 1},
+    "sprite_le": "07000000 14000000 08000000 08000000"
+  },
+  {
+    "input": {"x": 2147483647, "dx": 1},
+    "cells_le": "ffffff7f00000000 0100000000000000",
+    "expected": {"outcome": "trap", "x": 2147483647, "error": 6, "offset": 49, "fuel_used": 4, "generation": 1}
+  }
+]

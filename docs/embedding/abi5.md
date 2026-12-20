@@ -1,4 +1,4 @@
-# Brownie C 3.20.0 rule SDK
+# Brownie C 3.21.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,40 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Native movement rule in 3.21
+
+Run this single-owner C example from the SDK root on Linux AMD64.
+Use the trusted source shipped with the SDK. The sample host approves
+the compiled digest locally and is not a deployment approval service.
+
+```sh
+gcc -std=c11 -O2 -Wall -Wextra -Werror -Iinclude examples/move_x_v1.c -Llib -l:libbrownie.so.5 -o move_x_v1
+LD_LIBRARY_PATH="$PWD/lib" ./move_x_v1 examples/move_x_v1.brc
+LD_LIBRARY_PATH="$PWD/lib" ./move_x_v1 examples/move_x_v1.brc --bench
+```
+
+The source, host, helper header and JSON test vectors share the
+`examples/move_x_v1` stem. The host checks the signature
+`move_x(x: i32, dx: i32): i32` and requires a proof within five Fuel.
+Preparation compiles and approves once. A replacement takes ownership
+only after approval. Retain the image for revocation and close both
+handles when finished. The sample changes no ABI tables.
+
+The two output lines describe independent starting states. Only a valid
+return commits a new x. Moving 10 by -3 gives 7 using five Fuel.
+Adding 1 to INT32_MAX traps with error 6 at byte 49 using four Fuel
+and leaves x unchanged. Host rejection exits with an error and has no
+guest event. The fixture's two signed LE 64-bit cells are distinct from
+the engine's four LE i32 sprite fields (7, 20, 8, 8). A white rectangle
+on a black 64 by 64 canvas covers (8, 21) and excludes (6, 21).
+Rendering and browser integration belong to the engine.
+
+The benchmark reports monotonic wall time in nanoseconds. Preparation
+includes signature checking and proven approval but excludes reading
+the source. Execution covers 100,000 alternating -3 and +3 ticks,
+including input encoding, VM calls and result checks. The final x is 10.
+Timing is informational. To roll back, use the previous SDK without this example.
 
 ## Sampled deployment comparison in 3.20
 

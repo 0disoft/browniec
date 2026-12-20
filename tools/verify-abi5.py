@@ -149,6 +149,38 @@ def exercise(sdk, work):
 
     for path in (sdk / "examples").glob("*.brc"):
         shutil.copy(path, work)
+    movement = sdk / "examples/move_x_v1"
+    vectors = json.loads(movement.with_suffix(".json").read_bytes())
+    files = prepare("move_x_v1", 5)
+    assert [case["input"] for case in vectors] == [
+        {"x": 10, "dx": -3}, {"x": 2**31 - 1, "dx": 1}
+    ]
+    for case in vectors:
+        row = case["input"]
+        cells = b"".join(row[k].to_bytes(8, "little", signed=True) for k in ("x", "dx"))
+        assert cells == bytes.fromhex(case["cells_le"])
+        event = run(files, row)
+        expected = case["expected"]
+        assert all(event[k] == v for k, v in expected.items() if k != "x")
+        assert expected["x"] == (event["value"] if event["outcome"] == "return" else row["x"])
+    assert vectors[0]["expected"]["x"] == 7 and vectors[1]["expected"]["error"] == 6
+    assert bytes.fromhex(vectors[0]["sprite_le"]) == b"".join(
+        v.to_bytes(4, "little", signed=True) for v in (7, 20, 8, 8)
+    )
+    binary = work / "move_x_v1"
+    subprocess.run([
+        "gcc", "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-I" + str(sdk / "include"),
+        movement.with_suffix(".c"), "-L" + str(sdk / "lib"), "-l:libbrownie.so.5", "-o", binary,
+    ], check=True)
+    command = [binary, movement.with_suffix(".brc")]
+    env = dict(os.environ, LD_LIBRARY_PATH=str(sdk / "lib"))
+    lines = subprocess.check_output(command, env=env, timeout=10).splitlines()
+    assert [json.loads(line) for line in lines] == [case["expected"] for case in vectors]
+    timing = json.loads(subprocess.check_output([*command, "--bench"], env=env, timeout=20))
+    assert timing["ticks"] == 100000 and timing["final_x"] == 10
+    assert timing["prepare_ns"] > 0 and timing["execute_ns"] > 0
+    print("PASS relocated move_x_v1, signed cells, overflow, sprite bytes and plan reuse")
+
     cli = runpy.run_path(str(sdk / "bin/brownie"))
     assert ctypes.sizeof(cli["Api"]) == 64
     assert ctypes.sizeof(cli["Descriptor"]) == 684
@@ -1194,6 +1226,7 @@ def main():
             "abi5.c",
             "abi5_bulk.c",
             "abi5_dispatch.c",
+            "abi5_move_x.c",
             "abi5_batch.c",
             "abi5_composition.c",
             "abi5_deadline.c",
@@ -1211,6 +1244,7 @@ def main():
                     "-Wextra",
                     "-Werror",
                     "-I" + str(sdk / "include"),
+                    *(["-I" + str(sdk / "examples")] if source == "abi5_move_x.c" else []),
                     *(["-pthread"] if source in ("abi5_revoke.c", "abi5_route.c") else []),
                     ROOT / "tests/embed" / source,
                     "-L" + str(sdk / "lib"),
