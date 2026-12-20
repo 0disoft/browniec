@@ -72,3 +72,44 @@ fn snapshots_and_constrained_rollback() -> Result<(), Error> {
     assert_eq!(route.inspect()?.active.revoked_mask, 1);
     Ok(())
 }
+
+#[test]
+fn strict_layouts() -> Result<(), Error> {
+    use brownie_embed::StageDecision;
+    let a = Program::compile(b"layout A { n: u16le }\nrule size_of(p: bytes): i32 { return 1 }")?;
+    let b = Program::compile(b"layout A { n: u16be }\nrule size_of(p: bytes): i32 { return 1 }")?;
+    let changes = a.contract_changes(&b)?;
+    assert!(changes.layouts && !changes.compatible());
+    let limits = Limits {
+        fuel: 1000,
+        deadline_ms: 5000,
+        input_bytes: 8,
+    };
+    let grant = |p: &Program, generation| Approval {
+        digest: p.descriptor().digest,
+        generation,
+        limits,
+    };
+    let first = a.approve(&grant(&a, 1))?;
+    let other = b.approve(&grant(&b, 2))?;
+    let next = a.approve(&grant(&a, 2))?;
+    let route = Route::create(&[(&first, limits)])?;
+    assert_eq!(
+        route.stage_strict(1, &[(&other, limits)])?,
+        StageDecision::Incompatible(changes)
+    );
+    assert_eq!(route.inspect()?.latest, 1);
+    let reduced = Limits {
+        fuel: 900,
+        ..limits
+    };
+    assert!(
+        matches!(route.stage_strict(1, &[(&next, reduced)])?, StageDecision::Staged(c) if c.policy && c.compatible())
+    );
+    route.publish(1, 2)?;
+    assert!(matches!(
+        route.stage_strict(1, &[(&next, limits)]),
+        Err(Error::Host(4))
+    ));
+    Ok(())
+}

@@ -1,4 +1,4 @@
-# Brownie C 3.14.0 rule SDK
+# Brownie C 3.15.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,29 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Strict contract review in 3.15
+
+Run `./brownie diff old.prepared new.prepared --strict-contract` or add
+the flag to compare. Read contract.compatible and reasons (inputs,
+output, layouts). Review policy_changes separately. The flag only
+reports differences. The original same_layouts compares declaration order.
+
+BC5_EXT_COMPATIBILITY (9, version 1, bc5_compatibility_v1) compares
+images without approval. stage_strict checks the outer signature and
+every declared layout by stage and name, including unused declarations.
+Layout order is immaterial. Field order, names, offsets, widths, signedness
+and byte order must match. Missing stages have empty catalogs. A mismatch
+returns BC5_ARGUMENT with contract flags and leaves the generation available.
+BC5_CHANGED_POLICY reports changes to stage count, grant or run limits,
+proof requirements or ranges. Review before publishing. Generation and
+digest changes alone do not set that flag. The existing stage API still
+checks only the outer signature. Equal contracts do not imply equal results.
+
+Rust exposes Program::contract_changes and Route::stage_strict. Match
+StageDecision::Staged or StageDecision::Incompatible before publishing.
+Use the original 3.14 SDK for rollback. Older hosts cannot enforce strict
+registration and clients should never silently downgrade it.
 
 ## Rule routes and deployment comparison in 3.14
 

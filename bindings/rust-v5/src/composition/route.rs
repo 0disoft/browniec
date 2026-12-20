@@ -1,5 +1,5 @@
 use super::{check, extension, Error, Extension, Limits, Pipeline, PipelineApi, Plan, Raw, Stage};
-use crate::Approval;
+use crate::{Approval, Program};
 use std::{mem::MaybeUninit, ptr};
 
 #[repr(C)]
@@ -35,6 +35,49 @@ struct RouteApi {
     discard: unsafe extern "C" fn(Raw, u64) -> u32,
     close: unsafe extern "C" fn(Raw),
 }
+#[repr(C)]
+struct CompatibilityApi {
+    base: Extension<unsafe extern "C" fn(Raw, Raw, *mut u32) -> u32>,
+    stage_strict: unsafe extern "C" fn(Raw, u64, *const Stage, usize, *mut u32) -> u32,
+}
+fn compatibility() -> Result<CompatibilityApi, Error> {
+    unsafe { extension(9, 1, |t: &CompatibilityApi| &t.base) }
+}
+#[derive(Debug, PartialEq, Eq)]
+pub struct ContractChanges {
+    pub inputs: bool,
+    pub output: bool,
+    pub layouts: bool,
+    pub policy: bool,
+}
+impl ContractChanges {
+    fn decode(flags: u32) -> Self {
+        Self {
+            inputs: flags & 1 != 0,
+            output: flags & 2 != 0,
+            layouts: flags & 4 != 0,
+            policy: flags & 8 != 0,
+        }
+    }
+    pub fn compatible(&self) -> bool {
+        !self.inputs && !self.output && !self.layouts
+    }
+}
+impl Program {
+    /// Images have no approval policy. Compare the declared contracts only.
+    pub fn contract_changes(&self, other: &Program) -> Result<ContractChanges, Error> {
+        let api = compatibility()?;
+        let mut flags = 0;
+        unsafe { check((api.base.function)(self.0, other.0, &mut flags))? };
+        Ok(ContractChanges::decode(flags))
+    }
+}
+#[derive(Debug, PartialEq, Eq)]
+#[must_use]
+pub enum StageDecision {
+    Staged(ContractChanges),
+    Incompatible(ContractChanges),
+}
 /// Atomic publication for a single rule or an entire typed chain.
 pub struct Route {
     api: RouteApi,
@@ -68,6 +111,31 @@ impl Route {
                 inputs.len(),
             ))
         }
+    }
+    /// Only Staged consumes the candidate generation. Policy changes are advisory.
+    pub fn stage_strict(
+        &self,
+        expected: u64,
+        stages: &[(&Plan, Limits)],
+    ) -> Result<StageDecision, Error> {
+        let api = compatibility()?;
+        let inputs = super::stage_inputs(stages)?;
+        let mut flags = 0;
+        let status = unsafe {
+            (api.stage_strict)(
+                self.handle,
+                expected,
+                inputs.as_ptr(),
+                inputs.len(),
+                &mut flags,
+            )
+        };
+        let changes = ContractChanges::decode(flags);
+        if status == 1 && !changes.compatible() {
+            return Ok(StageDecision::Incompatible(changes));
+        }
+        check(status)?;
+        Ok(StageDecision::Staged(changes))
     }
     pub fn publish(&self, expected: u64, candidate: u64) -> Result<(), Error> {
         unsafe { check((self.api.publish)(self.handle, expected, candidate)) }

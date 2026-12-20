@@ -85,9 +85,17 @@ int main(void){
     bc5_stage old[]={one,one},next[]={two,two},mixed[]={one,two};
     assert(routes.create(mixed,2,&route)==BC5_ARGUMENT);
     assert(!routes.create(old,2,&route));
+    bc5_compatibility_v1 review;
+    assert(bc5_query_extension(BC5_EXT_COMPATIBILITY,1,sizeof review-1,&review)==BC5_LIMIT);
+    assert(!bc5_query_extension(BC5_EXT_COMPATIBILITY,1,sizeof review,&review));
+    uint32_t flags;
+    assert(!review.compare(a,c,&flags) && flags==BC5_CHANGED_INPUTS);
+    assert(review.stage_strict(route,1,&incompatible,1,&flags)==BC5_ARGUMENT);
+    assert(flags==(BC5_CHANGED_INPUTS|BC5_CHANGED_POLICY));
     assert(routes.stage(route,1,&incompatible,1)==BC5_ARGUMENT);
     assert(routes.stage(route,2,next,2)==BC5_DENIED);
     assert(!routes.stage(route,1,next,2));
+    assert(review.stage_strict(route,1,&incompatible,1,&flags)==BC5_DENIED && !flags);
     assert(routes.publish(route,1,3)==BC5_DENIED);
     bc5_route_info info;
     assert(!routes.inspect(route,&info) && info.active.generation==1 && info.candidate.generation==2);
@@ -102,6 +110,7 @@ int main(void){
     during=0;
     assert(result.count==2 && result.stages[1].value==12);
     assert(result.stages[0].generation==1 && result.stages[1].generation==1);
+    assert(review.stage_strict(route,1,&incompatible,1,&flags)==BC5_DENIED && !flags);
     assert(!routes.acquire(route,&after));
     assert(!pipes.execute(after,(const uint8_t *)&x,8,&result));
     assert(result.stages[0].generation==2 && result.stages[1].value==14);

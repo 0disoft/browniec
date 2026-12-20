@@ -543,6 +543,11 @@ class Catalog(c.Structure):
     ]
 
 
+class Compatibility(Extension):
+    extension_id, revision, label = 9, 1, "compatibility"
+    _fields_ = [("compare", F(U, V, V, P(U))), ("stage_strict", V)]
+
+
 class Layouts(Extension):
     extension_id, revision, label = 4, 1, "layouts"
     _fields_ = [("describe", F(U, V, P(Catalog)))]
@@ -1045,18 +1050,18 @@ def prepared(lib, api, stack, folder, execute_rules, strict):
         "ranges": policy.get("ranges", {}),
     }
     if not execute_rules:
-        return summary, None
+        return summary, im, None
     plan, limits = issue_plan(
         api, stack, im, d, dep, policy, run, lib if strict else None, lib
     )
-    return summary, (plan, limits, dep)
+    return summary, im, (plan, limits, dep)
 
 
 def compare_prepared(lib, api, stack, args):
     run = args.command == "compare"
     strict = run and args.require_proof
-    old, left = prepared(lib, api, stack, args.old, run, strict)
-    new, right = prepared(lib, api, stack, args.new, run, strict)
+    old, old_image, left = prepared(lib, api, stack, args.old, run, strict)
+    new, new_image, right = prepared(lib, api, stack, args.new, run, strict)
     changes = {
         key: {"old": old[key], "new": new[key]} for key in old if old[key] != new[key]
     }
@@ -1066,6 +1071,23 @@ def compare_prepared(lib, api, stack, args):
         "same_layouts": "layouts" not in changes,
         "changes": changes,
     }
+    if args.strict_contract:
+        flags = U()
+        status = Compatibility.query(lib).compare(old_image, new_image, c.byref(flags))
+        require(status == 0, f"contract comparison failed: ABI 5 status {status}")
+        report["contract"] = {
+            "compatible": flags.value == 0,
+            "reasons": [
+                name
+                for bit, name in ((1, "inputs"), (2, "output"), (4, "layouts"))
+                if flags.value & bit
+            ],
+            "policy_changes": [
+                key
+                for key in ("policy_schema", "approval_limits", "run_limits", "ranges")
+                if key in changes
+            ],
+        }
     if left is None or right is None:
         return report
 
@@ -1207,6 +1229,11 @@ def main():
         pair = commands.add_parser(action)
         pair.add_argument("old", type=Path)
         pair.add_argument("new", type=Path)
+        pair.add_argument(
+            "--strict-contract",
+            action="store_true",
+            help="report strict route compatibility separately from policy changes",
+        )
         if action == "compare":
             pair.add_argument("--input", required=True, type=Path)
             pair.add_argument("--require-proof", action="store_true")

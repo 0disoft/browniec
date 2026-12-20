@@ -61,7 +61,7 @@ uint32_t bc5_analyze(const bc5_image *,size_t n,bc5_proof *);
 uint32_t bc5_execute_mode(uint32_t,bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
 /* SDK 3.4 extensions. Query version 1 with sizeof the matching table.
    Unknown IDs/versions and insufficient capacity leave the output untouched. */
-enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4, BC5_EXT_PIPELINE=5, BC5_EXT_STREAM=6, BC5_EXT_ROUTE=7, BC5_EXT_TELEMETRY=8 };
+enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4, BC5_EXT_PIPELINE=5, BC5_EXT_STREAM=6, BC5_EXT_ROUTE=7, BC5_EXT_TELEMETRY=8, BC5_EXT_COMPATIBILITY=9 };
 #define BC5_FEATURE(id) (UINT64_C(1) << ((id)-1))
 typedef struct {
     uint32_t version,size;
@@ -221,6 +221,20 @@ typedef struct {
     uint32_t (*discard)(bc5_route *,uint64_t candidate);
     void (*close)(bc5_route *);
 } bc5_route_v1;
+
+/* SDK 3.15. compare inspects images without approval. stage_strict
+   reports differences over the outer interface and all stage layouts.
+   Policy changes are advisory. BC5_ARGUMENT with nonzero contract flags
+   means incompatible. No failure consumes a generation. */
+enum bc5_change {
+    BC5_CHANGED_INPUTS=1, BC5_CHANGED_OUTPUT=2, BC5_CHANGED_LAYOUTS=4,
+    BC5_CHANGED_POLICY=8
+};
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*compare)(const bc5_image *,const bc5_image *,uint32_t *changes);
+    uint32_t (*stage_strict)(bc5_route *,uint64_t expected,const bc5_stage *,size_t,uint32_t *changes);
+} bc5_compatibility_v1;
 
 /* Plan-local counters. Enabling is idempotent. Fuel includes published
    stage events only. Early admission failures do not enter the row path. */

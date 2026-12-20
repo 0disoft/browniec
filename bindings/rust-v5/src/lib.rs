@@ -1,8 +1,8 @@
 //! Linux AMD64 Brownie 3 typed host. Only trusted hosts issue approvals.
 mod composition;
 pub use composition::{
-    Counters, FrameError, Pipeline, PipelineError, PipelineResult, Progress, Revision, Route,
-    RouteInfo, Stream, StreamError, StreamState,
+    ContractChanges, Counters, FrameError, Pipeline, PipelineError, PipelineResult, Progress,
+    Revision, Route, RouteInfo, StageDecision, Stream, StreamError, StreamState,
 };
 use std::{
     ffi::c_void,

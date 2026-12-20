@@ -25,13 +25,76 @@ static uint32_t snapshot_open(const bc5_stage *stages,size_t count,bc5_pipeline 
     }
     return open_stages(stages,count,out);
 }
-static int compatible(const bc5_pipeline *a,const bc5_pipeline *b){
-    const bc5_descriptor *x=&a->stages[0].plan->image->desc,*y=&b->stages[0].plan->image->desc;
-    if(x->count!=y->count || a->stages[a->count-1].plan->image->desc.output!=
-       b->stages[b->count-1].plan->image->desc.output)return 0;
+static uint32_t input_changes(const bc5_descriptor *x,const bc5_descriptor *y){
+    if(x->count!=y->count)return BC5_CHANGED_INPUTS;
     for(size_t i=0;i<x->count;i++)
-        if(x->fields[i].type!=y->fields[i].type || strcmp(x->fields[i].name,y->fields[i].name))return 0;
+        if(x->fields[i].type!=y->fields[i].type || strcmp(x->fields[i].name,y->fields[i].name))
+            return BC5_CHANGED_INPUTS;
+    return 0;
+}
+static uint32_t interface_changes(const bc5_pipeline *a,const bc5_pipeline *b){
+    return input_changes(&a->stages[0].plan->image->desc,&b->stages[0].plan->image->desc) |
+        (a->stages[a->count-1].plan->image->desc.output!=b->stages[b->count-1].plan->image->desc.output
+            ?BC5_CHANGED_OUTPUT:0);
+}
+static int by_layout_name(const void *a,const void *b){
+    return strcmp(((const bc5_layout *)a)->name,((const bc5_layout *)b)->name);
+}
+static int same_layouts(bc5_catalog *a,bc5_catalog *b){
+    if(a->count!=b->count || a->field_count!=b->field_count)return 0;
+    qsort(a->layouts,a->count,sizeof(bc5_layout),by_layout_name);
+    qsort(b->layouts,b->count,sizeof(bc5_layout),by_layout_name);
+    for(size_t i=0;i<a->count;i++){
+        const bc5_layout *x=a->layouts+i,*y=b->layouts+i;
+        if(strcmp(x->name,y->name) || x->width!=y->width || x->count!=y->count)return 0;
+        for(size_t j=0;j<x->count;j++){
+            const bc5_wire_field *u=a->fields+x->first+j,*v=b->fields+y->first+j;
+            if(strcmp(u->name,v->name) || u->offset!=v->offset ||
+               u->type!=v->type || u->big_endian!=v->big_endian)return 0;
+        }
+    }
     return 1;
+}
+/* Missing stages have an empty catalog. Allocate only during review. */
+static uint32_t compare_layouts(const bc5_image *a,const bc5_image *b,uint32_t *changes){
+    if(a==b)return BC5_OK;
+    bc5_catalog *pair=calloc(2,sizeof *pair);
+    if(!pair)return BC5_LIMIT;
+    uint32_t status=a?describe_layouts(a,pair):BC5_OK;
+    if(!status && b)status=describe_layouts(b,pair+1);
+    if(!status && !same_layouts(pair,pair+1))*changes|=BC5_CHANGED_LAYOUTS;
+    free(pair);
+    return status;
+}
+static uint32_t compare_images(const bc5_image *a,const bc5_image *b,uint32_t *changes){
+    if(!a || !b || !changes)return BC5_ARGUMENT;
+    *changes=input_changes(&a->desc,&b->desc) | (a->desc.output!=b->desc.output?BC5_CHANGED_OUTPUT:0);
+    return compare_layouts(a,b,changes);
+}
+static int same_limits(bc5_limits a,bc5_limits b){
+    return a.fuel==b.fuel && a.deadline_ms==b.deadline_ms && a.input_bytes==b.input_bytes;
+}
+static int same_policy(const bc5_stage *a,const bc5_stage *b){
+    const bc5_plan *x=a->plan,*y=b->plan;
+    if(!same_limits(a->limits,b->limits) || !same_limits(x->grant.limits,y->grant.limits) ||
+       !!x->minimum_fuel!=!!y->minimum_fuel || x->count!=y->count)return 0;
+    for(size_t i=0;i<x->count;i++){
+        bc5_range r=x->ranges[i];
+        size_t j=0;
+        while(j<y->count && y->ranges[j].field!=r.field)j++;
+        if(j==y->count || y->ranges[j].minimum!=r.minimum || y->ranges[j].maximum!=r.maximum)return 0;
+    }
+    return 1;
+}
+static uint32_t snapshot_changes(const bc5_pipeline *a,const bc5_pipeline *b,uint32_t *changes){
+    *changes=interface_changes(a,b);
+    for(size_t i=0;i<a->count || i<b->count;i++){
+        const bc5_stage *x=i<a->count?a->stages+i:NULL,*y=i<b->count?b->stages+i:NULL;
+        if(!x || !y || !same_policy(x,y))*changes|=BC5_CHANGED_POLICY;
+        uint32_t status=compare_layouts(x?x->plan->image:NULL,y?y->plan->image:NULL,changes);
+        if(status)return status;
+    }
+    return BC5_OK;
 }
 static uint32_t route_create(const bc5_stage *stages,size_t count,bc5_route **out){
     if(!out)return BC5_ARGUMENT;
@@ -57,23 +120,48 @@ static void route_close(bc5_route *r){
     pthread_mutex_destroy(&r->mutex);
     free(r);
 }
-static uint32_t route_stage(bc5_route *r,uint64_t expected,const bc5_stage *stages,size_t count){
+static int can_stage(const bc5_route *r,uint64_t expected,const bc5_pipeline *next){
+    return expected==generation_of(r->active) && !r->candidate && generation_of(next)>r->latest;
+}
+static uint32_t stage_checked(bc5_route *r,uint64_t expected,const bc5_stage *stages,size_t count,
+                              uint32_t *changes){
     if(!r)return BC5_ARGUMENT;
-    bc5_pipeline *next;
+    bc5_pipeline *next,*base=NULL;
     uint32_t status=snapshot_open(stages,count,&next);
     if(status)return status;
     pthread_mutex_lock(&r->mutex);
-    if(expected!=generation_of(r->active) || r->candidate || generation_of(next)<=r->latest)
+    if(changes && can_stage(r,expected,next)){
+        base=r->active;
+        atomic_fetch_add(&base->refs,1);
+        pthread_mutex_unlock(&r->mutex);
+        status=snapshot_changes(base,next,changes);
+        pthread_mutex_lock(&r->mutex);
+    }
+    if(!can_stage(r,expected,next)){
         status=BC5_DENIED;
-    else if(!compatible(r->active,next))status=BC5_ARGUMENT;
-    else if(revoked_mask(next))status=BC5_REVOKED;
-    else{
-        r->candidate=next;
-        r->latest=generation_of(next);
+        if(changes)*changes=0;
+    }else if(!status){
+        uint32_t flags=changes?*changes:interface_changes(r->active,next);
+        if(flags & (BC5_CHANGED_INPUTS|BC5_CHANGED_OUTPUT|BC5_CHANGED_LAYOUTS))status=BC5_ARGUMENT;
+        else if(revoked_mask(next))status=BC5_REVOKED;
+        else{
+            r->candidate=next;
+            r->latest=generation_of(next);
+        }
     }
     pthread_mutex_unlock(&r->mutex);
+    pipeline_close(base);
     if(status)pipeline_close(next);
     return status;
+}
+static uint32_t route_stage(bc5_route *r,uint64_t expected,const bc5_stage *stages,size_t count){
+    return stage_checked(r,expected,stages,count,NULL);
+}
+static uint32_t stage_strict(bc5_route *r,uint64_t expected,const bc5_stage *stages,size_t count,
+                             uint32_t *changes){
+    if(!changes)return BC5_ARGUMENT;
+    *changes=0;
+    return stage_checked(r,expected,stages,count,changes);
 }
 static uint32_t route_discard(bc5_route *r,uint64_t candidate){
     if(!r || !candidate)return BC5_ARGUMENT;

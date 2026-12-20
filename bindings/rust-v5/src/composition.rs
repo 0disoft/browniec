@@ -1,7 +1,7 @@
 //! Typed pipelines and incremental, length-prefixed input.
 mod route;
 use super::{check, extension, Error, Event, Extension, Limits, Plan, Raw, Row, BATCH_MAX};
-pub use route::{Counters, Revision, Route, RouteInfo};
+pub use route::{ContractChanges, Counters, Revision, Route, RouteInfo, StageDecision};
 use std::{mem::MaybeUninit, ptr};
 
 #[repr(C)]

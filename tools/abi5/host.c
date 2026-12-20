@@ -445,7 +445,8 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
     const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|BC5_FEATURE(BC5_EXT_EXECUTION)|
                             BC5_FEATURE(BC5_EXT_INPUT)|BC5_FEATURE(BC5_EXT_LAYOUTS)|
                             BC5_FEATURE(BC5_EXT_PIPELINE)|BC5_FEATURE(BC5_EXT_STREAM)|
-                            BC5_FEATURE(BC5_EXT_ROUTE)|BC5_FEATURE(BC5_EXT_TELEMETRY);
+                            BC5_FEATURE(BC5_EXT_ROUTE)|BC5_FEATURE(BC5_EXT_TELEMETRY)|
+                            BC5_FEATURE(BC5_EXT_COMPATIBILITY);
     if(id==BC5_EXT_ANALYSIS && version==3){
         if(capacity<sizeof(bc5_analysis_v3))return BC5_LIMIT;
         const bc5_analysis_v3 ext={
@@ -484,6 +485,12 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
         return BC5_OK;
     }
     if(version!=1)return BC5_ARGUMENT;
+    if(id==BC5_EXT_COMPATIBILITY){
+        if(capacity<sizeof(bc5_compatibility_v1))return BC5_LIMIT;
+        const bc5_compatibility_v1 ext={{1,sizeof ext,features},compare_images,stage_strict};
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
     if(id==BC5_EXT_ROUTE){
         if(capacity<sizeof(bc5_route_v1))return BC5_LIMIT;
         const bc5_route_v1 ext={{1,sizeof ext,features},route_create,route_stage,route_publish,

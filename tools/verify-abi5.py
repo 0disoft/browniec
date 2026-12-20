@@ -269,6 +269,16 @@ def exercise(sdk, work):
     dirs = ("left.prepared", "right.prepared")
     save("values.json", {"x": 9, "y": 4})
     assert call("diff", dirs[0], dirs[0])["changes"] == {}
+    assert call("diff", *dirs, "--strict-contract")["contract"]["reasons"] == ["inputs"]
+    for name, layouts in {
+        "first": "layout A { n: u16le }\nlayout B { m: u8 }",
+        "flipped": "layout B { m: u8 }\nlayout A { n: u16le }",
+        "big": "layout A { n: u16be }\nlayout B { m: u8 }",
+    }.items():
+        (work / f"{name}.brc").write_text(layouts + "\nrule val(p: bytes): i32 { return 1 }")
+        call("prepare", f"{name}.brc")
+    assert call("diff", "first.prepared", "flipped.prepared", "--strict-contract")["contract"]["compatible"]
+    assert call("diff", "first.prepared", "big.prepared", "--strict-contract")["contract"]["reasons"] == ["layouts"]
     changes = call("diff", *dirs)
     assert not changes["same_interface"] and changes["same_layouts"]
     assert {"inputs", "generation", "program_digest", "deployment_digest", "fuel_upper"} <= changes["changes"].keys()
