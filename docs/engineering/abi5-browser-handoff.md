@@ -82,3 +82,39 @@ through the actual Brownie verifier and VM. Compare with the
 returned 7 with 5 Fuel. Overflow retained x = 2147483647 with error 6 at
 offset 49 and 4 Fuel. Repeat the full-width cell checks through that
 same engine. A direct Fairy addition or echo cannot establish this result.
+
+## Stage 9 Worker transport probe
+
+The [browser tests](../../tests/browser/check-worker.cjs) run independently
+of the SDK. Use the positive control above and make Playwright available
+to Node with Chrome installed. From the repository root, pass the absolute
+path to the unpacked echo site.
+
+```sh
+node tests/browser/check-worker.cjs /path/to/site
+```
+
+The harness serves the four required files on loopback. It checks the
+generated loader and Wasm digests against the trusted build record. The
+loader rejects Wasm imports, shared memory and memory limits other than
+the fixed 16 MiB of this control. The limit applies to Wasm linear memory.
+It does not cap the browser process or JS heap.
+
+Chrome 159.0.8154.112 passed the following sequence on Ubuntu AMD64.
+
+1. A deliberately unanswered preparation expired. A second worker failed
+   to fetch its module. Neither worker could accept more ticks.
+2. A fresh worker returned two 64-bit cells. The host ignored a duplicate
+   prior reply and an injected reply with the wrong generation.
+3. A busy worker exceeded its 100 ms tick deadline. The host terminated
+   it, rejected concurrent submissions and required explicit preparation.
+4. The replacement started with zero calls. Its first tick discarded a
+   reply tagged with the previous generation and ran exactly once.
+   Closing rejected an outstanding request and prevented another prepare.
+
+The Linux 3.27 engine and tick tests passed against both SDK profiles.
+They cover invalid source, short and oversized inputs, explicit failure,
+overflow, Fuel deferral and stale handles. The native deadline and revoke
+tests also passed. Browser testing of Brownie approval, source recovery,
+event parity and resource limits remains blocked on the stage 8 link.
+The probe is excluded from the SDK and provides no guest-facing API.
