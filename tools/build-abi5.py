@@ -50,7 +50,6 @@ def build(reference=False):
         "lexer",
     ):
         shutil.copyfile(ROOT / f"src/{module}.fy", engine / f"src/{module}.fy")
-    shutil.copyfile(ROOT / "tools/abi3/cells.fy", engine / "src/cells.fy")
     for path in src.glob("*.fy"):
         shutil.copyfile(path, engine / "src" / path.name)
     shutil.copyfile(src / "fairy.toml", engine / "fairy.toml")
@@ -84,7 +83,6 @@ def build(reference=False):
             "-fdata-sections",
             "-I" + str(ROOT / "include"),
             "-I" + str(out),
-            "-I" + str(ROOT / "tools/abi3"),
             "-I" + str(ROOT / "native/runtime-engine"),
             "-Wl,--gc-sections,-z,defs,-soname,libbrownie.so.5,--version-script="
             + str(src / "exports.map"),

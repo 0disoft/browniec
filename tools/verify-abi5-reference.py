@@ -69,6 +69,11 @@ def main():
         print(
             "PASS 6150 native/reference events, capabilities, clock failure and reentry"
         )
+        cells = tests / "abi5_cells.c"
+        events = run(native, work, cells, "--dump")
+        assert len(events) == 27 * 104
+        assert run(ref, work, cells, "--dump") == events
+        print("PASS 27 identical full-width engine events and error diagnostics")
         for name in ("abi5", "abi5_bulk", "abi5_engine", "abi5_tick", "abi5_proof"):
             print(run(ref, work, tests / f"{name}.c").decode(), end="")
         for name, inputs in (("move_x_v1", ["move_x_v1.brc"]), ("game_tick_v1", [])):

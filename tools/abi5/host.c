@@ -3,13 +3,20 @@
 #include <stdlib.h>
 #include <stdatomic.h>
 #include "platform.h"
+/* The current register lowering still packs two logical operands in usize. */
+_Static_assert(sizeof(uintptr_t)==8,"ABI 5 packed operands require 64-bit usize");
+_Static_assert(BC5_FUEL_MAX<=UINT32_MAX && BC5_SOURCE_MAX<=UINT32_MAX,"event metadata");
+static inline uint32_t bc5_bounded_word(uintptr_t value){
+    if(value>UINT32_MAX)abort();
+    return (uint32_t)value;
+}
 #define main bc5_unused_driver
 #include "generated.c"
 #undef main
 #include "bindings.h"
 
-// ir::event transfers these five words in both compile and execute.
-enum { VALUE, USED, OFFSET, ERROR_CODE, DETAIL };
+// ir::event transfers six u32 words in both compile and execute.
+enum { VALUE_LOW, VALUE_HIGH, USED, OFFSET, ERROR_CODE, DETAIL };
 typedef __typeof__(V1()) workspace;
 typedef __typeof__(V8()) instruction;
 typedef __typeof__(V9()) function_info;
@@ -236,7 +243,7 @@ static inline uint32_t evaluate_row(uint32_t mode,bc5_plan *plan,const bc5_limit
     if(generation<=atomic_load(&im->revoked))return BC5_REVOKED;
     if(e.data[ERROR_CODE]==30 || bc_runtime_engine_monotonic_ticks()>=until)return BC5_DEADLINE;
     if(e.data[ERROR_CODE]==10)return BC5_ARGUMENT;
-    bc5_result result={.value=(uint64_t)e.data[VALUE],.fuel_used=e.data[USED],.offset=e.data[OFFSET],
+    bc5_result result={.value=bc5_join_words(e.data[VALUE_LOW],e.data[VALUE_HIGH]),.fuel_used=e.data[USED],.offset=e.data[OFFSET],
         .generation=generation,.error=e.data[ERROR_CODE],.outcome=e.data[ERROR_CODE]==40?BC5_FAIL:e.data[ERROR_CODE]?BC5_TRAP:BC5_RETURN};
     if(e.data[ERROR_CODE]==40)memcpy(result.reason,im->source+e.data[OFFSET],e.data[DETAIL]);
     *out=result;

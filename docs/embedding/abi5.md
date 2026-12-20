@@ -1,4 +1,4 @@
-# Brownie C 3.24.0 rule SDK
+# Brownie C 3.25.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,31 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Fixed-width events in 3.25
+
+Both Linux profiles use the same private six-word transfer between the
+Fairy compiler or VM and the C host. Each word is a u32. Words 0 and 1
+carry the low and high bits of the result, followed by Fuel used, source
+byte offset, error code and detail (such as the length of a failure name).
+The host rejoins the result as unsigned bits. The C and Rust result layouts,
+engine offsets, admission rules and Fuel prices have not changed. Internal
+words are not a public wire format. Existing SDKs can be restored as a unit.
+
+Engine consumers read the value at offset 16 of a successful return event.
+For JavaScript, use a DataView with little-endian access and keep the full
+cell in BigInt. Select signed interpretation from the approved output type.
+
+```js
+const lo = BigInt(view.getUint32(16, true))
+const hi = BigInt(view.getUint32(20, true))
+const bits = (hi << 32n) | lo
+const value = signed ? BigInt.asIntN(64, bits) : bits
+```
+
+The ABI 5 build now owns its cell codec and does not use the ABI 3 codec.
+Register lowering, unsigned arithmetic and proof intervals still require
+64-bit usize. These checks do not establish wasm32 or browser support.
 
 ## Scalar reference profile in 3.24
 

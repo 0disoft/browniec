@@ -1239,6 +1239,7 @@ def main():
         shutil.copytree(args.sdk, sdk, symlinks=True)
         for source in (
             "abi5.c",
+            "abi5_cells.c",
             "abi5_bulk.c",
             "abi5_dispatch.c",
             "abi5_move_x.c",

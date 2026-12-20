@@ -354,7 +354,7 @@ fn Result<usize,errors::Error> parse(ref u8[] src,ref mut ir::Workspace p){
     p.digest=switch(sha::digest(ref framed[..k])){case .ok(v):{sha::hexadecimal(v)}case .err(_):{return .err(errors::make(4,0));}};
     return .ok(p.count);
 }
-pub fn usize[5] compile(ref mut ir::Workspace p,ptr u8 data,usize length){
+pub fn u32[6] compile(ref mut ir::Workspace p,ptr u8 data,usize length){
     let ref u8[] src=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     return switch(parse(src,p)){
         case .ok(_):{ir::event(0,0,0,0,0)}

@@ -12,7 +12,7 @@ unsafe extern C fn u32 bc5_stopped();
 // The allocator keeps simultaneous functions disjoint. Only the low
 // operand halves participate in dispatch. Jumps and sites use logical PCs.
 fn usize destination(ir::Inst ins){return (ins.a>>20)&4095;}
-pub fn usize[5] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,ptr u8 data,usize length,usize fuel,usize until,usize mode,usize invalid,
+pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,ptr u8 data,usize length,usize fuel,usize until,usize mode,usize invalid,
     ref mut i64[] r,ref mut usize[] base,ref mut usize[] lengths,ref mut u8[] present,ref mut usize[] stack){
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     let ir::Function entry=functions[(functions.len-1)];

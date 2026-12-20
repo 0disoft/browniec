@@ -25,11 +25,15 @@ pub fn Workspace empty(){
     let Inst inst=instruction();
     return Workspace{.digest=[0;64],.count=0,.entry=128,.functions=0,.fnlist=[f;128],.code=[inst;4096],.sites=[0;4096],.constants=[0;4096],.success=[0;256],.failure=[0;256],.next_type=16};
 }
-// Private result words, independent of generated struct layouts.
-pub fn usize[5] event(i64 value,usize used,usize at,usize error,usize detail){
-    var usize[5] words=[0;5];
-    words[0]=switch(cells::unpack(value,at)){case .ok(v):{v}case .err(_):{0}};
-    words[1]=used;words[2]=at;words[3]=error;words[4]=detail;
+// Private compiler and VM event. The result is a bit pattern, not an address.
+pub fn u32[6] event(i64 value,usize used,usize at,usize error,usize detail){
+    var u32[6] words=[0;6];
+    words[0]=cells::low(value);
+    words[1]=cells::high(value);
+    words[2]=cells::word(used);
+    words[3]=cells::word(at);
+    words[4]=cells::word(error);
+    words[5]=cells::word(detail);
     return words;
 }
 pub fn bool takes_bytes(ref Inst[] code,Function entry){
