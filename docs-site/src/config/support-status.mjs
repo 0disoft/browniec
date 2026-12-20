@@ -6,8 +6,8 @@
 export const supportStatus = {
 	baseline: {
 		date: '2026-12-21',
-		commit: '203a78bb',
-		version: '3.21.0',
+		commit: '790e7454',
+		version: '3.22.0',
 		abi: '5',
 		costModel: 'brownie.fuel/4',
 		fairyVersion: 'v2.102.0',
@@ -42,5 +42,5 @@ export const supportStatus = {
 		defaultFuel: '256',
 		maxFuel: '16000000',
 	},
-	requiredTokens: ['3.21.0', 'ABI 5', 'brownie.fuel/4', 'v2.102.0', 'libbrownie.so.5'],
+	requiredTokens: ['3.22.0', 'ABI 5', 'brownie.fuel/4', 'v2.102.0', 'libbrownie.so.5'],
 };
