@@ -35,7 +35,7 @@ pub fn Result<usize,errors::Error> take(ref u8[] src,ref mut Parser s,u8 kind){
        s.token.end<src.len && src[s.token.end]==120){
         var usize pos=s.token.end+1;
         let usize start=pos;
-        var usize magnitude=0;
+        var i64 magnitude=0;
         while(pos<src.len){
             let u8 c=src[pos];
             var usize digit=0;
@@ -44,13 +44,13 @@ pub fn Result<usize,errors::Error> take(ref u8[] src,ref mut Parser s,u8 kind){
             else if(c>=97 && c<=102){digit=(c-87) as usize;}
             else{break;}
             if(pos-start>=16){return .err(errors::make(3,start));}
-            magnitude=(magnitude<<4)|digit;
+            magnitude=cells::add(cells::mul(magnitude,16),cells::size(digit));
             pos+=1;
         }
         if(pos==start){return .err(errors::make(2,start));}
         s.token.cursor=pos;s.token.end=pos;
-        s.token.value=cells::pack(magnitude,start)?;
-        s.token.min_magnitude=magnitude==9223372036854775808;
+        s.token.value=magnitude;
+        s.token.min_magnitude=magnitude == -9223372036854775808;
     }
     s.newline=false;
     while(i<s.token.begin){

@@ -3,8 +3,8 @@
 #include <stdlib.h>
 #include <stdatomic.h>
 #include "platform.h"
-/* Arithmetic and proof domains still use 64-bit usize. */
-_Static_assert(sizeof(uintptr_t)==8,"ABI 5 arithmetic requires 64-bit usize");
+/* The Linux workspace slices still share uint64_t storage. */
+_Static_assert(sizeof(uintptr_t)==8,"Linux workspace requires 64-bit slots");
 _Static_assert(BC5_FUEL_MAX<=UINT32_MAX && BC5_SOURCE_MAX<=UINT32_MAX,"event metadata");
 static inline uint32_t bc5_bounded_word(uintptr_t value){
     if(value>UINT32_MAX)abort();
@@ -245,7 +245,7 @@ static inline uint32_t evaluate_row(uint32_t mode,bc5_plan *plan,const bc5_limit
     uint64_t *bases=storage+w->values,*lengths=bases+w->views,*stack=lengths+w->views;
     uint8_t *tags=(uint8_t *)(stack+w->frames);
     active=plan;
-    __auto_type e=V3(im->code,im->constants,im->sites,im->functions,n?input:&empty,n,l->fuel,until,mode,invalid,
+    __auto_type e=V3(im->code,im->constants,im->sites,im->functions,n?input:&empty,n,l->fuel,bc5_bits(until),mode,invalid,
         (fy_mut_i64_slice){(int64_t *)storage,w->values},(fy_mut_usize_slice){bases,w->views},
         (fy_mut_usize_slice){lengths,w->views},(fy_mut_byte_slice){tags,w->flags},
         (fy_mut_usize_slice){stack,w->frames});
@@ -323,7 +323,7 @@ static uint32_t analyze_image(const bc5_image *im,size_t n,bc5_explanation *out,
     const bc5_descriptor *d=&im->desc;
     if(!(d->count && d->fields[0].type==BC5_BYTES) && n!=BC5_CELL_BYTES*d->count)return BC5_ARGUMENT;
     if(count>d->count || (count && !ranges))return BC5_ARGUMENT;
-    uintptr_t bounds[3*BC5_PARAM_MAX]={0};
+    int64_t bounds[3*BC5_PARAM_MAX]={0};
     for(size_t i=0;i<count;i++){
         const bc5_range r=ranges[i];
         if(r.field>=d->count || bounds[3*r.field])return BC5_ARGUMENT;
@@ -333,15 +333,15 @@ static uint32_t analyze_image(const bc5_image *im,size_t n,bc5_explanation *out,
         bounds[3*r.field]=1;
         // The interval domain only represents the nonnegative half of signed inputs.
         const int sign=ordered(t,0)!=0;
-        bounds[3*r.field+1]=sign && r.minimum>INT64_MAX?0:r.minimum;
-        bounds[3*r.field+2]=sign && r.maximum>INT64_MAX?0:r.maximum;
+        bounds[3*r.field+1]=sign && r.minimum>INT64_MAX?0:bc5_bits(r.minimum);
+        bounds[3*r.field+2]=sign && r.maximum>INT64_MAX?0:bc5_bits(r.maximum);
     }
     if((nodes || contexts) && capacity<d->instructions)return BC5_LIMIT;
     const size_t words=(contexts?134:nodes?4:0)*d->instructions;
     uintptr_t *scratch=words?calloc(words,sizeof *scratch):NULL;
     if(words && !scratch)return BC5_LIMIT;
     __auto_type v=V5(im->code,im->constants,im->sites,im->functions,n,
-                     (fy_mut_usize_slice){scratch,words},(fy_usize_slice){bounds,count?3*d->count:0});
+                     (fy_mut_usize_slice){scratch,words},(fy_i64_slice){bounds,count?3*d->count:0});
     *out=(bc5_explanation){{v.data[0],v.data[1],v.data[2],v.data[3],v.data[4],v.data[5],v.data[6],v.data[7],bc5_width()},
                            v.data[8],v.data[9],v.data[10],v.data[11],0};
     for(size_t pc=0;words && pc<d->instructions;pc++){

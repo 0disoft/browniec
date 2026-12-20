@@ -1,5 +1,7 @@
 module main;
 
+// Keep the pinned SDK module set after removing legacy static_image.
+import std::vec as vec;
 import ir as ir;
 import compiler as compiler;
 import vm as vm;
@@ -44,7 +46,7 @@ fn i32 main(){
     var usize[1] trace=[0;1];
     let ref mut usize[] view_trace=ref mut trace[..0];
     unsafe{bc5_marker(5)};
-    discard proof::analyze(code,constants,sites,functions,1,view_trace,sites);
+    discard proof::analyze(code,constants,sites,functions,1,view_trace,constants);
     var usize[32] header=[0;32];
     var u8[64] digest=[0;64];
     let ref mut usize[] h=ref mut header[..];

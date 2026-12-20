@@ -12,11 +12,16 @@ static bc5_api api;
 static bc5_plan *plan;
 static bc5_approval grant;
 static uint8_t packet[1024];
-static int missing, nested, expire;
+static int missing, nested, expire, high_clock;
 
 int clock_gettime(clockid_t id, struct timespec *out) {
     if (id != CLOCK_BOOTTIME) return (int)syscall(SYS_clock_gettime, id, out);
     if (missing) return -1;
+    if (high_clock) {
+        // The one-second deadline crosses bit 63 while the clock stays below it.
+        *out = (struct timespec){.tv_sec = INT64_MAX / 10000000};
+        return 0;
+    }
     if (nested == 1) {
         nested = 2;
         bc5_result ignored = {.value = 999};
@@ -91,7 +96,13 @@ int main(int argc, char **argv) {
         bc5_proof proof;
         assert(!bc5_analyze(image, sizeof packet, &proof));
         assert(reference ? proof.max_lane_bytes == 1 : proof.max_lane_bytes >= 16);
-        if (reference && !i) reference_checks(image);
+        if (!i) {
+            high_clock = 1;
+            assert(!api.execute(plan, &grant.limits, packet, 8, &diag));
+            assert(diag.outcome == BC5_RETURN);
+            high_clock = 0;
+            if (reference) reference_checks(image);
+        }
         for (size_t n = 0; n <= sizeof packet; ++n) {
             bc5_result e;
             uint32_t status = api.execute(plan, &grant.limits, packet, n, &e);

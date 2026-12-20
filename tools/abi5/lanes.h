@@ -8,7 +8,7 @@ uint32_t bc5_width(void) {
 }
 
 #define DEFINE_LANE(N, V, FN, LOAD, SAD, EQ, MASK, SPLAT, WORD, AND, ZERO, SHIFT, OR, RIGHT) \
-uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) { \
+int64_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) { \
     V x = LOAD((const V *)(data + pos)); \
     if (mode == 1 || mode == 2) { \
         uint8_t bytes[N]; \
@@ -43,7 +43,7 @@ uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) 
         V shifted=RIGHT(x,_mm_cvtsi32_si128((int)(8*arg))); \
         uint64_t records[N/8]; \
         memcpy(records,&shifted,N); \
-        uintptr_t total=0; \
+        uint64_t total=0; \
         for (unsigned i=0;i<N/8;i++) total+=((uint32_t)records[i]^0x80000000u); \
         return total; \
     } \
@@ -53,7 +53,7 @@ uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) 
         unsigned width=arg&7, big=arg&16; \
         uint32_t mask=width==1?0xffffffffu:width==2?0x00ff00ffu:0xffu; \
         if (arg&8) x ^= WORD((int)((mask & 0x80808080u) << (big?0:8*(width-1)))); \
-        uintptr_t total=0; \
+        uint64_t total=0; \
         for (unsigned j=0;j<width;j++) { \
             V column=SAD(AND(x,WORD((int)(mask<<(8*j)))),ZERO()); \
             uint64_t parts[N/8]; \
@@ -75,7 +75,7 @@ uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) 
     } \
     uint64_t parts[N/8]; \
     memcpy(parts,&sums,N); \
-    uintptr_t total=0; \
+    uint64_t total=0; \
     for (unsigned i=0;i<N/8;i++) total+=parts[i]; \
     return total; \
 }

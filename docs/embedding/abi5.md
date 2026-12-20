@@ -1,4 +1,4 @@
-# Brownie C 3.26.0 rule SDK
+# Brownie C 3.27.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -21,6 +21,24 @@ The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
 
+## Fixed-width arithmetic and Fuel in 3.27
+
+Decimal and hexadecimal literals, wire reads, arithmetic, record sums,
+deadline ticks and proof endpoints retain 64 bits independently of index
+width. Fairy C uses i64 cells as bit carriers. The private C codec handles
+unsigned bit operations and sign extension. Fairy checks divisors, overflow,
+saturation, ordering and proof limits. The SDK build adapts the shared
+raw decimal scanner and imports only the signed part of legacy arithmetic.
+The separate root CLI keeps its original implementation.
+
+Proof subtracts interval endpoints before limiting the iteration count.
+An unknown count stays distinct from a finite count above the Fuel budget.
+Out-of-range indices cannot alias a valid offset by truncation. Public ABI 5,
+Fuel 4 prices, source digests and approval policies are unchanged. Restore
+the previous SDK as a unit and compile and approve sources again to roll back.
+Both profiles still require Linux AMD64 workspace layouts. Neither profile
+verifies wasm32 code generation, stack limits or browser execution.
+
 ## Fixed-width instructions in 3.26
 
 The verifier works on logical instructions. During freeze the register
@@ -35,8 +53,7 @@ for type information and physical registers for values.
 
 This does not change the rule syntax, public ABI, Fuel prices or deployment
 digests. Never store or transmit these private records. Recompile trusted
-sources with the corresponding SDK when switching versions. The arithmetic
-and proof domains still require a 64-bit host.
+sources with the corresponding SDK when switching versions.
 
 ## Fixed-width events in 3.25
 
@@ -60,8 +77,7 @@ const value = signed ? BigInt.asIntN(64, bits) : bits
 ```
 
 The ABI 5 build now owns its cell codec and does not use the ABI 3 codec.
-Unsigned arithmetic and proof intervals still require
-64-bit usize. These checks do not establish wasm32 or browser support.
+These checks do not establish wasm32 or browser support.
 
 ## Scalar reference profile in 3.24
 

@@ -17,24 +17,27 @@ fn usize times_cost(usize a,usize b){
 }
 // Only unsigned values have an interval. The full domain also represents
 // unknown values. Saturation widens arithmetic facts instead of wrapping.
-struct Interval { usize low; usize high; usize field; }
-fn usize top(){return 18446744073709551615;}
-fn usize smaller(usize x,usize y){return if(x<y){x}else{y};}
-fn usize larger(usize x,usize y){return if(x>y){x}else{y};}
-fn usize magnitude(i64 x){
-    return switch(cells::unpack(x,0)){case .ok(v):{v}case .err(_):{top()}};
+struct Interval { i64 low; i64 high; usize field; }
+fn i64 top(){return -1;}
+fn i64 smaller(i64 x,i64 y){return if(cells::less(x,y)){x}else{y};}
+fn i64 larger(i64 x,i64 y){return if(cells::less(x,y)){y}else{x};}
+fn usize max_size(usize x,usize y){return if(x>y){x}else{y};}
+fn i64 sum_max(i64 x,i64 y){
+    let i64 n=cells::add(x,y);
+    return if(cells::less(n,x)){top()}else{n};
 }
-fn usize sum_max(usize x,usize y){return if(x>top()-y){top()}else{x+y};}
-fn usize product_max(usize x,usize y){return if(y!=0 && x>top()/y){top()}else{x*y};}
-fn usize distance(usize hi,usize lo){return if(hi>lo){hi-lo}else{0};}
+fn i64 product_max(i64 x,i64 y){
+    return if(y!=0 && cells::less(cells::div(top(),y),x)){top()}else{cells::mul(x,y)};
+}
+fn i64 distance(i64 hi,i64 lo){return if(cells::less(lo,hi)){cells::sub(hi,lo)}else{0};}
 fn Interval domain(u8 tag){
-    let usize high=if(tag==10){255}else if(tag==5){65535}else if(tag==11){4294967295}else{top()};
+    let i64 high=if(tag==10){255}else if(tag==5){65535}else if(tag==11){4294967295}else{top()};
     return Interval{.low=0,.high=high,.field=0};
 }
 fn Interval intersect(Interval a,Interval b){
-    let usize lo=larger(a.low,b.low);
-    let usize hi=smaller(a.high,b.high);
-    if(lo>hi){return a;}
+    let i64 lo=larger(a.low,b.low);
+    let i64 hi=smaller(a.high,b.high);
+    if(cells::less(hi,lo)){return a;}
     return Interval{.low=lo,.high=hi,.field=0};
 }
 fn bool equivalent(ir::Inst x,ir::Inst y){
@@ -46,10 +49,10 @@ fn bool equivalent(ir::Inst x,ir::Inst y){
 fn Interval derive(ref ir::Inst[] code,ref i64[] constants,usize pc,usize n,ref Interval[] facts){
     let ir::Inst x=code[pc];
     let Interval full=domain(x.tag);
-    if(x.op==30){return Interval{.low=0,.high=n,.field=0};}
+    if(x.op==30){return Interval{.low=0,.high=cells::size(n),.field=0};}
     if(!scalar::unsigned_type(x.tag) || x.tag>=13){return full;}
     if(x.op==1){
-        let usize v=magnitude(constants[code[pc].slot as usize]);
+        let i64 v=constants[code[pc].slot as usize];
         return Interval{.low=v,.high=v,.field=0};
     }
     if(x.op==17 || (x.op==26 && scalar::unsigned_type(code[x.a].tag))){
@@ -80,20 +83,20 @@ fn void narrow_guard(ref ir::Inst[] code,ir::Inst cmp,ref mut Interval[] facts,r
     var Interval right=y;
     if(cmp.op==12){left=intersect(x,y);right=intersect(y,x);}
     if(cmp.op==15 || cmp.op==16){
-        let usize delta=if(cmp.op==16){1}else{0};
+        let i64 delta=if(cmp.op==16){1}else{0};
         left.high=smaller(x.high,distance(y.high,delta));
         right.low=larger(y.low,sum_max(x.low,delta));
     }
     if(cmp.op==13 || cmp.op==14){
-        let usize delta=if(cmp.op==14){1}else{0};
+        let i64 delta=if(cmp.op==14){1}else{0};
         left.low=larger(x.low,sum_max(y.low,delta));
         right.high=smaller(y.high,distance(x.high,delta));
     }
     if(!written[a]){facts[a]=intersect(x,left);facts[a].field=x.field;}
     if(!written[b]){facts[b]=intersect(y,right);facts[b].field=y.field;}
 }
-fn usize width_bound(ref Interval[] facts,usize lo,usize hi,usize n){
-    return distance(smaller(n,facts[hi].high),facts[lo].low);
+fn i64 width_bound(ref Interval[] facts,usize lo,usize hi,usize n){
+    return distance(smaller(cells::size(n),facts[hi].high),facts[lo].low);
 }
 struct Split { usize stop; usize cap; }
 fn Split infer(ref ir::Inst[] code,ref i64[] constants,usize start,usize end,usize n,ref mut Interval[] facts,ref mut bool[] written){
@@ -141,10 +144,10 @@ fn Split infer(ref ir::Inst[] code,ref i64[] constants,usize start,usize end,usi
         if(x.op==19 && x.a<pc && x.b!=4){
             let ir::Inst cmp=code[x.a];
             let ir::Inst cursor=code[cmp.a];
-            let usize lo=if(cursor.op==17){facts[cursor.a].low}else{0};
-            let usize hi=if(x.b==1){facts[cmp.b].high}else{smaller(n,facts[cmp.b].high)};
+            let i64 lo=if(cursor.op==17){facts[cursor.a].low}else{0};
+            let i64 hi=if(x.b==1){facts[cmp.b].high}else{smaller(cells::size(n),facts[cmp.b].high)};
             v.field=facts[cmp.b].field;
-            v.high=if(x.b==3){distance(hi,lo)/magnitude(constants[code[pc].slot as usize])}else{distance(hi,lo)};
+            v.high=if(x.b==3){cells::div(distance(hi,lo),constants[code[pc].slot as usize])}else{distance(hi,lo)};
         }
         facts[pc]=v;
         if(ir::branch(x.op)){
@@ -154,26 +157,26 @@ fn Split infer(ref ir::Inst[] code,ref i64[] constants,usize start,usize end,usi
                 let ir::Inst cmp=code[x.a];
                 narrow_guard(code,cmp,facts,written);
                 if(cmp.op>=12 && cmp.op<=16){
-                    if(code[cmp.a].op==30 && facts[cmp.a].high<split.cap){
-                        split=Split{.stop=x.b,.cap=facts[cmp.a].high};
+                    if(code[cmp.a].op==30 && cells::less(facts[cmp.a].high,cells::size(split.cap))){
+                        split=Split{.stop=x.b,.cap=cells::bounded(facts[cmp.a].high)};
                     }
-                    if(code[cmp.b].op==30 && facts[cmp.b].high<split.cap){
-                        split=Split{.stop=x.b,.cap=facts[cmp.b].high};
+                    if(code[cmp.b].op==30 && cells::less(facts[cmp.b].high,cells::size(split.cap))){
+                        split=Split{.stop=x.b,.cap=cells::bounded(facts[cmp.b].high)};
                     }
                 }
             }
-            barrier=larger(barrier,x.b);
+            barrier=max_size(barrier,x.b);
         }
-        if(x.op==19 && x.a>pc){barrier=larger(barrier,x.a);}
+        if(x.op==19 && x.a>pc){barrier=max_size(barrier,x.a);}
         pc+=1;
     }
     return split;
 }
 fn usize iterations(ref ir::Inst[] code,ref i64[] constants,usize pc,ref Interval[] facts){
-    if(code[pc].b==4){return magnitude(constants[code[pc].slot as usize])+1;}
-    let usize count=facts[pc].high;
+    if(code[pc].b==4){return cells::bounded(constants[code[pc].slot as usize])+1;}
+    let i64 count=facts[pc].high;
     if(count==top()){return ir::unknown_bound();}
-    return smaller(count,ir::over_budget());
+    return cells::bounded(smaller(count,cells::size(ir::over_budget())));
 }
 // One local summary per PC. Loop costs include nested work, so these
 // explanations are not additive. A zero-length buffer requests totals only.
@@ -209,14 +212,14 @@ fn usize region_cost(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,u
         }else{
             if(ir::terminal(ins.op)){total=0;}
             if(ins.op==19){total=if(ins.a>=end){0}else{suffix[ins.a]};}
-            if(ir::branch(ins.op) && ins.b<end){total=larger(total,suffix[ins.b]);}
+            if(ir::branch(ins.op) && ins.b<end){total=max_size(total,suffix[ins.b]);}
             var usize local_cost=ins.price as usize;
             if(ins.op==9){
-                local_cost=plus_cost(local_cost,facts[pc].high);
+                local_cost=plus_cost(local_cost,cells::bounded(facts[pc].high));
                 explain(trace,pc,6,sites[pc],1,local_cost,0,path,code.len);
             }
             if(ir::reduction(ins.op)){
-                let usize bytes=facts[ins.a].high;
+                let usize bytes=cells::bounded(facts[ins.a].high);
                 local_cost=plus_cost(local_cost,bytes);
                 explain(trace,pc,5,sites[pc],bytes,local_cost,0,path,code.len);
             }
@@ -273,7 +276,7 @@ fn usize specialize(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,re
         if(code[pc].op==9){
             cache.path[depth]=sites[pc];
             let usize child=specialize(code,constants,sites,functions,code[pc].a,pc,depth+1,n,facts,written,suffix,trace,cache,out);
-            facts[pc].high=child;
+            facts[pc].high=cells::size(child);
         }
         pc+=1;
     }
@@ -286,7 +289,7 @@ fn usize specialize(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,re
     cache.last[f]=cost;
     return cost;
 }
-pub fn usize[14] analyze(ref ir::Encoded[] packed,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,usize n,ref mut usize[] trace,ref usize[] bounds){
+pub fn usize[14] analyze(ref ir::Encoded[] packed,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,usize n,ref mut usize[] trace,ref i64[] bounds){
     var ir::Inst[4096] logical=[ir::instruction();4096];
     var usize pc=0;
     while(pc<packed.len){
@@ -295,7 +298,7 @@ pub fn usize[14] analyze(ref ir::Encoded[] packed,ref i64[] constants,ref usize[
     }
     return analyze_logical(ref logical[..packed.len],constants,sites,functions,n,trace,bounds);
 }
-fn usize[14] analyze_logical(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,usize n,ref mut usize[] trace,ref usize[] bounds){
+fn usize[14] analyze_logical(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,usize n,ref mut usize[] trace,ref i64[] bounds){
     let Interval unknown=domain(0);
     var Interval[4096] facts=[unknown;4096];
     var bool[4096] written=[false;4096];
@@ -328,7 +331,7 @@ fn usize[14] analyze_logical(ref ir::Inst[] code,ref i64[] constants,ref usize[]
             discard infer(code,constants,fun.start,end,n,ref mut facts[..],ref mut written[..]);
             j=fun.start+fun.count;
             while(j<end){
-                if(code[j].op==9){facts[j].high=cache.generic[code[j].a];}
+                if(code[j].op==9){facts[j].high=cells::size(cache.generic[code[j].a]);}
                 j+=1;
             }
             let usize generic=region_cost(code,constants,sites,fun.start+fun.count,end,ref facts[..],ref mut suffix[..],trace,ref cache.path[..0],0);
@@ -343,7 +346,7 @@ fn usize[14] analyze_logical(ref ir::Inst[] code,ref i64[] constants,ref usize[]
     let usize cost=specialize(code,constants,sites,functions,functions.len-1,0,0,n,ref mut facts[..],ref mut written[..],ref mut suffix[..],trace,ref mut cache,ref mut out);
     let usize entry_fee=ir::admission_cost(binary,entry.count,out.cap);
     out.continuation=plus_cost(entry_fee,cost);
-    out.bound=larger(out.early,out.continuation);
+    out.bound=max_size(out.early,out.continuation);
     var usize i=0;
     while(i<code.len){
         let ir::Inst ins=code[i];

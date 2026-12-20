@@ -53,6 +53,48 @@ static void compare(const char *src, int unknown){
     api.drop_image(image);
 }
 
+static void wide_ranges(void){
+    const char *src="fn walk(a: index,b: index): index { var x: index = 0\n"
+                    "for i in a..b { x += 1 }\nreturn x }\n"
+                    "rule f(a: index,b: index): index { return walk(a,b) }";
+    bc5_analysis_v3 v3;
+    assert(!bc5_query_extension(BC5_EXT_ANALYSIS,3,sizeof v3,&v3));
+    bc5_descriptor d;
+    bc5_image *im;
+    bc5_result e;
+    assert(!api.compile((const uint8_t *)src,strlen(src),&im,&d,&e));
+    bc5_report report;
+    bc5_range r[]={{0,0,0},{1,0,UINT64_MAX}};
+    bc5_approval grant={.generation=1,.limits={BC5_FUEL_MAX,1000,16}};
+    memcpy(grant.digest,d.digest,64);
+    bc5_plan *plan;
+    for(unsigned i=0;i<2;i++){
+        r[1].maximum=UINT64_MAX-i;
+        assert(!v3.analyze_ranges(im,16,r,2,&report,NULL,0));
+        assert(report.summary.proof.fuel_upper==(i?BC5_OVER_BUDGET:BC5_UNKNOWN_BOUND));
+        assert(v3.approve_ranges(im,&grant,r,2,&plan)==BC5_DENIED);
+    }
+    const uint64_t starts[]={0,UINT32_MAX-2,INT64_MAX-2,UINT64_MAX-5};
+    uint64_t bound=0;
+    for(size_t i=0;i<sizeof starts/sizeof *starts;i++){
+        uint64_t a=starts[i];
+        r[0]=(bc5_range){0,a,a};
+        r[1]=(bc5_range){1,a,a+5};
+        assert(!v3.analyze_ranges(im,16,r,2,&report,NULL,0));
+        if(!i)bound=report.summary.proof.fuel_upper;
+        assert(bound<BC5_OVER_BUDGET && report.summary.proof.fuel_upper==bound);
+        grant.limits.fuel=bound;
+        assert(!v3.approve_ranges(im,&grant,r,2,&plan));
+        for(unsigned j=0;j<=5;j++){
+            uint64_t row[]={a,a+j};
+            assert(!api.execute(plan,&grant.limits,(const uint8_t *)row,16,&e));
+            assert(e.outcome==BC5_RETURN && e.value==j && e.fuel_used<=bound);
+        }
+        api.drop_plan(plan);
+    }
+    api.drop_image(im);
+}
+
 static void ranges(void){
     const char *src="fn walk(x: index): index { for i in 0..x {}\nreturn x }\n"
                     "fn relay(x: index): index { return walk(x) }\n"
@@ -106,6 +148,7 @@ int main(void){
     assert(!bc_get_api_v5(5,sizeof api,&api));
     assert(!bc5_query_extension(BC5_EXT_ANALYSIS,2,sizeof ext,&ext));
     assert(ext.header.version==2 && ext.header.size==sizeof ext);
+    wide_ranges();
     ranges();
     const char *walk="fn walk(x: index): index { for i in 0..x {}\nreturn x }\n";
     char src[512];

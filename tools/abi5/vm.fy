@@ -4,12 +4,12 @@ import ir as ir;
 import scalar as scalar;
 import numeric as numeric;
 import cells as cells;
-import runtime_clock as clock;
 import bulk as bulk;
 
+unsafe extern C fn u32 bc5_expired(i64 until);
 unsafe extern C fn u32 bc5_stopped();
 
-pub fn u32[6] execute(ref ir::Encoded[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,ptr u8 data,usize length,usize fuel,usize until,usize mode,usize invalid,
+pub fn u32[6] execute(ref ir::Encoded[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,ptr u8 data,usize length,usize fuel,i64 until,usize mode,usize invalid,
     ref mut i64[] r,ref mut usize[] base,ref mut usize[] lengths,ref mut u8[] present,ref mut usize[] stack){
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     let ir::Function entry=functions[(functions.len-1)];
@@ -24,7 +24,7 @@ pub fn u32[6] execute(ref ir::Encoded[] code,ref i64[] constants,ref usize[] sit
     while(pc<code.len){
         let ir::Encoded ins=code[pc];
         let u8 op=ins.op;
-        if(ticks%16==0 && (clock::now()>=until || unsafe{bc5_stopped()}!=0)){return ir::event(0,used,sites[pc],30,0);}
+        if(ticks%16==0 && (unsafe{bc5_expired(until)}!=0 || unsafe{bc5_stopped()}!=0)){return ir::event(0,used,sites[pc],30,0);}
         ticks+=1;
         let usize price=ins.price as usize;
         if(fuel-used<price){return ir::event(0,used,sites[pc],8,0);}
@@ -101,9 +101,9 @@ pub fn u32[6] execute(ref ir::Encoded[] code,ref i64[] constants,ref usize[] sit
             var usize arg=0;
             if(ir::span_pair(op)){arg=base[b];}
             else if(ir::mask(op)){arg=switch(cells::unpack(r[b],0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],5,0);}};}
-            let usize value=if(ir::span_pair(op) && n!=lengths[b]){0}else{bulk::reduce(data,length,base[a],n,op,arg,mode,until)};
-            if(value==18446744073709551615){return ir::event(0,used,sites[pc],30,0);}
-            r[dst]=switch(cells::pack(value,0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],5,0);}};
+            let i64 value=if(ir::span_pair(op) && n!=lengths[b]){0}else{bulk::reduce(data,length,base[a],n,op,arg,mode,until)};
+            if(value==-1){return ir::event(0,used,sites[pc],30,0);}
+            r[dst]=value;
         }else if(ir::wire_access(op)){
             let usize pos=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],14,0);}};
             if(pos>length){return ir::event(0,used,sites[pc],14,0);}
@@ -120,18 +120,14 @@ pub fn u32[6] execute(ref ir::Encoded[] code,ref i64[] constants,ref usize[] sit
                 let usize width=scalar::bits(ins.tag)/8;
                 if(b>length-pos || width>length-pos-b){return ir::event(0,used,sites[pc],14,0);}
                 let usize start=pos+b;
-                var usize raw=0;
+                var i64 raw=0;
                 var usize j=0;
                 while(j<width){
                     let usize offset=if(op==55){j}else{width-1-j};
-                    raw=(raw<<8)|(input[start+offset] as usize);
+                    raw=cells::add(cells::mul(raw,256),input[start+offset] as i64);
                     j+=1;
                 }
-                if(!scalar::unsigned_type(ins.tag) && width<8 && (raw>>(width*8-1))!=0){
-                    let usize full=18446744073709551615;
-                    raw|=full-(full>>(64-width*8));
-                }
-                r[dst]=switch(cells::pack(raw,0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],5,0);}};
+                r[dst]=cells::extend(raw,width*8,!scalar::unsigned_type(ins.tag));
             }
         }else if(op==32){
             if(r[a]>=constants[ir::constant_slot(ins) as usize]){return ir::event(0,used,sites[pc],41,0);}

@@ -19,6 +19,51 @@ from embed_sdk_build import (
 )
 
 
+def shared_source(module):
+    """Stage the raw scanner and signed guards without legacy metering."""
+    source = (ROOT / f"src/{module}.fy").read_text()
+
+    def replace_once(old, new):
+        nonlocal source
+        if source.count(old) != 1:
+            raise ValueError(f"Review ABI 5 adapter for {module} near {old!r}")
+        source = source.replace(old, new)
+
+    if module == "arithmetic":
+        source = source[: source.index("// M0 unsigned guards")]
+        replace_once("import cells as cells;\n", "")
+    elif module == "literal_source":
+        source = source[
+            : source.index("pub fn Result<Decoded,errors::Error> decode_raw")
+        ]
+        replace_once("import static_image as images;\n", "")
+        replace_once("import literal_source_work as staged;\n", "")
+    elif module == "lexer":
+        # ABI 5 calls next_raw only. Exclude the CLI's staged lexer, clock
+        # and pointer-sized metadata budget, including its unlimited sentinel.
+        source = source[: source.index("// Lowering-source token adapter")]
+        start = source.index("pub fn Result<bool,errors::Error> simple_with_budget")
+        source = (
+            source[:start]
+            + source[source.index("fn Result<usize,errors::Error> qualified", start) :]
+        )
+        replace_once("import lexer_work as staged;\n", "")
+        replace_once("import metadata_budget as budget;\n", "")
+        replace_once("var usize magnitude=0;", "var i64 magnitude=0;")
+        start = source.index("if (magnitude > 1844674407370955161")
+        stop = source.index("s.cursor += 1;", start)
+        source = (
+            source[:start]
+            + "magnitude = cells::decimal(magnitude,part,s.begin)?;\n            "
+            + source[stop:]
+        )
+        replace_once(
+            "magnitude == 9223372036854775808", "magnitude == -9223372036854775808"
+        )
+        replace_once("cells::pack(magnitude,s.begin)?", "magnitude")
+    return source
+
+
 def build(reference=False):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Linux AMD64 required")
@@ -38,18 +83,11 @@ def build(reference=False):
         "errors",
         "catalog_digest",
         "arithmetic",
-        "source_utf8_work",
         "literal_source",
         "source_snapshot",
-        "literal_source_work",
-        "literal_scan_work",
-        "runtime_clock",
-        "lexer_work",
-        "metadata_budget",
-        "static_image",
         "lexer",
     ):
-        shutil.copyfile(ROOT / f"src/{module}.fy", engine / f"src/{module}.fy")
+        write(engine / f"src/{module}.fy", shared_source(module))
     for path in src.glob("*.fy"):
         shutil.copyfile(path, engine / "src" / path.name)
     shutil.copyfile(src / "fairy.toml", engine / "fairy.toml")
@@ -77,7 +115,11 @@ def build(reference=False):
             "-D_GNU_SOURCE",
             "-O2",
             "-fPIC",
-            *(["-DBC5_REFERENCE", "-fno-tree-vectorize"] if reference else ["-pthread"]),
+            *(
+                ["-DBC5_REFERENCE", "-fno-tree-vectorize"]
+                if reference
+                else ["-pthread"]
+            ),
             "-shared",
             "-ffunction-sections",
             "-fdata-sections",
@@ -87,7 +129,7 @@ def build(reference=False):
             "-Wl,--gc-sections,-z,defs,-soname,libbrownie.so.5,--version-script="
             + str(src / "exports.map"),
             src / "host.c",
-            *([src / "reference_clock.c"] if reference else []),
+            src / "reference_clock.c",
             out / "runtime.c",
             "-o",
             lib,
@@ -126,6 +168,9 @@ def build(reference=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--reference", action="store_true",
-                        help="build the single-owner scalar SDK into build/sdk5-reference")
+    parser.add_argument(
+        "--reference",
+        action="store_true",
+        help="build the single-owner scalar SDK into build/sdk5-reference",
+    )
     build(parser.parse_args().reference)
