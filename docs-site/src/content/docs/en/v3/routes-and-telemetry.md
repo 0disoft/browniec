@@ -1,6 +1,6 @@
 ---
 title: Routes, Pipelines, and Telemetry
-description: Atomic snapshot switching, reapproved rollbacks, native 2–8 stage pipelines, resumable streams, and optional execution counters in ABI 5 (3.14.0).
+description: Atomic snapshot switching, reapproved rollbacks, native 2–8 stage pipelines, resumable streams, and optional execution counters in ABI 5 (3.20.0).
 ---
 
 In production native hosts embedding `libbrownie.so.5` (C or Rust `brownie_embed`), rules are managed through explicit approvals, generations, and optional ABI 5 extensions.
@@ -46,3 +46,19 @@ Extension ID `8` (version `1`) exposes `bc5_telemetry_v1` in C and `Plan::enable
 - Counters record outcomes (returns, failures, traps, deadlines, revocations, rejections) and Fuel sums for completed VM events entering dispatch.
 - Input and output values are never recorded.
 - When disabled, execution performs a single pointer check with no counter locking.
+
+## Sampled comparison (BC5_EXT_SHADOW)
+
+Acquire the active and staged generations together with extension 11
+(version 1) or Rust `Route::shadow`. Use one session per worker for one
+request or bounded batch. The delivery callback receives the active result
+first. Return zero to skip or a positive candidate deadline in milliseconds.
+The worker runs the candidate synchronously after delivery. Input must
+remain valid and unchanged until the call returns.
+
+Read the pair's matched, different, incomparable and skipped counts, first
+failure stage changes and candidate CPU time. The report stores no payloads.
+Publication and discard leave acquired snapshots pinned. Revocation still
+applies. Use `Route::publish_shadow` for explicit publication of the same
+staged pair. A stale or unrelated pair is denied. No sampling is enabled
+on the regular execution path.

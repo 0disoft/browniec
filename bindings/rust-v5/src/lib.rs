@@ -2,7 +2,8 @@
 mod composition;
 pub use composition::{
     ContractChanges, Counters, FrameError, Pipeline, PipelineError, PipelineResult, Progress,
-    Revision, Route, RouteInfo, StageDecision, Stream, StreamError, StreamState,
+    Revision, Route, RouteInfo, Shadow, ShadowReport, StageDecision, Stream, StreamError,
+    StreamState,
 };
 use std::{
     ffi::c_void,

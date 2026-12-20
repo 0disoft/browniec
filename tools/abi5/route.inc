@@ -168,12 +168,13 @@ static uint32_t route_discard(bc5_route *r,uint64_t candidate){
     pipeline_close(drop);
     return BC5_OK;
 }
-static uint32_t route_publish(bc5_route *r,uint64_t expected,uint64_t candidate){
+static uint32_t publish_pair(bc5_route *r,uint64_t expected,uint64_t candidate,const bc5_pipeline *pinned){
     if(!r || !candidate)return BC5_ARGUMENT;
     uint32_t status=BC5_OK;
     bc5_pipeline *drop=NULL;
     pthread_mutex_lock(&r->mutex);
-    if(generation_of(r->active)!=expected || generation_of(r->candidate)!=candidate)status=BC5_DENIED;
+    if(generation_of(r->active)!=expected || generation_of(r->candidate)!=candidate ||
+       (pinned && pinned!=r->candidate))status=BC5_DENIED;
     else if(revoked_mask(r->candidate))status=BC5_REVOKED;
     else{
         drop=r->previous;
@@ -184,6 +185,9 @@ static uint32_t route_publish(bc5_route *r,uint64_t expected,uint64_t candidate)
     pthread_mutex_unlock(&r->mutex);
     pipeline_close(drop);
     return status;
+}
+static uint32_t route_publish(bc5_route *r,uint64_t expected,uint64_t candidate){
+    return publish_pair(r,expected,candidate,NULL);
 }
 static uint32_t route_acquire(bc5_route *r,bc5_pipeline **out){
     if(!r || !out)return BC5_ARGUMENT;

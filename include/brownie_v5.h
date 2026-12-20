@@ -61,7 +61,7 @@ uint32_t bc5_analyze(const bc5_image *,size_t n,bc5_proof *);
 uint32_t bc5_execute_mode(uint32_t,bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
 /* SDK 3.4 extensions. Query version 1 with sizeof the matching table.
    Unknown IDs/versions and insufficient capacity leave the output untouched. */
-enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4, BC5_EXT_PIPELINE=5, BC5_EXT_STREAM=6, BC5_EXT_ROUTE=7, BC5_EXT_TELEMETRY=8, BC5_EXT_COMPATIBILITY=9, BC5_EXT_PIPELINE_STREAM=10 };
+enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4, BC5_EXT_PIPELINE=5, BC5_EXT_STREAM=6, BC5_EXT_ROUTE=7, BC5_EXT_TELEMETRY=8, BC5_EXT_COMPATIBILITY=9, BC5_EXT_PIPELINE_STREAM=10, BC5_EXT_SHADOW=11 };
 #define BC5_FEATURE(id) (UINT64_C(1) << ((id)-1))
 typedef struct {
     uint32_t version,size;
@@ -244,6 +244,26 @@ typedef struct {
     uint32_t (*compare)(const bc5_image *,const bc5_image *,uint32_t *changes);
     uint32_t (*stage_strict)(bc5_route *,uint64_t expected,const bc5_stage *,size_t,uint32_t *changes);
 } bc5_compatibility_v1;
+
+/* SDK 3.20. Single-owner, pinned generation pair. Keep input unchanged
+   through execute. deliver receives a call-scoped active result and
+   returns a candidate time cap in ms (zero skips). Do not reenter or
+   close this session from deliver. execute returns active status only. */
+typedef struct bc5_shadow bc5_shadow;
+typedef uint64_t (*bc5_deliver)(void *,const bc5_pipeline_result *);
+typedef struct {
+    uint64_t active,candidate,matched,different,incomparable,skipped;
+    uint64_t failure_stage_changes,active_errors,candidate_deadlines,candidate_revocations;
+    uint64_t candidate_cpu_ns,clock_errors;
+} bc5_shadow_report;
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*acquire)(bc5_route *,uint64_t active,uint64_t candidate,bc5_shadow **);
+    uint32_t (*execute)(bc5_shadow *,const uint8_t *,size_t,bc5_deliver,void *);
+    uint32_t (*read)(const bc5_shadow *,bc5_shadow_report *);
+    uint32_t (*publish)(bc5_route *,const bc5_shadow *);
+    void (*close)(bc5_shadow *);
+} bc5_shadow_v1;
 
 /* Plan-local counters. Enabling is idempotent. Fuel includes published
    stage events only. Early admission failures do not enter the row path. */

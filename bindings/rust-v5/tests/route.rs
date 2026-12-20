@@ -126,3 +126,63 @@ fn strict_layouts() -> Result<(), Error> {
     ));
     Ok(())
 }
+
+#[test]
+fn pinned_comparison_and_explicit_publication() -> Result<(), Error> {
+    let a = Program::compile(b"rule f(x: i64): i64 { return x }")?;
+    let b = Program::compile(b"rule f(x: i64): i64 { if x < 0 { fail Negative }\nreturn x }")?;
+    let limits = Limits {
+        fuel: 100,
+        deadline_ms: 5000,
+        input_bytes: 8,
+    };
+    let plan = |p: &Program, generation| {
+        p.approve(&Approval {
+            digest: p.descriptor().digest,
+            generation,
+            limits,
+        })
+    };
+    let first = plan(&a, 1)?;
+    let next = plan(&b, 2)?;
+    let create = || Route::create(&[(&first, limits)]);
+    let route = create()?;
+    assert!(matches!(route.shadow(1, 2), Err(Error::Host(4))));
+    route.stage(1, &[(&next, limits)])?;
+    let mut pair = route.shadow(1, 2)?;
+    next.enable_telemetry()?;
+    for (index, x) in [7i64, -1, 0].into_iter().enumerate() {
+        pair.execute(&x.to_le_bytes(), |active| {
+            assert_eq!(active.value(), Some(x as u64));
+            assert_eq!(next.counters().unwrap().executions, index as u64);
+            assert_eq!(route.inspect().unwrap().active.generation, 1);
+            if x == 0 {
+                0
+            } else {
+                10
+            }
+        })?;
+    }
+    assert_eq!(next.counters()?.executions, 2);
+    assert!(matches!(
+        pair.execute(&[], |_| panic!("invalid input delivered")),
+        Err(Error::Host(1))
+    ));
+    let r = pair.report()?;
+    assert_eq!((r.active, r.candidate), (1, 2));
+    assert_eq!(
+        (r.matched, r.different, r.incomparable, r.skipped),
+        (1, 1, 1, 1)
+    );
+    assert_eq!((r.active_errors, r.failure_stage_changes), (1, 1));
+    let unrelated = create()?;
+    unrelated.stage(1, &[(&next, limits)])?;
+    assert!(matches!(
+        unrelated.publish_shadow(&pair),
+        Err(Error::Host(4))
+    ));
+    route.publish_shadow(&pair)?;
+    assert_eq!(route.inspect()?.active.generation, 2);
+    assert!(matches!(route.publish_shadow(&pair), Err(Error::Host(4))));
+    Ok(())
+}

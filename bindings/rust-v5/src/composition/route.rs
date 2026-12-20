@@ -81,7 +81,7 @@ pub enum StageDecision {
 /// Atomic publication for a single rule or an entire typed chain.
 pub struct Route {
     api: RouteApi,
-    handle: Raw,
+    pub(super) handle: Raw,
 }
 // The native mutex protects publication and acquisition. Each snapshot
 // retains immutable plans and the last Rust owner closes the route.

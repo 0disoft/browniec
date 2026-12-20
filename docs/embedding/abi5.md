@@ -1,4 +1,4 @@
-# Brownie C 3.19.0 rule SDK
+# Brownie C 3.20.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,68 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Sampled deployment comparison in 3.20
+
+Use the optional BC5_EXT_SHADOW extension (11, version 1,
+bc5_shadow_v1) or Rust Route::shadow to evaluate real inputs against
+a staged candidate. Normal route calls do no sampling. The host owns
+the selection policy, extra time budget and decision to publish.
+
+1. Inspect the route and acquire the expected active and candidate
+   generations together. The mutex protects acquisition only. Mismatches
+   return BC5_DENIED. Revoked snapshots return BC5_REVOKED. If acquisition
+   fails before execution, serve the current active route as usual.
+2. Use one session per worker and request or bounded batch. It pins both
+   snapshots, including their original approvals, even after publication
+   or discard. Reacquire for the next routing decision. Discard prevents
+   publication but does not revoke an acquired snapshot.
+3. Execute with stable input and a synchronous delivery callback. Send
+   the active response from inside that callback. The callback receives
+   the active stage events only for its duration. Return zero to skip
+   the candidate or a positive time cap in milliseconds. The candidate
+   starts after delivery and gets the smaller of this cap and its own
+   shortest stage deadline. Its existing Fuel and range limits still apply.
+   The call occupies the worker until sampling finishes. No queue or input
+   copy is created. Keep the input alive and unchanged through the entire
+   call. Do not reenter or close the session from the callback.
+4. The execute status describes the active path. An active host error
+   prevents delivery and sampling. A guest failure or trap is a completed
+   response. Candidate errors only update the report. Never retry the
+   active request because a sample failed.
+5. Read the cumulative report and close the session. To publish explicitly
+   before closing, use the extension's publish or Route::publish_shadow.
+   These verify the generation pair and candidate identity under lock.
+   No threshold is imposed by the SDK. A stale session cannot publish.
+
+```rust
+let mut pair = route.shadow(1, 2)?;
+pair.execute(&row, |active| {
+    send_response(active);
+    if selected { 5 } else { 0 }
+})?;
+let report = pair.report()?;
+if approved_by_host(&report) {
+    route.publish_shadow(&pair)?;
+}
+```
+
+Aggregate only within the same route and generation pair. The SDK retains
+no raw inputs or result values. Each valid execute contributes to exactly
+one of matched, different, incomparable or skipped. The last category
+counts deliberate omissions. Active host errors and candidate deadline or
+revocation counts are subsets of incomparable. For completed pairs, the
+final outcome, returned value, error and reason follow CLI compare semantics.
+The route already checks output types. Fuel, offsets and generations do
+not affect equality. failure_stage_changes independently counts different
+first failed stages, including failure on only one side. Two identical
+failures at different stages can therefore match. candidate_cpu_ns sums
+thread CPU time around candidate execution only. clock_errors counts
+missing measurements. Enabled plan counters also include sampled executions.
+
+For rollback use the 3.19 SDK with ordinary route acquisition. There is no
+persistent report or automatic publication. The CLI compare command remains
+the offline alternative for prepared directories.
 
 ## Contiguous frames and packed sums in 3.19
 

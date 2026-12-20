@@ -70,6 +70,66 @@ static void check_events(void){
     api.drop_plan(s.plan);
     api.drop_image(im);
 }
+static bc5_shadow_v1 shadows;
+static uint64_t delivered;
+static uint64_t respond(void *ctx,const bc5_pipeline_result *active){
+    assert(active->count==1 && active->stages[0].generation==1);
+    delivered++;
+    unsigned mode=*(unsigned *)ctx;
+    if(mode==1){reads=0;during=2;}
+    if(mode==2)assert(!routes.discard(route,2));
+    if(mode==3){
+        assert(active->stages[0].outcome==BC5_FAIL);
+        assert(!strcmp(active->stages[0].reason,"Negative"));
+    }else assert(active->stages[0].value==7);
+    return 1;
+}
+
+static void check_shadow(void){
+    assert(bc5_query_extension(BC5_EXT_SHADOW,1,sizeof shadows-1,&shadows)==BC5_LIMIT);
+    assert(!bc5_query_extension(BC5_EXT_SHADOW,1,sizeof shadows,&shadows));
+    bc5_image *a,*b,*c;
+    bc5_approval grant;
+    const char *gate="rule f(x: i64): i64 { if x < 0 { fail Negative }\nreturn x }";
+    bc5_stage initial=prepare(gate,1,&a,&grant);
+    bc5_stage stages[]={prepare("rule f(x: i64): i64 { return x }",2,&b,&grant),
+                        prepare(gate,2,&c,&grant)};
+    assert(!routes.create(&initial,1,&route));
+    assert(!routes.stage(route,1,stages,2));
+    bc5_shadow *pair;
+    assert(shadows.acquire(route,1,3,&pair)==BC5_DENIED);
+    assert(!shadows.acquire(route,1,2,&pair));
+    int64_t x=7;
+    unsigned mode=1;
+    assert(!shadows.execute(pair,(uint8_t *)&x,8,respond,&mode));
+    during=0;
+    bc5_shadow_report report;
+    assert(!shadows.read(pair,&report));
+    assert(report.incomparable==1 && report.candidate_deadlines==1 && delivered==1);
+    mode=3;x=-1;
+    assert(!shadows.execute(pair,(uint8_t *)&x,8,respond,&mode));
+    assert(!shadows.read(pair,&report));
+    assert(report.matched==1 && report.failure_stage_changes==1 && !report.different);
+    mode=2;x=7;
+    assert(!shadows.execute(pair,(uint8_t *)&x,8,respond,&mode));
+    assert(shadows.publish(route,pair)==BC5_DENIED);
+    assert(!api.revoke(c,2));
+    mode=0;
+    assert(!shadows.execute(pair,(uint8_t *)&x,8,respond,&mode));
+    assert(!shadows.read(pair,&report));
+    assert(delivered==4 && report.matched==2 && report.incomparable==2);
+    assert(report.candidate_revocations==1 && !report.clock_errors && report.candidate_cpu_ns);
+    shadows.close(pair);
+    routes.close(route);
+    api.drop_plan(initial.plan);
+    api.drop_plan(stages[0].plan);
+    api.drop_plan(stages[1].plan);
+    api.drop_image(a);
+    api.drop_image(b);
+    api.drop_image(c);
+    puts("PASS shadow delivery, candidate timeout, failure stages, discard and revocation");
+}
+
 int main(void){
     assert(!bc_get_api_v5(5,sizeof api,&api));
     assert(bc5_query_extension(BC5_EXT_ROUTE,1,sizeof routes-1,&routes)==BC5_LIMIT);
@@ -153,5 +213,6 @@ int main(void){
     pipes.close(after);
     pipes.close(current);
     check_events();
+    check_shadow();
     puts("PASS atomic route snapshots, reapproval, revocation and per-plan counters");
 }

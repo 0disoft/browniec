@@ -453,6 +453,7 @@ static uint32_t describe_layouts(const bc5_image *im,bc5_catalog *out){
 
 #include "composition.inc"
 #include "route.inc"
+#include "shadow.inc"
 
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out){
     if(!out)return BC5_ARGUMENT;
@@ -460,7 +461,8 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
                             BC5_FEATURE(BC5_EXT_INPUT)|BC5_FEATURE(BC5_EXT_LAYOUTS)|
                             BC5_FEATURE(BC5_EXT_PIPELINE)|BC5_FEATURE(BC5_EXT_STREAM)|
                             BC5_FEATURE(BC5_EXT_ROUTE)|BC5_FEATURE(BC5_EXT_TELEMETRY)|
-                            BC5_FEATURE(BC5_EXT_COMPATIBILITY)|BC5_FEATURE(BC5_EXT_PIPELINE_STREAM);
+                            BC5_FEATURE(BC5_EXT_COMPATIBILITY)|BC5_FEATURE(BC5_EXT_PIPELINE_STREAM)|
+                            BC5_FEATURE(BC5_EXT_SHADOW);
     if(id==BC5_EXT_ANALYSIS && version==3){
         if(capacity<sizeof(bc5_analysis_v3))return BC5_LIMIT;
         const bc5_analysis_v3 ext={
@@ -502,6 +504,13 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
     if(id==BC5_EXT_COMPATIBILITY){
         if(capacity<sizeof(bc5_compatibility_v1))return BC5_LIMIT;
         const bc5_compatibility_v1 ext={{1,sizeof ext,features},compare_images,stage_strict};
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
+    if(id==BC5_EXT_SHADOW){
+        if(capacity<sizeof(bc5_shadow_v1))return BC5_LIMIT;
+        const bc5_shadow_v1 ext={{1,sizeof ext,features},shadow_acquire,shadow_execute,
+                                 shadow_read,shadow_publish,shadow_close};
         memcpy(out,&ext,sizeof ext);
         return BC5_OK;
     }
