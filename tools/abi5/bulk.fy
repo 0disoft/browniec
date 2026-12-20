@@ -103,10 +103,11 @@ pub fn Result<i64,errors::Error> fields(ptr u8 data,usize length,usize start,usi
         return cells::pack(result,0);
     }
     let usize sign=1<<(8*size-1);
-    let usize w=if(sum && size==stride){width(requested,n)}else{1};
-    let usize mode=if(size==1 && !signed){0}else{8};
-    let usize format=size+if(signed){8}else{0}+if(big){16}else{0};
-    let i64 bias=if(signed && w>1){cells::pack(sign*(w/size),0)?}else{0};
+    let bool spaced=sum && stride==8 && tag==1 && !big;
+    let usize w=if(spaced || (sum && size==stride)){width(requested,n)}else{1};
+    let usize mode=if(spaced){9}else if(size==1 && !signed){0}else{8};
+    let usize format=if(spaced){offset}else{size+if(signed){8}else{0}+if(big){16}else{0}};
+    let i64 bias=if(signed && w>1){cells::pack(sign*(w/stride),0)?}else{0};
     var usize i=0;
     var usize poll=0;
     var i64 acc=0;

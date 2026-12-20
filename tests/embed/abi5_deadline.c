@@ -18,14 +18,43 @@ int clock_gettime(clockid_t id, struct timespec *out){
         return (int)syscall(SYS_clock_gettime,id,out);
     out->tv_sec=100;
     out->tv_nsec=0;
+    if(controlled==2){
+        if(++second_row_reads>=10)out->tv_sec=101;
+        return 0;
+    }
     if(completed==1 && second_row_reads++>0)out->tv_sec=101;
     return 0;
+}
+
+static void packed_deadline(bc5_api *api){
+    const uint8_t src[]="layout P { id: u16le\nv: i32le\nf: u16be }\n"
+                        "rule packed(x: bytes): i64 { return sum(i64, records[P](x).v) }";
+    uint8_t data[8192]={0};
+    bc5_descriptor d;
+    bc5_image *im;
+    bc5_plan *plan;
+    bc5_result event;
+    bc5_approval grant={.generation=1,.limits={BC5_FUEL_MAX,1000,sizeof data}};
+    assert(!api->compile(src,sizeof src-1,&im,&d,&event));
+    memcpy(grant.digest,d.digest,64);
+    assert(!api->approve(im,&grant,&plan));
+    api->drop_image(im);
+    for(unsigned mode=0;mode<=1;mode++){
+        second_row_reads=0;
+        controlled=2;
+        event.value=99;
+        assert(bc5_execute_mode(mode,plan,&grant.limits,data,sizeof data,&event)==BC5_DEADLINE);
+        controlled=0;
+        assert(second_row_reads==10 && event.value==99);
+    }
+    api->drop_plan(plan);
 }
 
 int main(void){
     bc5_api api;
     bc5_execution_v3 timed;
     assert(!bc_get_api_v5(5,sizeof api,&api));
+    packed_deadline(&api);
     assert(!bc5_query_extension(BC5_EXT_EXECUTION,3,sizeof timed,&timed));
     const uint8_t source[]="rule next(x: i64): i64 { return x + 1 }";
     bc5_image *image;

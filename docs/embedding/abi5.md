@@ -1,4 +1,4 @@
-# Brownie C 3.18.0 rule SDK
+# Brownie C 3.19.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,51 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Contiguous frames and packed sums in 3.19
+
+Stream v1 and pipeline stream v1 can read a complete frame body directly
+from the current feed when the input and output buffers are disjoint and
+there is an output slot. The header may have arrived separately. The
+reader keeps no input pointer after feed returns. Partial bodies and rows
+waiting for output still use the owned buffer. The maximum buffer allocation
+is unchanged. Keep input stable during feed. The CLI still reads 64 KiB
+chunks, so a packet spanning chunks takes the buffered path.
+
+An i64 sum over an i32le field in an eight-byte packed record now uses
+SSE2 or AVX2 for whole lanes, including field offsets 0 through 4.
+Scalar mode, trailing records, other field operations, the 256-byte
+polling interval and Fuel/4 retain their existing behavior. No new
+approval, file format or ABI table is required. Keep 3.18 for rollback.
+
+### Packet measurements
+
+On Ubuntu AMD64 with Fairy C 2.95.0, two runs compared prepared SDKs
+in one process on CPU 2. OLD and NEW are absolute paths to the
+3.18 and 3.19 libbrownie.so.5 files with SHA-256 values
+`a5fd18550c7b9ee39b4020a14cf3b64547cfae51f61734589a124055cc5aee3e` and
+`41eb35f1e7b67ea4b8c96f316c9e58a76e7aad72796a099ffea27591f1c05d1f`.
+
+```sh
+gcc -O2 -Iinclude tools/bench-abi5-packets.c -ldl -o build/packets
+taskset -c 2 build/packets "$OLD" "$NEW"
+```
+
+Each line gives case-size and old/new thread CPU nanoseconds per call.
+After four warm-up pairs, 40 measured pairs alternated order. The table
+reports 100 × (1 − median(new/old)) for each run.
+
+| Workload | 64 KiB | 1 MiB |
+| --- | ---: | ---: |
+| Stream, read first byte | 89.16% / 89.37% | 99.58% / 99.56% |
+| Stream, checksum all bytes | 1.80% / 0.79% | 13.97% / 12.57% |
+| Direct packed sum, offset 2 | 78.32% / 78.31% | 78.80% / 78.73% |
+
+The stream cases feed one complete frame per call from the same memory.
+The packed sum uses direct plan execution to isolate field decoding.
+Both sides returned the same values and Fuel. These measurements exclude
+file I/O, allocation at open, compilation and approval. Small differences
+such as the 64 KiB checksum are inconclusive.
 
 ## Pipeline streams in 3.18
 

@@ -72,14 +72,15 @@ static void check(const char *src,int benchmark){
 
 /* Independent packed-field oracle, including non-aligned slices, signed
    extrema, dense SIMD lanes, scalar tails and incomplete records. */
-static void projection(const char *wire,const char *kind,unsigned width,int big,int sign,unsigned pad){
+static void projection(const char *wire,const char *kind,unsigned width,int big,int sign,unsigned pad,unsigned tail){
     const char *ops[]={"sum","min","max","count","find"};
     const int64_t high=(INT64_C(1)<<(8*width-sign))-1;
     const int64_t low=sign?-high-1:0;
     const int64_t needle=sign?-1:7;
     const int64_t samples[]={high,low,needle,needle,0,1};
-    const unsigned stride=width+pad;
+    const unsigned stride=width+pad+tail;
     uint8_t packet[1+65*64]={0};
+    memset(packet,0xa5,sizeof packet);
     for(unsigned j=0;j<65;j++){
         uint64_t value=(uint64_t)samples[j%6];
         for(unsigned k=0;k<width;k++)
@@ -87,10 +88,12 @@ static void projection(const char *wire,const char *kind,unsigned width,int big,
     }
     char prefix[1024]="layout P {\n";
     for(unsigned j=0;j<pad;j++)sprintf(prefix+strlen(prefix),"a%u: u8\n",j);
+    char suffix[128]="";
+    for(unsigned j=0;j<tail;j++)sprintf(suffix+strlen(suffix),"\nb%u: u8",j);
     for(unsigned op=0;op<5;op++){
         char src[1400];
-        snprintf(src,sizeof src,"%sv: %s }\nrule agg(x: bytes): %s { return %s(%srecords[P](x[1..x.len]).v%s) }",
-            prefix,wire,op==0?"i64":op<3?kind:"index",ops[op],op==0?"i64, ":"",
+        snprintf(src,sizeof src,"%sv: %s%s }\nrule agg(x: bytes): %s { return %s(%srecords[P](x[1..x.len]).v%s) }",
+            prefix,wire,suffix,op==0?"i64":op<3?kind:"index",ops[op],op==0?"i64, ":"",
             op<3?"":sign?", -1":", 7");
         bc5_descriptor d;
         bc5_image *im;
@@ -144,16 +147,19 @@ int main(int argc,char **argv){
                 char kind[8],wire[16];
                 snprintf(kind,sizeof kind,"%c%u",sign?'i':'u',8*w);
                 snprintf(wire,sizeof wire,"%s%s",kind,w==1?"":big?"be":"le");
-                projection(wire,kind,w,big,sign,0);
-                projection(wire,kind,w,big,sign,1);
-                projection(wire,kind,w,big,sign,64-w);
+                projection(wire,kind,w,big,sign,0,0);
+                projection(wire,kind,w,big,sign,1,0);
+                projection(wire,kind,w,big,sign,64-w,0);
             }
         }
     }
-    puts("PASS projected field oracle across 9900 type, stride, operation and length cases");
+    for(unsigned offset=0;offset<=4;offset++)
+        projection("i32le","i32",4,0,1,offset,4-offset);
+    puts("PASS projected field oracle across 11550 type, stride, operation and length cases");
     check("layout P { v: i16be } rule s(x: bytes): index { return find(records[P](x).v, -1) }",0);
     check("layout P { v: i32le } rule s(x: bytes): i64 { return sum(i64, records[P](x).v) }",0);
     for(size_t i=0;i<sizeof data;i++)data[i]=(uint8_t)(i*73);
+    check("layout P { id: u16le\nv: i32le\nflags: u16be } rule s(x: bytes): i64 { return sum(i64, records[P](x).v) }",0);
     check("rule s(x: bytes): i32 { return sum(i32,x) }",argc==2 && !strcmp(argv[1],"--bench"));
     check("rule s(x: bytes): i64 { return sum(i64,x[1..x.len]) }",0);
     check("rule s(x: bytes): u8 { return min(x) }",0);

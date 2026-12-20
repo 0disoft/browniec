@@ -114,6 +114,16 @@ static void framing(void){
         streams.close(stream);
     }
     assert(!streams.open(s.plan,&s.limits,&stream));
+    // The first row can borrow. The next row must survive a caller overwrite.
+    uint8_t pair[]={2,0,0,0,3,4, 2,0,0,0,5,6};
+    assert(!streams.feed(stream,pair,sizeof pair,1,events,1,&p));
+    assert(p.consumed==sizeof pair && p.produced==1 && p.state==BC5_NEED_OUTPUT);
+    memset(pair,0,sizeof pair);
+    assert(!streams.feed(stream,NULL,0,1,events+1,1,&p));
+    assert(p.produced==1 && p.state==BC5_COMPLETE && p.index==2);
+    assert(events[0].value==7 && events[1].value==11);
+    streams.close(stream);
+    assert(!streams.open(s.plan,&s.limits,&stream));
     assert(!streams.feed(stream,data,sizeof data,1,NULL,0,&p));
     assert(p.state==BC5_NEED_OUTPUT && p.consumed==6 && !p.produced);
     size_t offset=p.consumed;

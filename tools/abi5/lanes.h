@@ -7,7 +7,7 @@ uint32_t bc5_width(void) {
     return __builtin_cpu_supports("avx2") ? 32 : 16;
 }
 
-#define DEFINE_LANE(N, V, FN, LOAD, SAD, EQ, MASK, SPLAT, WORD, AND, ZERO, SHIFT, OR) \
+#define DEFINE_LANE(N, V, FN, LOAD, SAD, EQ, MASK, SPLAT, WORD, AND, ZERO, SHIFT, OR, RIGHT) \
 uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) { \
     V x = LOAD((const V *)(data + pos)); \
     if (mode == 1 || mode == 2) { \
@@ -36,6 +36,16 @@ uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) 
     if (mode == 3 || mode == 4) { \
         V y = mode == 3 ? SPLAT((char)arg) : LOAD((const V *)(data+arg)); \
         return (uint32_t)MASK(EQ(x,y)); \
+    } \
+    /* One biased i32le per eight-byte record. Shift within each \
+       record so offsets 0..4 never read across a lane boundary. */ \
+    if (mode == 9) { \
+        V shifted=RIGHT(x,_mm_cvtsi32_si128((int)(8*arg))); \
+        uint64_t records[N/8]; \
+        memcpy(records,&shifted,N); \
+        uintptr_t total=0; \
+        for (unsigned i=0;i<N/8;i++) total+=((uint32_t)records[i]^0x80000000u); \
+        return total; \
     } \
     /* Dense fields. Flip the sign bit to make the lane unsigned. \
        Fairy subtracts the bias and handles the tail. */ \
@@ -72,9 +82,9 @@ uintptr_t FN(const uint8_t *data, uintptr_t pos, uintptr_t mode, uintptr_t arg) 
 DEFINE_LANE(16,__m128i,bc5_lane16,_mm_loadu_si128,_mm_sad_epu8,
             _mm_cmpeq_epi8,_mm_movemask_epi8,_mm_set1_epi8,
             _mm_set1_epi32,_mm_and_si128,_mm_setzero_si128,
-            _mm_slli_epi64,_mm_or_si128)
+            _mm_slli_epi64,_mm_or_si128,_mm_srl_epi64)
 __attribute__((target("avx2")))
 DEFINE_LANE(32,__m256i,bc5_lane32,_mm256_loadu_si256,_mm256_sad_epu8,
             _mm256_cmpeq_epi8,_mm256_movemask_epi8,_mm256_set1_epi8,
             _mm256_set1_epi32,_mm256_and_si256,_mm256_setzero_si256,
-            _mm256_slli_epi64,_mm256_or_si256)
+            _mm256_slli_epi64,_mm256_or_si256,_mm256_srl_epi64)

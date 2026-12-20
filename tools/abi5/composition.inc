@@ -138,6 +138,10 @@ static uint32_t stream_progress(bc5_stream *s,bc5_progress *p,uint32_t state,
     p->detail=s->detail=detail;
     return s->status=status;
 }
+static int disjoint_buffers(const void *a,size_t n,const void *b,size_t m){
+    uintptr_t x=(uintptr_t)a,y=(uintptr_t)b;
+    return x<=y ? y-x>=n : x-y>=m;
+}
 static uint32_t feed_frames(bc5_stream *s,const uint8_t *data,size_t n,uint32_t final,
         void *out,size_t capacity,bc5_progress *p,int pipeline){
     if(!p)return BC5_ARGUMENT;
@@ -148,6 +152,8 @@ static uint32_t feed_frames(bc5_stream *s,const uint8_t *data,size_t n,uint32_t 
         stream_progress(s,p,s->state,s->status,s->detail);
         return s->state==BC5_COMPLETE && n?BC5_ARGUMENT:s->status;
     }
+    const size_t output_size=capacity*(pipeline?sizeof(bc5_pipeline_result):sizeof(bc5_result));
+    const int borrow=capacity && disjoint_buffers(data,n,out,output_size);
     uint8_t *payload=(uint8_t *)(s->storage+(pipeline?s->pipeline->words:s->plan->image->scratch.words));
     for(;;){
         if(bc_runtime_engine_monotonic_ticks()>=s->until)
@@ -170,8 +176,13 @@ static uint32_t feed_frames(bc5_stream *s,const uint8_t *data,size_t n,uint32_t 
         }
         size_t take=s->size-s->filled;
         if(take>n-p->consumed)take=n-p->consumed;
+        // Only a complete body dispatched in this call may borrow input.
+        const uint8_t *body=payload;
         if(take){
-            memcpy(payload+s->filled,data+p->consumed,take);
+            if(borrow && p->produced<capacity && !s->filled && take==s->size)
+                body=data+p->consumed;
+            else
+                memcpy(payload+s->filled,data+p->consumed,take);
             s->filled+=take;
             p->consumed+=take;
         }
@@ -181,9 +192,9 @@ static uint32_t feed_frames(bc5_stream *s,const uint8_t *data,size_t n,uint32_t 
         }
         if(p->produced==capacity)return stream_progress(s,p,BC5_NEED_OUTPUT,BC5_OK,0);
         uint32_t status=pipeline?
-            pipeline_row(s->pipeline,(bc5_row){payload,s->size},(bc5_pipeline_result *)out+p->produced,
+            pipeline_row(s->pipeline,(bc5_row){body,s->size},(bc5_pipeline_result *)out+p->produced,
                          s->storage,s->until):
-            run_row(0,s->plan,&s->limits,payload,s->size,(bc5_result *)out+p->produced,s->storage,s->until);
+            run_row(0,s->plan,&s->limits,body,s->size,(bc5_result *)out+p->produced,s->storage,s->until);
         if(status)return stream_progress(s,p,BC5_STOPPED,status,0);
         p->produced++;
         s->index++;
