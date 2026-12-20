@@ -15,9 +15,9 @@ Upstream Fairy C (`0disoft/fairyc`) updated its project-owned license to
 retain their original declaration links and notices at those revisions.
 
 The native Linux Brownie C CLI and C SDK incorporate Fairy C runtime and SDK code from
-`v2.95.0`, revision `abaea5aedca16b2c83bfa76ea7c369b513d2cf9e`, and
-SDK `2.0.0`. At that pinned revision, the incorporated project-owned Fairy C
-code carried `Apache-2.0`. See the Linux [Fairy C licensing declaration](https://github.com/0disoft/fairyc/blob/abaea5aedca16b2c83bfa76ea7c369b513d2cf9e/LICENSING.md).
+`v2.102.0`, revision `4af86d707cf3f6486e224df838da266fb0792ad7`, and
+SDK `2.0.0`. The incorporated project-owned Fairy C code carries
+`Apache-2.0 WITH LLVM-exception`. See the Linux [Fairy C licensing declaration](https://github.com/0disoft/fairyc/blob/4af86d707cf3f6486e224df838da266fb0792ad7/LICENSING.md).
 
 The native Windows Brownie C CLI and C SDK incorporate Fairy C runtime and SDK code from
 `v0.39.0`, revision `f08bfdbc64378eb7de3378a2d11851bd709fa4fe`, and

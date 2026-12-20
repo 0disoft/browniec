@@ -12,7 +12,7 @@ Brownie C（`.brc`）是一门使用 Fairy C 实现的嵌入式规则与字节�
 
 ## 当前版本：Brownie C 3.20.0（ABI 5）
 
-当前开发主线是面向 Linux AMD64 的 **Brownie C 3.20.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **`v2.95.0`** 工具链（`toolchain.json`）构建。
+当前开发主线是面向 Linux AMD64 的 **Brownie C 3.20.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **`v2.102.0`** 工具链（`toolchain.json`）构建。
 
 - **规则路由与部署对比（3.14）**：支持规则快照的暂存、发布与重新审批回滚，并可对准备目录执行 `diff` / `compare`（[详情](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)）。
 - **原生流水线与可恢复流（3.13）**：支持 `2`–`8` 阶段类型化流水线和带可选共享超时（3.8）的可恢复分帧流（[详情](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)）。
@@ -48,7 +48,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### 快速开始（ABI 5 / Linux AMD64）
 
-在 `build/toolchain` 中准备好锁定的 Fairy C `v2.95.0` 工具链后运行：
+在 `build/toolchain` 中准备好锁定的 Fairy C `v2.102.0` 工具链后运行：
 
 ```sh
 python3 -B tools/build-abi5.py

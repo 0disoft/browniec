@@ -12,7 +12,7 @@ Brownie C (`.brc`) Fairy C में कार्यान्वित एक �
 
 ## वर्तमान संस्करण: Brownie C 3.20.0 (ABI 5)
 
-वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.20.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **`v2.95.0`** टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
+वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.20.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **`v2.102.0`** टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
 
 - **नियम रूट और परिनियोजन तुलना (3.14)**: नियम स्नैपशॉट को स्टेज, प्रकाशित और पुनः अनुमोदित रोलबैक करें, तथा तैयार परिनियोजन पर `diff` / `compare` चलाएँ ([विवरण](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).
 - **नेटिव पाइपलाइन और पुनः शुरू करने योग्य स्ट्रीम (3.13)**: 2–8 चरणों की टाइप्ड पाइपलाइन और वैकल्पिक साझा डेडलाइन (3.8) के साथ फ्रेम्ड स्ट्रीम चलाएँ ([विवरण](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)).
@@ -48,7 +48,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### त्वरित शुरुआत (ABI 5 / Linux AMD64)
 
-`build/toolchain` में पिन किए गए Fairy C `v2.95.0` टूलचेन के साथ:
+`build/toolchain` में पिन किए गए Fairy C `v2.102.0` टूलचेन के साथ:
 
 ```sh
 python3 -B tools/build-abi5.py

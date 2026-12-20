@@ -12,7 +12,7 @@ Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베
 
 ## 최신 버전: Brownie C 3.20.0 (ABI 5)
 
-현재 개발 라인은 Linux AMD64용 **Brownie C 3.20.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **`v2.95.0`** 툴체인(`toolchain.json`)으로 빌드합니다.
+현재 개발 라인은 Linux AMD64용 **Brownie C 3.20.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **`v2.102.0`** 툴체인(`toolchain.json`)으로 빌드합니다.
 
 - **후보 규칙 비교(3.20)**: 활성 응답을 먼저 전달한 뒤 선택한 요청만 별도 시간 제한으로 후보와 비교합니다. [호스트 API](docs/embedding/abi5.md#sampled-deployment-comparison-in-320)
 - **패킷 처리(3.19)**: 연속된 프레임의 본문 복사를 줄이고 8바이트 레코드의 i32le 필드 합계를 벡터화했습니다. [실측 결과](docs/embedding/abi5.md#contiguous-frames-and-packed-sums-in-319)
@@ -53,7 +53,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### 빠른 시작 (ABI 5 / Linux AMD64)
 
-`build/toolchain`에 고정된 Fairy C `v2.95.0` 툴체인이 준비된 상태에서 SDK를 빌드하고 실행합니다.
+`build/toolchain`에 고정된 Fairy C `v2.102.0` 툴체인이 준비된 상태에서 SDK를 빌드하고 실행합니다.
 
 ```sh
 python3 -B tools/build-abi5.py
