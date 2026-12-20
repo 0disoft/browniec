@@ -1,9 +1,9 @@
 ---
 title: 설치와 환경 준비
-description: Fairy C v2.102.0으로 Brownie C 3.20.0(ABI 5) Linux AMD64 규칙 SDK를 빌드하거나 Windows에서 레거시 browniec CLI를 준비합니다.
+description: Fairy C v2.102.0으로 Brownie C 3.21.0(ABI 5) Linux AMD64 규칙 SDK를 빌드하거나 Windows에서 레거시 browniec CLI를 준비합니다.
 ---
 
-Brownie C 저장소에서는 두 가지 라인을 빌드할 수 있습니다. 최신 **3.20.0 (`ABI 5`)** Linux AMD64 규칙 SDK(`./brownie`)와, Windows·Linux용 레거시 **`browniec` (`0.73`)** CLI(`fairy.toml`)입니다.
+Brownie C 저장소에서는 두 가지 라인을 빌드할 수 있습니다. 최신 **3.21.0 (`ABI 5`)** Linux AMD64 규칙 SDK(`./brownie`)와, Windows·Linux용 레거시 **`browniec` (`0.73`)** CLI(`fairy.toml`)입니다.
 
 ## 1. 저장소 내려받기
 
@@ -14,7 +14,7 @@ git clone https://github.com/0disoft/browniec.git
 cd browniec
 ```
 
-## 2. Linux AMD64에서 3.20.0 (`ABI 5`) SDK 빌드하기
+## 2. Linux AMD64에서 3.21.0 (`ABI 5`) SDK 빌드하기
 
 ### 필요한 도구
 
