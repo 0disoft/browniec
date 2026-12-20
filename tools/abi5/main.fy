@@ -12,6 +12,8 @@ unsafe extern C fn void bc5_marker(u32 index);
 @ffi_borrow(Result)
 unsafe extern C fn ptr u8 bc5_witness();
 
+fn ir::Encoded encoded_instruction(){return ir::encode(ir::instruction(),0,0,0);}
+
 fn i32 main(){
     unsafe{bc5_marker(1)};
     var ir::Workspace p=ir::empty();
@@ -28,7 +30,8 @@ fn i32 main(){
     let ref mut usize[] lengths_view=ref mut lengths[..];
     let ref mut u8[] present_view=ref mut present[..];
     let ref mut usize[] stack_view=ref mut stack[..];
-    let ref ir::Inst[] code=ref p.code[..];
+    var ir::Encoded[1] witness=[encoded_instruction();1];
+    let ref ir::Encoded[] code=ref witness[..];
     let ref i64[] constants=ref p.constants[..];
     let ref usize[] sites=ref p.sites[..];
     let ref ir::Function[] functions=ref p.fnlist[..];
@@ -48,9 +51,9 @@ fn i32 main(){
     let ref mut u8[] d=ref mut digest[..];
     unsafe{bc5_marker(6)};
     discard bridge::describe(ref p,h,d);
-    var ir::Inst[1] ops=[ir::instruction();1];
+    var ir::Encoded[1] ops=[encoded_instruction();1];
     var ir::Function[1] fun=[ir::function();1];
-    let ref mut ir::Inst[] op_view=ref mut ops[..];
+    let ref mut ir::Encoded[] op_view=ref mut ops[..];
     let ref mut ir::Function[] fn_view=ref mut fun[..];
     let ref mut usize[] dest=ref mut header[..];
     let ref mut i64[] pool=ref mut r[..];
@@ -59,7 +62,7 @@ fn i32 main(){
     unsafe{bc5_marker(7)};
     discard bridge::freeze(ref p,op_view,pool,dest,fn_view,shape);
     unsafe{bc5_marker(8)};
-    discard ir::instruction();
+    discard encoded_instruction();
     unsafe{bc5_marker(9)};
     discard ir::function();
     let ref mut usize[] info=ref mut header[..];

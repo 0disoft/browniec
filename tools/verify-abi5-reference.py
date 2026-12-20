@@ -69,6 +69,9 @@ def main():
         print(
             "PASS 6150 native/reference events, capabilities, clock failure and reentry"
         )
+        encoding = tests / "abi5_encoding.c"
+        assert run(native, work, encoding) == run(ref, work, encoding)
+        print("PASS frozen instructions, 128 functions, branch offsets and Fuel")
         cells = tests / "abi5_cells.c"
         events = run(native, work, cells, "--dump")
         assert len(events) == 27 * 104

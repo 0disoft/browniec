@@ -3,8 +3,8 @@
 #include <stdlib.h>
 #include <stdatomic.h>
 #include "platform.h"
-/* The current register lowering still packs two logical operands in usize. */
-_Static_assert(sizeof(uintptr_t)==8,"ABI 5 packed operands require 64-bit usize");
+/* Arithmetic and proof domains still use 64-bit usize. */
+_Static_assert(sizeof(uintptr_t)==8,"ABI 5 arithmetic requires 64-bit usize");
 _Static_assert(BC5_FUEL_MAX<=UINT32_MAX && BC5_SOURCE_MAX<=UINT32_MAX,"event metadata");
 static inline uint32_t bc5_bounded_word(uintptr_t value){
     if(value>UINT32_MAX)abort();
@@ -20,7 +20,9 @@ enum { VALUE_LOW, VALUE_HIGH, USED, OFFSET, ERROR_CODE, DETAIL };
 typedef __typeof__(V1()) workspace;
 typedef __typeof__(V8()) instruction;
 typedef __typeof__(V9()) function_info;
-_Static_assert(sizeof(instruction)==24 && sizeof(function_info)%8==0,"image alignment");
+_Static_assert(BC5_INSTRUCTION_MAX<=65536,"slot and destination indices must fit u16");
+_Static_assert(sizeof(instruction)==24 && _Alignof(instruction)==_Alignof(uint32_t),
+               "frozen instruction must occupy six aligned words");
 struct bc5_image {
     _Atomic size_t refs;
     _Atomic uint64_t revoked;
@@ -69,6 +71,14 @@ static void drop_plan(bc5_plan *plan){
         free(plan);
     }
 }
+/* Each array starts directly after the previous one for every element count. */
+_Static_assert(_Alignof(bc5_image)%_Alignof(instruction)==0 &&
+               _Alignof(bc5_image)%_Alignof(function_info)==0 &&
+               sizeof(instruction)%_Alignof(function_info)==0 &&
+               _Alignof(bc5_image)%_Alignof(int64_t)==0 &&
+               sizeof(instruction)%_Alignof(int64_t)==0 &&
+               sizeof(function_info)%_Alignof(int64_t)==0 &&
+               _Alignof(int64_t)%_Alignof(uintptr_t)==0, "image slice alignment");
 /* Only a verified compiler workspace reaches this boundary. A single
    allocation owns all four immutable slices and the original source. */
 static bc5_image *freeze(const workspace *p,const uint8_t *source,size_t size){

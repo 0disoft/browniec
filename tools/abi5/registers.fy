@@ -86,17 +86,11 @@ pub fn usize assign(ref ir::Workspace p,ref mut usize[] reg){
     return slots;
 }
 
-// High halves retain the original operands for proof. The low halves
-// contain the dispatch operands and destination, within 4096 PCs,
-// 65536 source bytes and the 24-bit packed view bounds.
-pub fn ir::Inst lower(ref ir::Workspace p,ref usize[] reg,usize pc,ir::Inst x,ref mut usize[] sizes){
+pub fn ir::Encoded lower(ref usize[] reg,usize pc,ir::Inst x,ref mut usize[] sizes){
     let usize dst=reg[pc];
     if((scalar::view(x.tag) || x.op==58) && sizes[1]<=dst){sizes[1]=dst+1;}
     if(x.tag>=16 && sizes[2]<=dst){sizes[2]=dst+1;}
     let usize a=if(reads_a(x)){reg[x.a]}else{x.a};
     let usize b=if(reads_b(x.op)){reg[x.b]}else if(ir::unary(x.op)){a}else{x.b};
-    var ir::Inst y=x;
-    y.a=(x.a<<32)|(dst<<20)|a;
-    y.b=(x.b<<32)|b;
-    return y;
+    return ir::encode(x,dst,a,b);
 }

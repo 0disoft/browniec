@@ -1242,6 +1242,7 @@ def main():
             "abi5_cells.c",
             "abi5_bulk.c",
             "abi5_dispatch.c",
+            "abi5_encoding.c",
             "abi5_move_x.c",
             "abi5_engine.c",
             "abi5_tick.c",

@@ -286,13 +286,11 @@ fn usize specialize(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,re
     cache.last[f]=cost;
     return cost;
 }
-pub fn usize[14] analyze(ref ir::Inst[] packed,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,usize n,ref mut usize[] trace,ref usize[] bounds){
+pub fn usize[14] analyze(ref ir::Encoded[] packed,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,usize n,ref mut usize[] trace,ref usize[] bounds){
     var ir::Inst[4096] logical=[ir::instruction();4096];
     var usize pc=0;
     while(pc<packed.len){
-        var ir::Inst x=packed[pc];
-        x.a=x.a>>32;x.b=x.b>>32;
-        logical[pc]=x;
+        logical[pc]=ir::logical(packed[pc]);
         pc+=1;
     }
     return analyze_logical(ref logical[..packed.len],constants,sites,functions,n,trace,bounds);
@@ -303,7 +301,7 @@ fn usize[14] analyze_logical(ref ir::Inst[] code,ref i64[] constants,ref usize[]
     var bool[4096] written=[false;4096];
     var usize[4096] suffix=[0;4096];
     let ir::Function entry=functions[(functions.len-1)];
-    let bool binary=ir::takes_bytes(code,entry);
+    let bool binary=ir::takes_bytes(entry,code[entry.start].tag);
     let usize admission=ir::admission_cost(binary,entry.count,n);
     var Proof out=Proof{.bound=0,.ranges=0,.slices=0,.records=0,.bounded=0,.reductions=0,.masks=0,.fields=0,.admission=admission,.cap=n,.continuation=0,.early=0};
     var Cache cache=Cache{.key=[unknown;4096],.generic=[0;128],.last=[0;128],.path=[0;128],.visits=0,.work=0,.fallbacks=0};

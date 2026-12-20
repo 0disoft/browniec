@@ -9,15 +9,12 @@ import bulk as bulk;
 
 unsafe extern C fn u32 bc5_stopped();
 
-// The allocator keeps simultaneous functions disjoint. Only the low
-// operand halves participate in dispatch. Jumps and sites use logical PCs.
-fn usize destination(ir::Inst ins){return (ins.a>>20)&4095;}
-pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,ptr u8 data,usize length,usize fuel,usize until,usize mode,usize invalid,
+pub fn u32[6] execute(ref ir::Encoded[] code,ref i64[] constants,ref usize[] sites,ref ir::Function[] functions,ptr u8 data,usize length,usize fuel,usize until,usize mode,usize invalid,
     ref mut i64[] r,ref mut usize[] base,ref mut usize[] lengths,ref mut u8[] present,ref mut usize[] stack){
     let ref u8[] input=unsafe{byte_slice::from_raw_parts(ref length,data,length)};
     let ir::Function entry=functions[(functions.len-1)];
     var usize depth=0;
-    let bool binary=ir::takes_bytes(code,entry);
+    let bool binary=ir::takes_bytes(entry,code[entry.start].tag);
     if(!binary && length!=entry.count*8){return ir::event(0,0,0,10,0);}
     var usize used=ir::admission_cost(binary,entry.count,length);
     if(used>fuel){return ir::event(0,0,0,8,0);}
@@ -25,17 +22,17 @@ pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,
     var usize pc=entry.start+entry.count;
     var usize ticks=0;
     while(pc<code.len){
-        let ir::Inst ins=code[pc];
+        let ir::Encoded ins=code[pc];
         let u8 op=ins.op;
         if(ticks%16==0 && (clock::now()>=until || unsafe{bc5_stopped()}!=0)){return ir::event(0,used,sites[pc],30,0);}
         ticks+=1;
         let usize price=ins.price as usize;
         if(fuel-used<price){return ir::event(0,used,sites[pc],8,0);}
         used+=price;
-        let usize dst=destination(ins);
-        let usize a=ins.a&1048575;
-        let usize b=ins.b&4294967295;
-        if(op==1){r[dst]=constants[ins.slot as usize];}
+        let usize dst=ir::destination(ins);
+        let usize a=ins.a as usize;
+        let usize b=ins.b as usize;
+        if(op==1){r[dst]=constants[ir::constant_slot(ins) as usize];}
         else if(op==8 || (ins.pair==8 && ticks%16!=0 && used<fuel)){
             // A scalar copy immediately returned has no live destination.
             if(op!=8){used+=1;ticks+=1;}
@@ -43,7 +40,7 @@ pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,
             if(depth==0){return ir::event(result,used,0,0,0);}
             depth-=1;
             pc=stack[depth];
-            let usize target=destination(code[pc]);
+            let usize target=ir::destination(code[pc]);
             r[target]=result;
             if(code[pc].tag>=16){let u8 flag=present[a];present[target]=flag;}
         }else if(op==9){
@@ -54,12 +51,12 @@ pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,
             continue;
         }else if(op==17){let i64 x=r[a];r[dst]=x;if(ins.tag>=16){let u8 flag=present[a];present[dst]=flag;}}
         else if(op==18){
-            if(scalar::view(code[ins.a>>32].tag)){
+            if(scalar::view(code[ins.logical_a as usize].tag)){
                 let usize origin=base[b];let usize n=lengths[b];
                 base[a]=origin;lengths[a]=n;
             }else{
                 let i64 x=r[b];r[a]=x;
-                if(code[ins.a>>32].tag>=16){let u8 flag=present[b];present[a]=flag;}
+                if(code[ins.logical_a as usize].tag>=16){let u8 flag=present[b];present[a]=flag;}
             }
         }
         else if(op==19){pc=a;continue;}
@@ -67,7 +64,7 @@ pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,
             if((r[a]==0)==(op==20)){pc=b;continue;}
         }else if(op==26){
             let i64 x=r[a];
-            let bool sign=scalar::unsigned_type(code[ins.a>>32].tag)!=scalar::unsigned_type(ins.tag);
+            let bool sign=scalar::unsigned_type(code[ins.logical_a as usize].tag)!=scalar::unsigned_type(ins.tag);
             if((x<0 && sign) || !scalar::fits(x,ins.tag)){return ir::event(0,used,sites[pc],6,0);}
             r[dst]=x;
         }else if(op==30){
@@ -86,7 +83,7 @@ pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,
             var usize word=b;
             var i64 needle=0;
             if(ir::field_search(op)){
-                word=switch(cells::unpack(constants[ins.slot as usize],0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],5,0);}};
+                word=switch(cells::unpack(constants[ir::constant_slot(ins) as usize],0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],5,0);}};
                 needle=r[b];
             }
             if(((ir::extrema(op) || op==69 || op==70) && n==0) ||
@@ -111,7 +108,7 @@ pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,
             let usize pos=switch(cells::unpack(r[a],0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],14,0);}};
             if(pos>length){return ir::event(0,used,sites[pc],14,0);}
             if(ir::record(op)){
-                let usize width=switch(cells::unpack(constants[ins.slot as usize],0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],5,0);}};
+                let usize width=switch(cells::unpack(constants[ir::constant_slot(ins) as usize],0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],5,0);}};
                 if(op==54){
                     if(width>length-pos){return ir::event(0,used,sites[pc],14,0);}
                     let i64 origin=r[a];r[dst]=origin;
@@ -137,10 +134,10 @@ pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,
                 r[dst]=switch(cells::pack(raw,0)){case .ok(x):{x}case .err(_):{return ir::event(0,used,sites[pc],5,0);}};
             }
         }else if(op==32){
-            if(r[a]>=constants[ins.slot as usize]){return ir::event(0,used,sites[pc],41,0);}
+            if(r[a]>=constants[ir::constant_slot(ins) as usize]){return ir::event(0,used,sites[pc],41,0);}
         }else if(op==33){return ir::event(0,used,a,40,b-a);}
         else if(op==42){
-            base[dst]=destination(code[pc+1]);
+            base[dst]=ir::destination(code[pc+1]);
             lengths[dst]=a;
         }else if(ir::indexed(op)){
             let usize index=switch(cells::unpack(r[b],sites[pc])){case .ok(v):{v}case .err(_):{4096}};
@@ -148,9 +145,9 @@ pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,
             let usize pos=base[a]+index;
             if(op==43){let i64 v=r[pos];r[dst]=v;}
             else{
-                let usize source=switch(cells::unpack(constants[ins.slot as usize],0)){case .ok(v):{v}case .err(_):{4096}};
+                let usize source=switch(cells::unpack(constants[ir::constant_slot(ins) as usize],0)){case .ok(v):{v}case .err(_):{4096}};
                 if(source>=code.len){return ir::event(0,used,sites[pc],5,0);}
-                let i64 v=r[destination(code[source])];r[pos]=v;
+                let i64 v=r[ir::destination(code[source])];r[pos]=v;
             }
         }else if(op==45){
             let usize lo=b/8192;
@@ -169,14 +166,14 @@ pub fn u32[6] execute(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,
         }else if(op==36){r[dst]=if(present[a]!=0){1}else{0};}
         else if(op==37){let i64 payload=r[a];r[dst]=payload;}
         else if(ir::unary(op) || ir::binary_numeric(op)){
-            let i64 value=switch(numeric::calc(op,r[a],r[b],code[ins.a>>32].tag,sites[pc])){
+            let i64 value=switch(numeric::calc(op,r[a],r[b],code[ins.logical_a as usize].tag,sites[pc])){
                 case .ok(v):{v}case .err(e):{return ir::event(0,used,e.offset,e.kind as usize,0);}
             };
             r[dst]=value;
             if(ins.pair>=20 && ticks%16!=0 && used<fuel){
                 used+=1;ticks+=1;
                 pc+=1;
-                if((value==0)==(ins.pair==20)){pc=code[pc].b&4294967295;continue;}
+                if((value==0)==(ins.pair==20)){pc=code[pc].b as usize;continue;}
             }
         }else{return ir::event(0,used,sites[pc],5,0);}
         pc+=1;

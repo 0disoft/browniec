@@ -33,7 +33,7 @@ pub fn usize describe(ref ir::Workspace p,ref mut usize[] header,ref mut u8[] di
     return slots;
 }
 
-pub fn bool freeze(ref ir::Workspace p,ref mut ir::Inst[] code,ref mut i64[] constants,
+pub fn bool freeze(ref ir::Workspace p,ref mut ir::Encoded[] code,ref mut i64[] constants,
     ref mut usize[] sites,ref mut ir::Function[] functions,ref mut usize[] sizes){
     var usize[4096] reg=[0;4096];
     sizes[0]=registers::assign(p,ref mut reg[..]);
@@ -61,7 +61,7 @@ pub fn bool freeze(ref ir::Workspace p,ref mut ir::Inst[] code,ref mut i64[] con
             ins.slot=slot;
             slot+=1;
         }
-        code[i]=registers::lower(p,ref reg[..],i,ins,sizes);
+        code[i]=registers::lower(ref reg[..],i,ins,sizes);
         sites[i]=p.sites[i];
         i+=1;
     }

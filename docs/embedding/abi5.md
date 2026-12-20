@@ -1,4 +1,4 @@
-# Brownie C 3.25.0 rule SDK
+# Brownie C 3.26.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,23 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Fixed-width instructions in 3.26
+
+The verifier works on logical instructions. During freeze the register
+allocator maps live values to physical slots. The private execution image
+stores both logical operands and both dispatch operands in separate u32
+words. The destination and constant slot share one word with 16 bits
+each. Opcode, type, price and fusion hint occupy the remaining four bytes.
+Both Linux profiles check the 24-byte size and the alignment of each image
+slice at build time. Proof reconstructs the logical instructions without
+shifting pointer-sized operands. The VM uses the original logical source
+for type information and physical registers for values.
+
+This does not change the rule syntax, public ABI, Fuel prices or deployment
+digests. Never store or transmit these private records. Recompile trusted
+sources with the corresponding SDK when switching versions. The arithmetic
+and proof domains still require a 64-bit host.
 
 ## Fixed-width events in 3.25
 
@@ -43,7 +60,7 @@ const value = signed ? BigInt.asIntN(64, bits) : bits
 ```
 
 The ABI 5 build now owns its cell codec and does not use the ABI 3 codec.
-Register lowering, unsigned arithmetic and proof intervals still require
+Unsigned arithmetic and proof intervals still require
 64-bit usize. These checks do not establish wasm32 or browser support.
 
 ## Scalar reference profile in 3.24
@@ -744,8 +761,9 @@ load and do not include compilation, I/O or approval.
 After verification, registers.fy computes last uses within each function.
 Back edges extend the lifetime of values needed across iterations. Active
 functions occupy disjoint banks and array elements stay in contiguous
-pinned slots. The dispatch record still occupies 24 bytes. Its high
-operand halves retain logical operands for analysis. The proof pass
+pinned slots. The dispatch record still occupies 24 bytes. Through 3.25 its high
+operand halves retained logical operands for analysis. Since 3.26 these
+operands have dedicated 32-bit words. The proof pass
 materializes a temporary logical instruction array, adding up to 96 KiB
 of analysis stack. Source PCs, branch targets, error offsets, approval
 identities and Fuel debits are unchanged.

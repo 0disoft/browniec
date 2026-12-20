@@ -4,9 +4,26 @@ import cells as cells;
 
 // IDs are part of the typed ABI. Bytes are an immutable external view.
 pub struct Name { usize start; usize end; }
-// The VM fetches operands and price together. Error locations and
-// immediates are indexed by the original PC only when needed.
+// Compiler and verifier use logical instruction indices until freeze.
 pub struct Inst { u8 op; u8 tag; u8 price; u8 pair; u32 slot; usize a; usize b; }
+// Private frozen image. Each index (constant slot and destination)
+// fits in 16 bits under the 4096 instruction limit.
+pub struct Encoded {
+    u8 op; u8 tag; u8 price; u8 pair; u32 indices;
+    u32 logical_a; u32 logical_b; u32 a; u32 b;
+}
+pub fn Encoded encode(Inst x,usize dst,usize a,usize b){
+    return Encoded{.op=x.op,.tag=x.tag,.price=x.price,.pair=x.pair,
+        .indices=(cells::word(dst)<<16)|x.slot,
+        .logical_a=cells::word(x.a),.logical_b=cells::word(x.b),
+        .a=cells::word(a),.b=cells::word(b)};
+}
+pub fn usize destination(Encoded x){return (x.indices>>16) as usize;}
+pub fn u32 constant_slot(Encoded x){return x.indices&65535;}
+pub fn Inst logical(Encoded x){
+    return Inst{.op=x.op,.tag=x.tag,.price=x.price,.pair=x.pair,
+        .slot=constant_slot(x),.a=x.logical_a as usize,.b=x.logical_b as usize};
+}
 pub struct Function { Name name; usize start; usize count; u8 result; }
 pub struct Workspace {
     u8[64] digest; usize count; usize entry; usize functions;
@@ -36,8 +53,8 @@ pub fn u32[6] event(i64 value,usize used,usize at,usize error,usize detail){
     words[5]=cells::word(detail);
     return words;
 }
-pub fn bool takes_bytes(ref Inst[] code,Function entry){
-    return entry.count==1 && code[entry.start].tag==7;
+pub fn bool takes_bytes(Function entry,u8 first_tag){
+    return entry.count==1 && first_tag==7;
 }
 pub fn usize admission_cost(bool binary,usize fields,usize length){
     return 1+if(binary){(length+31)/32}else{fields};
