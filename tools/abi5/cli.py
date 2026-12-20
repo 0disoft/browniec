@@ -1194,6 +1194,11 @@ def corpus_rows(source, binary, old_inputs, new_inputs):
             yield (payload, payload), None
         return
 
+    # compare_prepared already checked that field names and types match.
+    decoder = json.JSONDecoder(object_pairs_hook=unique)
+    columns = [(f["name"], f["type"]) for f in old_inputs]
+    slots = {name: i for i, (name, _) in enumerate(columns)}
+    order = [slots[f["name"]] for f in new_inputs] if old_inputs != new_inputs else None
     while line := source.readline(SOURCE_MAX + 2):
         if len(line.removesuffix(b"\n").removesuffix(b"\r")) > SOURCE_MAX:
             while line and not line.endswith(b"\n"):
@@ -1201,8 +1206,12 @@ def corpus_rows(source, binary, old_inputs, new_inputs):
             yield None, "oversized_line"
             continue
         try:
-            values = json.loads(line.decode(), object_pairs_hook=unique)
-            rows = scalar_row(old_inputs, values), scalar_row(new_inputs, values)
+            values = decoder.decode(line.decode())
+            require(type(values) is dict and values.keys() == slots.keys(), "invalid fields")
+            cells = [pack(values[name], kind) for name, kind in columns]
+            old_row = b"".join(cells)
+            new_row = old_row if order is None else b"".join(cells[i] for i in order)
+            rows = old_row, new_row
         except (ValueError, OverflowError, RecursionError):
             yield None, "invalid_row"
             continue
