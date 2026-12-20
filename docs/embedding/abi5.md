@@ -1,4 +1,4 @@
-# Brownie C 3.15.0 rule SDK
+# Brownie C 3.16.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,39 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Compare a corpus in 3.16
+
+```sh
+./brownie compare old.prepared new.prepared --corpus orders.jsonl --format jsonl --strict-contract
+./brownie compare old.prepared new.prepared --corpus packets.bin --format framed --max-differences 20
+```
+
+Both directories need issued policies. Each side is prepared once.
+Optional --require-proof applies to both plans. Each row uses the same
+limits and comparison semantics as --input. These checks never publish
+a route. Use --strict-contract to review the interface separately.
+
+- jsonl reads one UTF-8 object per line (64 KiB excluding the line ending).
+  Names and types must agree across deployments. Field order can differ.
+  Invalid lines count once and processing resumes on the next line.
+- framed reads a four-byte little-endian unsigned length followed by
+  that many bytes, including zero. A truncated header or payload or a
+  length above 1 MiB counts as one invalid row and stops the reader.
+  A valid frame may still exceed a plan's own input budget.
+
+The corpus object (brownie.comparison/1) counts matched, different,
+incomparable (host rejection on either side) and invalid rows. Their sum
+is rows. fuel_delta sums new minus old Fuel over comparable pairs only,
+or null when there are none. Samples contain one-based row numbers and
+events or input errors for the first 10 nonmatches. Set --max-differences
+to 0 through 1000. Raw inputs are omitted. Results can contain derived data.
+
+Exit 0 means a complete comparison. Check corpus.same_result for equality.
+Empty, invalid or incomparable input produces a report with complete false,
+same_result null and exit 3. Setup and command errors exit 2. A rule fail
+or trap is a completed VM event and can match. Single-input output and
+the ABI 5 tables are unchanged. Retain SDK 3.15 for rollback.
 
 ## Strict contract review in 3.15
 

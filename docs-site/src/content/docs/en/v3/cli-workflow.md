@@ -1,6 +1,6 @@
 ---
 title: brownie CLI Workflow
-description: Subcommand reference and end-to-end project setup, preparation, analysis, execution, and comparison workflow for Brownie C 3.14.0 (ABI 5).
+description: Subcommand reference and end-to-end project setup, preparation, analysis, execution, and comparison workflow for Brownie C 3.16.0 (ABI 5).
 ---
 
 The `./brownie` launcher runs the ABI 5 trusted command-line host built into `build/sdk5/bin/brownie`. Build it with `python3 -B tools/build-abi5.py` first.
@@ -36,7 +36,9 @@ The `./brownie` launcher runs the ABI 5 trusted command-line host built into `bu
 ./brownie compare old.prepared new.prepared --input records.bin
 ```
 
+Use `--corpus orders.jsonl --format jsonl` or `--corpus packets.bin --format framed` in place of `--input FILE`. Framed packets have a four-byte little-endian length prefix. Check `corpus.same_result` after exit 0. Exit 3 means the report is incomplete because of empty input, invalid records or host rejection. Add `--strict-contract` to diff or compare for a separate compatibility report.
+
 - `diff` reads `policy.draft.json` for inspection when `policy.json` is absent. Matching input/output interfaces do not imply matching wire layouts, so review layout diffs separately.
-- `compare` requires an issued `policy.json` in both directories. It executes each plan once and reports `same_result` alongside `new - old` Fuel deltas. Range policies always require proof.
+- `compare` requires an issued `policy.json` in both directories. With --input it executes each plan once and reports `same_result` alongside `new - old` Fuel deltas. Range policies always require proof.
 
 For host-managed snapshot switching and counters, see [Routes, Pipelines, and Telemetry](../routes-and-telemetry/).

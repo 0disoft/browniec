@@ -4,16 +4,17 @@
 
 Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베디드 규칙·바이트 변환 언어입니다. 프로그램은 실행 전 정적 검사를 거치며, 가비지 컬렉터·부동소수점 연산·임의 파일 및 네트워크 접근 없이 명시적인 Fuel 연산 예산 안에서 실행됩니다.
 
-[3.15.0 SDK 가이드 (ABI 5)](docs/embedding/abi5.md) ·
+[3.16.0 SDK 가이드 (ABI 5)](docs/embedding/abi5.md) ·
 [언어 요약 명세](tools/abi5/spec/language.md) ·
 [문법](tools/abi5/grammar.ebnf) ·
 [문서 사이트](docs-site/src/content/docs/ko/index.md) ·
 [릴리스](https://github.com/0disoft/browniec/releases)
 
-## 최신 버전: Brownie C 3.15.0 (ABI 5)
+## 최신 버전: Brownie C 3.16.0 (ABI 5)
 
-현재 개발 라인은 Linux AMD64용 **Brownie C 3.15.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **`v2.95.0`** 툴체인(`toolchain.json`)으로 빌드합니다.
+현재 개발 라인은 Linux AMD64용 **Brownie C 3.16.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **`v2.95.0`** 툴체인(`toolchain.json`)으로 빌드합니다.
 
+- **입력 묶음 비교(3.16)**: 승인한 두 배포본에 JSONL 또는 프레임 패킷을 실행해 결과 차이, 호스트 거절, Fuel 변화를 확인합니다. [CLI](docs/embedding/abi5.md#compare-a-corpus-in-316)
 - **규칙 세대 교체와 배포본 비교 (3.14)**: 규칙 스냅샷의 스테이징·발행·재승인 롤백을 지원하고, `diff` / `compare`로 준비된 배포본을 비교합니다 ([자세히](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).
 - **네이티브 파이프라인과 재개 가능한 스트림 (3.13)**: 타입이 지정된 2~8단계 파이프라인과 재개 가능한 프레이밍 스트림을 실행하며, 스트림 전체 시간 제한(3.8)을 지정할 수 있습니다 ([자세히](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)).
 - **패킹 레코드와 SIMD 바이트 연산 (3.12)**: 패킹 레이아웃(`le`/`be`)을 조회하고 레코드 필드를 집계(`sum`, `min`, `max`, `count`, `find`)합니다 ([자세히](docs/embedding/abi5.md#record-field-operations-in-312)).
@@ -84,7 +85,7 @@ python3 -B tools/build-abi5.py
 ## 레거시 CLI 및 언어 (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> 루트 `fairy.toml` 매니페스트, 기존 예제(`examples/*.brc`), `browniec` CLI는 `brownie` 3.15.0(ABI 5)과 분리된 레거시 `brownie.safe/0.3` / `0.73` 라인을 유지합니다. [문서 사이트](docs-site/src/content/docs/ko/index.md) 역시 이전 기준선에서 갱신이 예정되어 있습니다.
+> 루트 `fairy.toml` 매니페스트, 기존 예제(`examples/*.brc`), `browniec` CLI는 `brownie` 3.16.0(ABI 5)과 분리된 레거시 `brownie.safe/0.3` / `0.73` 라인을 유지합니다. [문서 사이트](docs-site/src/content/docs/ko/index.md) 역시 이전 기준선에서 갱신이 예정되어 있습니다.
 
 ### 한눈에 보기
 
@@ -190,7 +191,7 @@ Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 
 
 | 주제 | 문서 |
 | --- | --- |
-| 최신 3.15.0 SDK 및 언어 | [ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
+| 최신 3.16.0 SDK 및 언어 | [ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
 | 이전 SDK | [ABI 4 가이드](docs/embedding/abi4.md) · [ABI 3 가이드](docs/embedding/abi3.md) |
 | 튜토리얼 사이트 (레거시 기준선) | [docs-site](docs-site/src/content/docs/ko/index.md) · [v0.39.0 릴리스 노트](docs/ops/releases/v0.39.0.md) |
 | 아키텍처 및 신뢰 경계 | [ARCHITECTURE.md](ARCHITECTURE.md) · [제품 명세](docs/product/02-spec.md) · [설계 기준선](docs/design-baseline.md) |

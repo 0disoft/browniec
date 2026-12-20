@@ -1,6 +1,6 @@
 ---
 title: brownie CLI 워크플로
-description: Brownie C 3.14.0(ABI 5)의 서브커맨드와 프로젝트 생성, 준비, 분석, 실행, 배포본 비교 절차를 정리합니다.
+description: Brownie C 3.16.0(ABI 5)의 서브커맨드와 프로젝트 생성, 준비, 분석, 실행, 배포본 비교 절차를 정리합니다.
 ---
 
 저장소 루트의 `./brownie` 런처는 `python3 -B tools/build-abi5.py`로 빌드한 `build/sdk5/bin/brownie`(ABI 5 신뢰 CLI 호스트)를 실행합니다.
@@ -36,7 +36,9 @@ description: Brownie C 3.14.0(ABI 5)의 서브커맨드와 프로젝트 생성, 
 ./brownie compare old.prepared new.prepared --input records.bin
 ```
 
+단건 입력 대신 `--corpus orders.jsonl --format jsonl` 또는 `--corpus packets.bin --format framed`를 지정합니다. 각 패킷 앞에는 4바이트 리틀엔디언 길이를 붙입니다. 종료 코드 0이면 `corpus.same_result`에서 일치 여부를 확인하세요. 빈 파일, 입력 손상, 호스트 거절로 비교가 불완전하면 종료 코드 3과 보고서를 반환합니다. diff와 compare에 `--strict-contract`를 추가하면 계약 호환성도 확인할 수 있습니다.
+
 - `policy.json`이 없으면 `diff`는 검토용으로 `policy.draft.json`을 읽습니다. 입출력 인터페이스가 같아도 와이어 레이아웃은 다를 수 있으므로 레이아웃 차이를 따로 확인하세요.
-- `compare`는 두 디렉터리 모두에 승인된 `policy.json`이 있어야 하며, 각 플랜을 한 번씩 실행해 `same_result`와 `new - old` Fuel 차이를 출력합니다. 범위 정책(range policy)은 항상 증명을 요구합니다.
+- `compare`는 두 디렉터리 모두에 승인된 `policy.json`이 있어야 하며, 단건 입력에서 각 플랜을 한 번씩 실행해 `same_result`와 `new - old` Fuel 차이를 출력합니다. 범위 정책(range policy)은 항상 증명을 요구합니다.
 
 호스트에서 스냅샷을 교체하고 카운터를 수집하는 방법은 [라우트·파이프라인·텔레메트리](../routes-and-telemetry/)를 참고하세요.

@@ -1100,15 +1100,26 @@ def compare_prepared(lib, api, stack, args):
         require(
             new_inputs and new_inputs[0]["type"] == "bytes", "incompatible input types"
         )
-        payload = read(args.input, CAPS["input_bytes"])
-        rows = (payload, payload)
     else:
         require(
             signature(old_inputs) == signature(new_inputs), "incompatible input fields"
         )
+
+    if args.corpus is not None:
+        report["corpus"] = compare_corpus(api, left, right, args, binary)
+        return report
+    require(args.format is None and args.max_differences is None, "expected --corpus")
+    if binary:
+        payload = read(args.input, CAPS["input_bytes"])
+        rows = (payload, payload)
+    else:
         values = load(args.input)
         rows = (scalar_row(old_inputs, values), scalar_row(new_inputs, values))
+    report.update(compare_rows(api, left, right, rows))
+    return report
 
+
+def compare_rows(api, left, right, rows):
     def evaluate(job, data):
         plan, limits, dep = job
         event = Result()
@@ -1120,15 +1131,87 @@ def compare_prepared(lib, api, stack, args):
     a, b = evaluate(left, rows[0]), evaluate(right, rows[1])
     keys = ("outcome", "value", "error", "reason")
     completed = not a["status"] and not b["status"]
-    report.update(
-        old=a,
-        new=b,
-        same_result=old["output"] == new["output"] and all(a[k] == b[k] for k in keys)
+    return {
+        "old": a,
+        "new": b,
+        "same_result": left[2]["output"] == right[2]["output"]
+        and all(a[k] == b[k] for k in keys)
         if completed
         else None,
-        fuel_delta=b["fuel_used"] - a["fuel_used"] if completed else None,
-    )
-    return report
+        "fuel_delta": b["fuel_used"] - a["fuel_used"] if completed else None,
+    }
+
+
+def corpus_rows(source, binary, old_inputs, new_inputs):
+    if binary:
+        while header := source.read(4):
+            if len(header) != 4:
+                yield None, "short_header"
+                return
+            size = int.from_bytes(header, "little")
+            if size > CAPS["input_bytes"]:
+                yield None, "oversized_frame"
+                return
+            payload = source.read(size)
+            if len(payload) != size:
+                yield None, "short_payload"
+                return
+            yield (payload, payload), None
+        return
+
+    while line := source.readline(SOURCE_MAX + 2):
+        if len(line.removesuffix(b"\n").removesuffix(b"\r")) > SOURCE_MAX:
+            while line and not line.endswith(b"\n"):
+                line = source.readline(SOURCE_MAX)
+            yield None, "oversized_line"
+            continue
+        try:
+            values = json.loads(line.decode(), object_pairs_hook=unique)
+            rows = scalar_row(old_inputs, values), scalar_row(new_inputs, values)
+        except (ValueError, OverflowError, RecursionError):
+            yield None, "invalid_row"
+            continue
+        yield rows, None
+
+
+def compare_corpus(api, left, right, args, binary):
+    expected = "framed" if binary else "jsonl"
+    require(args.format == expected, f"expected --format {expected}")
+    limit = 10 if args.max_differences is None else args.max_differences
+    require(0 <= limit <= 1000, "max differences must be 0..1000")
+    counts = {"matched": 0, "different": 0, "incomparable": 0, "invalid": 0}
+    samples = []
+    delta = 0
+    fd = os.open(args.corpus, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source:
+        require(stat.S_ISREG(os.fstat(fd).st_mode), "expected regular file")
+        records = corpus_rows(source, binary, left[2]["inputs"], right[2]["inputs"])
+        for index, (rows, error) in enumerate(records, 1):
+            if error:
+                kind = "invalid"
+                detail = {"error": error}
+            else:
+                detail = compare_rows(api, left, right, rows)
+                if detail["same_result"] is None:
+                    kind = "incomparable"
+                else:
+                    delta += detail["fuel_delta"]
+                    kind = "matched" if detail["same_result"] else "different"
+            counts[kind] += 1
+            if kind != "matched" and len(samples) < limit:
+                samples.append({"row": index, "kind": kind, **detail})
+    total = sum(counts.values())
+    complete = total > 0 and not counts["invalid"] and not counts["incomparable"]
+    return {
+        "schema": "brownie.comparison/1",
+        "format": expected,
+        "rows": total,
+        **counts,
+        "complete": complete,
+        "same_result": not counts["different"] if complete else None,
+        "fuel_delta": delta if counts["matched"] + counts["different"] else None,
+        "samples": samples,
+    }
 
 
 def invoke(lib, api, stack, args):
@@ -1235,7 +1318,11 @@ def main():
             help="report strict route compatibility separately from policy changes",
         )
         if action == "compare":
-            pair.add_argument("--input", required=True, type=Path)
+            source = pair.add_mutually_exclusive_group(required=True)
+            source.add_argument("--input", type=Path)
+            source.add_argument("--corpus", type=Path)
+            pair.add_argument("--format", choices=("jsonl", "framed"))
+            pair.add_argument("--max-differences", type=int)
             pair.add_argument("--require-proof", action="store_true")
     limits = commands.add_parser("limits", help="show SDK limits and input types")
     limits.add_argument("--json", action="store_true")
@@ -1316,6 +1403,8 @@ def main():
                 result["diagnostics"] = []
             if result is not None:
                 print(json.dumps(result, indent=2))
+                if getattr(args, "corpus", None) and not result["corpus"]["complete"]:
+                    raise SystemExit(3)
     except (OSError, ValueError, RecursionError, OverflowError) as exc:
         if getattr(args, "json", False):
             detail = (

@@ -295,6 +295,51 @@ def exercise(sdk, work):
     assert same["same_result"] and same["fuel_delta"] == 0
     assert not call("diff", ledger_dir, dirs[0])["same_layouts"]
     call("compare", ledger_dir, dirs[0], "--input", "same.bin", reject=True)
+
+    def corpus(path, *folders, rc=0, fmt="jsonl", limit=10):
+        proc = subprocess.run(
+            [sdk / "bin/brownie", "compare", *folders, "--corpus", path,
+             "--format", fmt, "--max-differences", str(limit), "--strict-contract"],
+            cwd=work, capture_output=True, text=True, timeout=20,
+        )
+        assert proc.returncode == rc, (proc.returncode, proc.stderr)
+        result = json.loads(proc.stdout)["corpus"]
+        assert result["rows"] == sum(result[k] for k in ("matched", "different", "invalid", "incomparable"))
+        assert result["complete"] == (rc == 0)
+        return result
+
+    line = b'{"x":9,"y":4}\n'
+    rows = work / "rows.jsonl"
+    rows.write_text("".join(
+        json.dumps({"subtotal": total, "member": True, "coupon": coupon}) + "\n"
+        for total, coupon in [(29999, 1), (30000, 1), (30000, 30001), (30000, -1)]
+    ))
+    checkout = corpus(rows, "checkout.prepared", "checkout.prepared", limit=0)
+    assert checkout["matched"] == 4 and checkout["same_result"] and checkout["samples"] == []
+    rows.write_bytes(line * 10000)
+    summary = corpus(rows, *dirs, limit=1)
+    assert summary["different"] == 10000 and summary["fuel_delta"] == 20000
+    assert summary["same_result"] is False and len(summary["samples"]) == 1
+    for key in ("old", "new", "same_result", "fuel_delta"):
+        assert summary["samples"][0][key] == comparison[key]
+    rows.write_bytes(line + b'{"x":1,"x":2,"y":4}\n' + b" " * 65537 + b"\n" + line)
+    summary = corpus(rows, dirs[0], dirs[0], rc=3)
+    assert summary["matched"] == summary["invalid"] == 2 and summary["same_result"] is None
+    assert [s["row"] for s in summary["samples"]] == [2, 3]
+    rows.write_bytes(b"")
+    empty = corpus(rows, *dirs, rc=3)
+    assert empty["rows"] == 0 and empty["same_result"] is None and empty["fuel_delta"] is None
+    call("compare", *dirs, "--corpus", rows, "--format", "framed", reject=True)
+    frame = (5).to_bytes(4, "little") + (work / "same.bin").read_bytes()
+    rows.write_bytes(frame + bytes(4))
+    assert corpus(rows, ledger_dir, ledger_dir, fmt="framed")["matched"] == 2
+    for tail, reason in [(b"x", "short_header"), (frame[:-1], "short_payload"),
+                         (bytes.fromhex("ffffffff"), "oversized_frame")]:
+        rows.write_bytes(frame + tail)
+        report = corpus(rows, ledger_dir, ledger_dir, fmt="framed", rc=3)
+        assert report["matched"] == report["invalid"] == 1
+        assert report["samples"] == [{"row": 2, "kind": "invalid", "error": reason}]
+    print("PASS bounded comparison corpus, reordered fields, Fuel deltas and truncated frames")
     (work / dirs[0] / "left.brc").write_text("rule price(): i32 { return 1 }")
     call("diff", *dirs, reject=True)
     print("PASS prepared diff, draft separation, reordered inputs and differential events")
@@ -680,6 +725,13 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         assert event["value"] == n + 3 and event["fuel_used"] <= 115
     for n in (0, 8):
         run(files, {"n": n}, reject=True)
+    save(folder / "policy.json", policy)
+    rows = work / "range.jsonl"
+    rows.write_bytes(b'{"n":1}\n{"n":0}\n{"n":7}')
+    partial = corpus(rows, folder, folder, rc=3)
+    assert partial["matched"] == 2 and partial["incomparable"] == 1
+    assert partial["samples"][0]["old"] == {"status": 4}
+    assert partial["samples"][0]["same_result"] is None
     policy["ranges"]["n"]["max"] = 9
     save("walk.policy.json", policy)
     run(files, {"n": 1}, reject=True)

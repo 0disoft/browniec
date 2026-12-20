@@ -4,16 +4,17 @@
 
 Brownie C (`.brc`) is an embedded rule and byte-transformation language with a bounded bytecode VM implemented in Fairy C. Programs are statically checked before execution and run under an explicit Fuel operation budget without garbage collection, floating-point math, or ambient file and network access.
 
-[3.15.0 SDK Guide (ABI 5)](docs/embedding/abi5.md) ·
+[3.16.0 SDK Guide (ABI 5)](docs/embedding/abi5.md) ·
 [Language Guide](tools/abi5/spec/language.md) ·
 [Grammar](tools/abi5/grammar.ebnf) ·
 [Docs Site](docs-site/src/content/docs/en/index.md) ·
 [Releases](https://github.com/0disoft/browniec/releases)
 
-## Current Release: Brownie C 3.15.0 (ABI 5)
+## Current Release: Brownie C 3.16.0 (ABI 5)
 
-The current development line is the Linux AMD64 **Brownie C 3.15.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **`v2.95.0`** toolchain (`toolchain.json`).
+The current development line is the Linux AMD64 **Brownie C 3.16.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **`v2.95.0`** toolchain (`toolchain.json`).
 
+- **Corpus comparison (3.16)**: Compare two approved deployments over JSONL or framed packets and review differences, host rejections and Fuel changes. [CLI](docs/embedding/abi5.md#compare-a-corpus-in-316)
 - **Rule routes & deployment comparison (3.14)**: Stage, publish, and reapprove rollbacks for rule snapshots, and run `diff` / `compare` across prepared deployments ([details](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).
 - **Native pipelines & resumable streams (3.13)**: Execute typed 2–8 stage pipelines and resumable framed streams with optional shared deadlines (3.8) ([details](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)).
 - **Packed records & SIMD byte ops (3.12)**: Inspect packed layouts (`le`/`be`) and aggregate typed record fields (`sum`, `min`, `max`, `count`, `find`) ([details](docs/embedding/abi5.md#record-field-operations-in-312)).
@@ -84,7 +85,7 @@ See [examples/v3](examples/v3), the [compact language guide](tools/abi5/spec/lan
 ## Legacy CLI and Language (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> The root `fairy.toml` manifest, older examples (`examples/*.brc`), and the `browniec` CLI stay on the legacy `brownie.safe/0.3` / `0.73` line (separate from `brownie` 3.15.0 / ABI 5). The [docs site](docs-site/src/content/docs/en/index.md) is also being updated from that earlier baseline.
+> The root `fairy.toml` manifest, older examples (`examples/*.brc`), and the `browniec` CLI stay on the legacy `brownie.safe/0.3` / `0.73` line (separate from `brownie` 3.16.0 / ABI 5). The [docs site](docs-site/src/content/docs/en/index.md) is also being updated from that earlier baseline.
 
 ### At a Glance
 
@@ -239,7 +240,7 @@ Ordinary CLI runs are for **trusted local source** only; untrusted source requir
 
 | Topic | Document |
 | --- | --- |
-| Current 3.15.0 SDK & language | [ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
+| Current 3.16.0 SDK & language | [ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
 | Previous SDKs | [ABI 4 Guide](docs/embedding/abi4.md) · [ABI 3 Guide](docs/embedding/abi3.md) |
 | Tutorial site (legacy baseline) | [docs-site](docs-site/src/content/docs/en/index.md) · [v0.39.0 Release Notes](docs/ops/releases/v0.39.0.md) |
 | Architecture & trust boundaries | [ARCHITECTURE.md](ARCHITECTURE.md) · [Product Specification](docs/product/02-spec.md) · [Design Baseline](docs/design-baseline.md) |
