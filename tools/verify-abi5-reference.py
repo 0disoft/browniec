@@ -1,0 +1,87 @@
+"""Compare the native ABI 5 SDK with the single-owner reference build."""
+
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def receipt(sdk, profile):
+    info = json.loads((sdk / "receipt.json").read_bytes())
+    assert info["profile"] == profile and info["abiRevision"] == 5
+    library = sdk / "lib/libbrownie.so.5"
+    assert hashlib.sha256(library.read_bytes()).hexdigest() == info["librarySha256"]
+    if profile == "scalar-reference":
+        symbols = subprocess.check_output(["nm", "-D", library], text=True)
+        assert "pthread_" not in symbols and "__tls_get_addr" not in symbols
+        headers = subprocess.check_output(["readelf", "-lW", library], text=True)
+        assert " TLS " not in headers
+    return tuple(
+        info[k] for k in ("version", "compilerRevision", "sourceDigest", "target")
+    )
+
+
+def run(sdk, work, source, *args):
+    binary = work / source.stem
+    subprocess.run(
+        [
+            "gcc",
+            "-std=c11",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-I" + str(sdk / "include"),
+            source,
+            "-L" + str(sdk / "lib"),
+            "-l:libbrownie.so.5",
+            "-o",
+            binary,
+        ],
+        check=True,
+    )
+    return subprocess.check_output(
+        [binary, *args],
+        env=dict(os.environ, LD_LIBRARY_PATH=str(sdk / "lib")),
+        timeout=120,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("native", type=Path)
+    parser.add_argument("reference", type=Path)
+    args = parser.parse_args()
+    native, ref = args.native.resolve(), args.reference.resolve()
+    assert receipt(native, "native") == receipt(ref, "scalar-reference")
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        tests = ROOT / "tests/embed"
+        probe = tests / "abi5_reference.c"
+        expected = run(native, work, probe, "native")
+        actual = run(ref, work, probe, "scalar-reference")
+        assert len(expected.splitlines()) == 6150 and actual == expected
+        print(
+            "PASS 6150 native/reference events, capabilities, clock failure and reentry"
+        )
+        for name in ("abi5", "abi5_bulk", "abi5_engine", "abi5_tick", "abi5_proof"):
+            print(run(ref, work, tests / f"{name}.c").decode(), end="")
+        for name, inputs in (("move_x_v1", ["move_x_v1.brc"]), ("game_tick_v1", [])):
+
+            def example(sdk, name, inputs):
+                examples = sdk / "examples"
+                return run(
+                    sdk, work, examples / f"{name}.c", *(examples / i for i in inputs)
+                )
+
+            assert example(native, name, inputs) == example(ref, name, inputs)
+            print("PASS", name, "native/reference output")
+
+
+if __name__ == "__main__":
+    main()

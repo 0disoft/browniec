@@ -7,11 +7,11 @@ typedef struct {
     uint32_t generation;
 } engine_slot;
 static engine_slot engine_slots[BC5_ENGINE_SLOTS];
-static pthread_mutex_t engine_lock = PTHREAD_MUTEX_INITIALIZER;
 _Static_assert(BC5_ENGINE_SLOTS == 256, "eight slot bits");
 
 uint32_t bc5_engine_version(void) { return BC5_ENGINE_VERSION; }
 uint32_t bc5_engine_features(void) {
+    if (!bc5_has_clock()) return 0;
     return BC5_ENGINE_PROVEN | BC5_ENGINE_REPLACE | BC5_ENGINE_BYTES | BC5_ENGINE_TICK;
 }
 
@@ -48,7 +48,7 @@ static void engine_write(uint8_t *out, uint32_t handle, const bc5_result *event)
     memcpy(out + BC5_E_REASON, event->reason, sizeof event->reason);
 }
 
-/* Caller holds engine_lock. Exhausted generations permanently retire a slot. */
+/* Caller owns registry access. Exhausted generations permanently retire a slot. */
 static bc5_plan *engine_lookup(uint32_t handle) {
     engine_slot *s = &engine_slots[handle & 255u];
     return s->generation == (handle >> 8) ? s->plan : NULL;
@@ -58,6 +58,7 @@ uint32_t bc5_engine_prepare(uint32_t previous, uint8_t *arena, uint32_t size,
                             uint32_t source, uint32_t length, uint32_t signature,
                             uint32_t signature_length, uint32_t fuel, uint32_t deadline_ms,
                             uint32_t input_bytes, uint32_t output) {
+    if (bc5_busy()) return BC5_DENIED;
     if (!arena || !engine_span(size, output, BC5_E_SIZE) ||
         !engine_span(size, source, length) || !engine_span(size, signature, signature_length))
         return BC5_ARGUMENT;
@@ -83,7 +84,7 @@ uint32_t bc5_engine_prepare(uint32_t previous, uint8_t *arena, uint32_t size,
     drop_image(image);
     if (status) return status;
 
-    pthread_mutex_lock(&engine_lock);
+    engine_enter();
     size_t index = previous & 255u;
     if (!previous) {
         while (index < BC5_ENGINE_SLOTS && (engine_slots[index].plan ||
@@ -93,7 +94,7 @@ uint32_t bc5_engine_prepare(uint32_t previous, uint8_t *arena, uint32_t size,
     else if (index == BC5_ENGINE_SLOTS || engine_slots[index].generation == (UINT32_MAX >> 8))
         status = BC5_LIMIT;
     if (status) {
-        pthread_mutex_unlock(&engine_lock);
+        engine_leave();
         drop_plan(next);
         return status;
     }
@@ -103,21 +104,22 @@ uint32_t bc5_engine_prepare(uint32_t previous, uint8_t *arena, uint32_t size,
     slot->plan = next;
     slot->generation = generation;
     engine_write(arena + output, (generation << 8) | (uint32_t)index, NULL);
-    pthread_mutex_unlock(&engine_lock);
+    engine_leave();
     drop_plan(old);
     return BC5_OK;
 }
 
 static bc5_plan *engine_acquire(uint32_t handle) {
-    pthread_mutex_lock(&engine_lock);
+    engine_enter();
     bc5_plan *plan = engine_lookup(handle);
     if (plan) atomic_fetch_add(&plan->refs, 1);
-    pthread_mutex_unlock(&engine_lock);
+    engine_leave();
     return plan;
 }
 
 uint32_t bc5_engine_execute(uint32_t handle, uint8_t *arena, uint32_t size,
                             uint32_t input, uint32_t length, uint32_t output) {
+    if (bc5_busy()) return BC5_DENIED;
     if (!arena || !engine_span(size, input, length) || !engine_span(size, output, BC5_E_SIZE))
         return BC5_ARGUMENT;
     bc5_plan *plan = engine_acquire(handle);
@@ -130,10 +132,11 @@ uint32_t bc5_engine_execute(uint32_t handle, uint8_t *arena, uint32_t size,
 }
 
 uint32_t bc5_engine_release(uint32_t handle) {
-    pthread_mutex_lock(&engine_lock);
+    if (bc5_busy()) return BC5_DENIED;
+    engine_enter();
     bc5_plan *plan = engine_lookup(handle);
     if (plan) engine_slots[handle & 255u].plan = NULL;
-    pthread_mutex_unlock(&engine_lock);
+    engine_leave();
     if (!plan) return BC5_DENIED;
     drop_plan(plan);
     return BC5_OK;
@@ -147,6 +150,7 @@ static uint32_t engine_u32(const uint8_t *data) {
 
 uint32_t bc5_engine_tick(uint8_t *arena, uint32_t size, uint32_t requests,
                          uint32_t count, uint64_t fuel, uint32_t events, uint32_t report) {
+    if (bc5_busy()) return BC5_DENIED;
     if (!arena || !count) return BC5_ARGUMENT;
     if (count > BC5_BATCH_MAX) return BC5_LIMIT;
     uint32_t bytes = count * BC5_E_SIZE;

@@ -1,4 +1,4 @@
-# Brownie C 3.23.0 rule SDK
+# Brownie C 3.24.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,41 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Scalar reference profile in 3.24
+
+The default Linux AMD64 SDK remains the full native profile. Build the
+optional reference library alongside it and check the two together:
+
+```sh
+python3 -B tools/build-abi5.py
+python3 -B tools/build-abi5.py --reference
+python3 -B tools/verify-abi5-reference.py build/sdk5 build/sdk5-reference
+```
+
+Use the receipt profile (`native` or `scalar-reference`) to distinguish
+the artifacts. Both use ABI 5 and Fuel 4. Keep the libraries in separate
+prefixes and select one per process. The reference build exercises the
+existing Fairy scalar path with no x86 lane headers, CPU dispatch or pthread
+dependency in the adapter. It still uses the Linux AMD64 toolchain,
+little-endian 64-bit cells, a 64-bit pointer model and C11 atomics.
+This is an Ubuntu portability check, not a Wasm or browser build.
+
+Use one owner on one thread for the entire reference library. Concurrent
+use is unsupported. A nested VM execution is denied. Release or revoke
+handles between calls. Mid-call cancellation from another thread is not
+provided. The Linux reference clock provider supplies 100 ns boot-time
+ticks. If it cannot read the clock, engine features are zero, timed
+execution queries and new approvals are denied, and an existing plan
+fails with BC5_DEADLINE rather than running without a deadline.
+
+Reference extension tables are analysis, execution, named input and
+layouts. Query capabilities before use. Pipeline, streams, routes,
+telemetry, strict compatibility and shadow tables are unavailable.
+Only automatic and scalar modes (0 and 1) are accepted. Analysis reports
+a maximum lane width of one. The engine supports single calls and ticks.
+The rest of this guide describes the full native SDK. To return to it,
+select build/sdk5 without copying any reference library over it.
 
 ## Game ticks in 3.23
 

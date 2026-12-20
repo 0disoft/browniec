@@ -20,7 +20,9 @@ fn usize lane(ptr u8 data,usize pos,usize width,usize mode,usize arg){
 }
 pub fn usize width(usize requested,usize n){
     if(n<16 || requested==1){return 1;}
-    if(n>=32 && requested!=16 && unsafe{bc5_width()}==32){return 32;}
+    let u32 available=unsafe{bc5_width()};
+    if(available==1){return 1;}
+    if(n>=32 && requested!=16 && available==32){return 32;}
     return 16;
 }
 // 60 sum, 61 min, 62 max, 63 count, 64 find, 65 all_equal,

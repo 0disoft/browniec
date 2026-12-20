@@ -1,14 +1,12 @@
 #include "brownie_v5.h"
 #include "cell_codec.h"
-#include "lanes.h"
 #include <stdlib.h>
 #include <stdatomic.h>
-#include <pthread.h>
+#include "platform.h"
 #define main bc5_unused_driver
 #include "generated.c"
 #undef main
 #include "bindings.h"
-#include "clock.inc"
 
 // ir::event transfers these five words in both compile and execute.
 enum { VALUE, USED, OFFSET, ERROR_CODE, DETAIL };
@@ -29,7 +27,9 @@ struct bc5_image {
     size_t entry_base;
 };
 struct bc5_plan {
+#ifndef BC5_REFERENCE
     _Atomic(struct meter *) meter;
+#endif
     _Atomic size_t refs;
     bc5_image *image;
     bc5_approval grant;
@@ -37,14 +37,16 @@ struct bc5_plan {
     size_t count;
     bc5_range ranges[BC5_PARAM_MAX];
 };
+#ifndef BC5_REFERENCE
 #include "telemetry.inc"
+#endif
 static int canonical_cell(uint8_t type,uint64_t value);
 static uint64_t ordered(uint8_t type,uint64_t v){
     return type==BC5_I8 || type==BC5_I16 || type==BC5_I32 || type==BC5_I64 ?
            v^(UINT64_C(1)<<63) : v;
 }
 
-static _Thread_local const bc5_plan *active;
+static BC5_LOCAL const bc5_plan *active;
 uint32_t bc5_stopped(void){
     return active && active->grant.generation<=atomic_load(&active->image->revoked);
 }
@@ -52,7 +54,13 @@ static void drop_image(bc5_image *image){
     if(image && atomic_fetch_sub(&image->refs,1)==1)free(image);
 }
 static void drop_plan(bc5_plan *plan){
-    if(plan && atomic_fetch_sub(&plan->refs,1)==1){meter_drop(atomic_load(&plan->meter));drop_image(plan->image);free(plan);}
+    if(plan && atomic_fetch_sub(&plan->refs,1)==1){
+#ifndef BC5_REFERENCE
+        meter_drop(atomic_load(&plan->meter));
+#endif
+        drop_image(plan->image);
+        free(plan);
+    }
 }
 /* Only a verified compiler workspace reaches this boundary. A single
    allocation owns all four immutable slices and the original source. */
@@ -142,13 +150,16 @@ static int valid(const bc5_descriptor *d,bc5_limits l){
 }
 static uint32_t approve(bc5_image *image,const bc5_approval *a,bc5_plan **out){
     if(!image || !a || !out || !a->generation)return BC5_ARGUMENT;
+    if(bc5_busy() || !bc5_has_clock())return BC5_DENIED;
     if(memcmp(image->desc.digest,a->digest,64) || !valid(&image->desc,a->limits))return BC5_DENIED;
     if(a->generation<=atomic_load(&image->revoked))return BC5_REVOKED;
     bc5_plan *p=malloc(sizeof(*p));
     if(!p)return BC5_LIMIT;
     atomic_fetch_add(&image->refs,1);
     atomic_init(&p->refs,1);
+#ifndef BC5_REFERENCE
     atomic_init(&p->meter,NULL);
+#endif
     p->image=image;
     p->grant=*a;
     p->minimum_fuel=0;
@@ -157,13 +168,15 @@ static uint32_t approve(bc5_image *image,const bc5_approval *a,bc5_plan **out){
     return BC5_OK;
 }
 static uint32_t revoke(bc5_image *im,uint64_t through){
+    if(bc5_busy())return BC5_DENIED;
     if(!im || !through)return BC5_ARGUMENT;
     uint64_t old=atomic_load(&im->revoked);
     while(old<through && !atomic_compare_exchange_weak(&im->revoked,&old,through)){}
     return BC5_OK;
 }
 static uint32_t admit(uint32_t mode,const bc5_plan *plan,const bc5_limits *l){
-    if(mode!=0 && mode!=1 && mode!=16 && !(mode==32 && bc5_width()==32))return BC5_ARGUMENT;
+    if(bc5_busy())return BC5_DENIED;
+    if(mode!=0 && mode!=1 && !((mode==16 || mode==32) && mode<=bc5_width()))return BC5_ARGUMENT;
     if(!plan || !l)return BC5_ARGUMENT;
     const bc5_limits max=plan->grant.limits;
     if(!valid(&plan->image->desc,*l) || l->fuel<plan->minimum_fuel || l->fuel>max.fuel ||
@@ -231,9 +244,16 @@ static inline uint32_t evaluate_row(uint32_t mode,bc5_plan *plan,const bc5_limit
 }
 static inline uint32_t run_row(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
         const uint8_t *input,size_t n,bc5_result *out,uint64_t *storage,uint64_t deadline){
+#ifdef BC5_REFERENCE
+    if(bc5_busy())return BC5_DENIED;
+    executing=1;
+    uint32_t status=evaluate_row(mode,plan,l,input,n,out,storage,deadline);
+    executing=0;
+#else
     struct meter *m=atomic_load_explicit(&plan->meter,memory_order_acquire);
     uint32_t status=evaluate_row(mode,plan,l,input,n,out,storage,deadline);
     if(m)record_event(m,status,out);
+#endif
     return status;
 }
 uint32_t bc5_execute_mode(uint32_t mode,bc5_plan *plan,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
@@ -451,18 +471,25 @@ static uint32_t describe_layouts(const bc5_image *im,bc5_catalog *out){
     return BC5_OK;
 }
 
+#ifndef BC5_REFERENCE
 #include "composition.inc"
 #include "route.inc"
 #include "shadow.inc"
+#endif
 
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out){
     if(!out)return BC5_ARGUMENT;
-    const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|BC5_FEATURE(BC5_EXT_EXECUTION)|
-                            BC5_FEATURE(BC5_EXT_INPUT)|BC5_FEATURE(BC5_EXT_LAYOUTS)|
-                            BC5_FEATURE(BC5_EXT_PIPELINE)|BC5_FEATURE(BC5_EXT_STREAM)|
+    const int timed=bc5_has_clock();
+    if(!timed && id==BC5_EXT_EXECUTION)return BC5_DENIED;
+    const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|(timed?BC5_FEATURE(BC5_EXT_EXECUTION):0)|
+                            BC5_FEATURE(BC5_EXT_INPUT)|BC5_FEATURE(BC5_EXT_LAYOUTS)
+#ifndef BC5_REFERENCE
+                            |BC5_FEATURE(BC5_EXT_PIPELINE)|BC5_FEATURE(BC5_EXT_STREAM)|
                             BC5_FEATURE(BC5_EXT_ROUTE)|BC5_FEATURE(BC5_EXT_TELEMETRY)|
                             BC5_FEATURE(BC5_EXT_COMPATIBILITY)|BC5_FEATURE(BC5_EXT_PIPELINE_STREAM)|
-                            BC5_FEATURE(BC5_EXT_SHADOW);
+                            BC5_FEATURE(BC5_EXT_SHADOW)
+#endif
+                            ;
     if(id==BC5_EXT_ANALYSIS && version==3){
         if(capacity<sizeof(bc5_analysis_v3))return BC5_LIMIT;
         const bc5_analysis_v3 ext={
@@ -501,6 +528,7 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
         return BC5_OK;
     }
     if(version!=1)return BC5_ARGUMENT;
+#ifndef BC5_REFERENCE
     if(id==BC5_EXT_COMPATIBILITY){
         if(capacity<sizeof(bc5_compatibility_v1))return BC5_LIMIT;
         const bc5_compatibility_v1 ext={{1,sizeof ext,features},compare_images,stage_strict};
@@ -547,6 +575,7 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
         memcpy(out,&ext,sizeof ext);
         return BC5_OK;
     }
+#endif
 #define PUBLISH(table,fn) do { \
     if(capacity<sizeof(table))return BC5_LIMIT; \
     const table ext={{1,sizeof(table),features},fn}; \

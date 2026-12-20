@@ -1,5 +1,6 @@
 """Build the native Brownie 3 rule SDK for Linux AMD64."""
 
+import argparse
 import hashlib
 import json
 import platform
@@ -18,7 +19,7 @@ from embed_sdk_build import (
 )
 
 
-def build():
+def build(reference=False):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Linux AMD64 required")
     import_module("abi5.contracts").generate()
@@ -77,7 +78,7 @@ def build():
             "-D_GNU_SOURCE",
             "-O2",
             "-fPIC",
-            "-pthread",
+            *(["-DBC5_REFERENCE", "-fno-tree-vectorize"] if reference else ["-pthread"]),
             "-shared",
             "-ffunction-sections",
             "-fdata-sections",
@@ -88,6 +89,7 @@ def build():
             "-Wl,--gc-sections,-z,defs,-soname,libbrownie.so.5,--version-script="
             + str(src / "exports.map"),
             src / "host.c",
+            *([src / "reference_clock.c"] if reference else []),
             out / "runtime.c",
             "-o",
             lib,
@@ -109,6 +111,7 @@ def build():
                 "sourceDigest": root["sourceDigest"],
                 "librarySha256": hashlib.sha256(lib.read_bytes()).hexdigest(),
                 "target": LINUX_TARGET,
+                "profile": "scalar-reference" if reference else "native",
             },
             indent=2,
         )
@@ -119,9 +122,12 @@ def build():
     package(sdk)
     current = out / "current"
     current.symlink_to(sdk)
-    current.replace(ROOT / "build/sdk5")
+    current.replace(ROOT / "build" / ("sdk5-reference" if reference else "sdk5"))
     print(sdk)
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--reference", action="store_true",
+                        help="build the single-owner scalar SDK into build/sdk5-reference")
+    build(parser.parse_args().reference)
