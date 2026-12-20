@@ -9,14 +9,6 @@ struct bc5_route {
 static uint64_t generation_of(const bc5_pipeline *p){
     return p?p->stages[0].plan->grant.generation:0;
 }
-static uint64_t revoked_mask(const bc5_pipeline *p){
-    uint64_t mask=0;
-    for(size_t i=0;i<p->count;i++){
-        const bc5_plan *plan=p->stages[i].plan;
-        if(plan->grant.generation<=atomic_load(&plan->image->revoked))mask|=UINT64_C(1)<<i;
-    }
-    return mask;
-}
 static uint32_t snapshot_open(const bc5_stage *stages,size_t count,bc5_pipeline **out){
     if(!count || count>BC5_STAGE_MAX || !stages || !stages[0].plan)return BC5_ARGUMENT;
     for(size_t i=1;i<count;i++){

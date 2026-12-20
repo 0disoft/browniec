@@ -185,33 +185,60 @@ pub struct StreamError {
     pub progress: Progress,
 }
 type OpenStream = unsafe extern "C" fn(Raw, *const Limits, *mut Raw) -> u32;
+type Feed<T> =
+    unsafe extern "C" fn(Raw, *const u8, usize, u32, *mut T, usize, *mut Progress) -> u32;
+type OpenPipelineStream = unsafe extern "C" fn(Raw, *mut Raw) -> u32;
 #[repr(C)]
-struct StreamApi {
-    base: Extension<OpenStream>,
-    feed: unsafe extern "C" fn(Raw, *const u8, usize, u32, *mut Event, usize, *mut Progress) -> u32,
+struct StreamApi<F, T> {
+    base: Extension<F>,
+    feed: Feed<T>,
     close: unsafe extern "C" fn(Raw),
 }
 
-pub struct Stream {
-    api: StreamApi,
+pub struct Stream<T = Event> {
+    feed: Feed<T>,
+    close: unsafe extern "C" fn(Raw),
     handle: Raw,
-    events: Vec<Event>,
+    events: Vec<T>,
+}
+impl Pipeline {
+    /// Retain this snapshot with one absolute deadline across all feeds.
+    pub fn stream(&self) -> Result<Stream<PipelineResult>, Error> {
+        let api = unsafe {
+            extension(
+                10,
+                1,
+                |t: &StreamApi<OpenPipelineStream, PipelineResult>| &t.base,
+            )?
+        };
+        let mut handle = ptr::null_mut();
+        unsafe { check((api.base.function)(self.handle, &mut handle))? };
+        Ok(Stream {
+            feed: api.feed,
+            close: api.close,
+            handle,
+            events: Vec::new(),
+        })
+    }
 }
 impl Stream {
     pub fn open(plan: &Plan, limits: &Limits) -> Result<Self, Error> {
-        let api = unsafe { extension(6, 1, |t: &StreamApi| &t.base)? };
+        let api = unsafe { extension(6, 1, |t: &StreamApi<OpenStream, Event>| &t.base)? };
         let mut handle = ptr::null_mut();
         unsafe {
             check((api.base.function)(plan.0, limits, &mut handle))?;
         }
         Ok(Self {
-            api,
+            feed: api.feed,
+            close: api.close,
             handle,
             events: Vec::new(),
         })
     }
+}
+impl<T> Stream<T> {
     /// Events produced by the last feed, including the prefix before an error.
-    pub fn events(&self) -> &[Event] {
+    pub fn events(&self) -> &[T] {
         &self.events
     }
     /// Resubmit only the unconsumed suffix, preserving the final flag.
@@ -231,7 +258,7 @@ impl Stream {
         }
         self.events.reserve(capacity);
         let status = unsafe {
-            (self.api.feed)(
+            (self.feed)(
                 self.handle,
                 data.as_ptr(),
                 data.len(),
@@ -250,8 +277,8 @@ impl Stream {
         Ok(progress)
     }
 }
-impl Drop for Stream {
+impl<T> Drop for Stream<T> {
     fn drop(&mut self) {
-        unsafe { (self.api.close)(self.handle) }
+        unsafe { (self.close)(self.handle) }
     }
 }

@@ -79,6 +79,11 @@ int main(void){
     controlled=1;
     assert(pipes.execute_batch(pipeline,rows,3,events,3,&completed)==BC5_DEADLINE);
     assert(completed==1 && events[0].stages[1].value==43 && events[1].count==99);
+    bc5_pipeline_stream_v1 frames;
+    assert(!bc5_query_extension(BC5_EXT_PIPELINE_STREAM,1,sizeof frames,&frames));
+    bc5_stream *chain;
+    completed=second_row_reads=0;
+    assert(!frames.open(pipeline,&chain));
     pipes.close(pipeline);
 
     // A paused stream retains its original cutoff across feeds.
@@ -87,11 +92,18 @@ int main(void){
     bc5_progress progress;
     assert(!streams.open(plan,&stages[1].limits,&stream));
     const uint8_t frame[12]={8,0,0,0,41};
+    assert(!frames.feed(chain,frame,sizeof frame,0,events,1,&progress));
+    assert(progress.produced==1 && progress.index==1 && events[0].stages[1].value==43);
+    assert(!frames.feed(chain,frame,sizeof frame,1,NULL,0,&progress));
+    assert(progress.state==BC5_NEED_OUTPUT);
     assert(!streams.feed(stream,frame,sizeof frame,1,NULL,0,&progress));
     assert(progress.state==BC5_NEED_OUTPUT && progress.consumed==sizeof frame);
     completed=second_row_reads=1;
     assert(streams.feed(stream,NULL,0,1,&ref,1,&progress)==BC5_DEADLINE);
     assert(!progress.produced && progress.state==BC5_STOPPED);
+    assert(frames.feed(chain,NULL,0,1,events+1,1,&progress)==BC5_DEADLINE);
+    assert(!progress.produced && progress.index==1 && events[1].count==99);
+    frames.close(chain);
     controlled=0;
     streams.close(stream);
     api.drop_plan(plan);

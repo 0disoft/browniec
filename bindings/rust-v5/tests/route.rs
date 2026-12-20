@@ -33,11 +33,20 @@ fn snapshots_and_constrained_rollback() -> Result<(), Error> {
     let route = Arc::new(Route::create(&[(&initial, limits)])?);
     route.stage(1, &[(&candidate, limits)])?;
     let snapshot = route.acquire()?;
+    let mut reader = snapshot.stream()?;
+    let frame = [8, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0];
+    let paused = reader.feed(&frame, false, 0).unwrap();
+    assert_eq!(paused.consumed, frame.len());
+    assert!(reader.events().is_empty());
     let other = Arc::clone(&route);
     thread::spawn(move || other.publish(1, 2)).join().unwrap()?;
     let row = 5u64.to_le_bytes();
     assert_eq!(snapshot.execute(&row)?.value(), Some(6));
     assert_eq!(initial.counters()?.returned, 1);
+    drop(snapshot);
+    assert_eq!(reader.feed(&[], false, 1).unwrap().produced, 1);
+    assert_eq!(reader.events()[0].value(), Some(6));
+    assert_eq!(initial.counters()?.returned, 2);
     assert_eq!(route.acquire()?.execute(&row)?.value(), Some(7));
     let info = route.inspect()?;
     assert_eq!(info.active.digests(), &[b.descriptor().digest]);
@@ -68,6 +77,10 @@ fn snapshots_and_constrained_rollback() -> Result<(), Error> {
         Err(Error::Host(4))
     ));
     a.revoke(3)?;
+    let stopped = reader.feed(&frame, true, 1).unwrap_err();
+    assert!(matches!(stopped.error, Error::Host(5)));
+    assert_eq!(stopped.progress.index, 1);
+    assert!(reader.events().is_empty());
     assert!(matches!(route.acquire(), Err(Error::Host(5))));
     assert_eq!(route.inspect()?.active.revoked_mask, 1);
     Ok(())

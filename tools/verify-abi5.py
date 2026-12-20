@@ -909,6 +909,28 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert chain["failed_stage"] is None and chain["value"] == 104
     assert [event["outcome"] for event in chain["stages"]] == ["return"] * 3
     print("PASS pipeline stops at named failures and traps with exact stage events")
+    chain_frames = work / "guarded.frames"
+    payload = b"".join(
+        (8).to_bytes(4, "little") + x.to_bytes(8, "little", signed=True)
+        for x in (-2, -1, 2)
+    )
+    expected = []
+    for i, x in enumerate((-2, -1, 2)):
+        save("scalar", {"x": x})
+        expected.append(dict(index=i, **call("pipeline", "guarded.json", "--input", "scalar")))
+    for capacity, suffix in [(1, b""), (3, b""), (2, b"x")]:
+        chain_frames.write_bytes(payload + suffix)
+        proc = subprocess.run(
+            [sdk / "bin/brownie", "pipeline", "guarded.json", "--input", chain_frames,
+             "--stream", "--batch-size", str(capacity)],
+            cwd=work, capture_output=True, text=True, timeout=10,
+        )
+        assert proc.returncode == (2 if suffix else 0), proc.stderr
+        assert [json.loads(line) for line in proc.stdout.splitlines()] == expected
+        if suffix:
+            assert "truncated header 3" in proc.stderr
+    call("pipeline", "guarded.json", "--input", chain_frames, "--batch-size", "2", reject=True)
+    print("PASS streamed pipeline stage events, backpressure and truncated suffix")
     for kind, value in [
         ("i64", -9223372036854775808),
         ("bool", False),

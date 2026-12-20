@@ -64,3 +64,21 @@ fn resume_without_replay() {
     assert_eq!(err.progress.index, 1);
     assert_eq!(bad.events()[0].bits, 99);
 }
+
+#[test]
+fn pipeline_stream_retains_byte_stage_and_reports_prefix() {
+    let (sum, l) = prepare(b"rule total(x: bytes): i64 { return sum(i64,x) }");
+    let (inc, _) = prepare(b"rule inc(n: i64): i64 { return n + 1 }");
+    let mut reader = Pipeline::open(&[(&sum, l), (&inc, l)])
+        .unwrap()
+        .stream()
+        .unwrap();
+    drop((sum, inc));
+    let error = reader
+        .feed(&[2, 0, 0, 0, 5, 6, 3, 0, 0, 0, 1], true, 2)
+        .unwrap_err();
+    assert_eq!(error.progress.frame_error(), Some(FrameError::ShortPayload));
+    assert_eq!(error.progress.produced, 1);
+    assert_eq!(reader.events()[0].value(), Some(12));
+    assert_eq!(reader.events()[0].stages().len(), 2);
+}

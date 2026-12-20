@@ -1,6 +1,6 @@
 ---
 title: brownie CLI Workflow
-description: Subcommand reference and end-to-end project setup, preparation, analysis, execution, and comparison workflow for Brownie C 3.16.0 (ABI 5).
+description: Subcommand reference and end-to-end project setup, preparation, analysis, execution, and comparison workflow for Brownie C 3.18.0 (ABI 5).
 ---
 
 The `./brownie` launcher runs the ABI 5 trusted command-line host built into `build/sdk5/bin/brownie`. Build it with `python3 -B tools/build-abi5.py` first.
@@ -17,7 +17,7 @@ The `./brownie` launcher runs the ABI 5 trusted command-line host built into `bu
 | `inspect PROJECT [--layouts]` | Inspect compiled metadata or packed layout offsets/wire types |
 | `analyze PROJECT [--explain] [--input-bytes N] [--ranges FILE]` | Compute static Fuel upper bounds and explain cost paths |
 | `run PROJECT --deployment ... --policy ... --run ... --input ...` | Run an approved rule on one JSON scalar object or raw byte payload |
-| `pipeline PROJECT --input ... [--require-proof]` | Run a multi-stage typed rule pipeline |
+| `pipeline PROJECT --input ... [--stream [--batch-size N]] [--require-proof]` | Run a multi-stage typed rule pipeline |
 | `stream PROJECT --deployment ... --policy ... --run ... --input ... [--batch-size N]` | Stream framed rows with bounded buffering |
 | `diff OLD NEW` | Compare two prepared directories (interfaces, layouts, bounds, grants, review state, generations) |
 | `compare OLD NEW --input FILE [--require-proof]` | Execute both approved deployments on one input and report results plus Fuel deltas |
@@ -42,3 +42,7 @@ Use `--corpus orders.jsonl --format jsonl` or `--corpus packets.bin --format fra
 - `compare` requires an issued `policy.json` in both directories. With --input it executes each plan once and reports `same_result` alongside `new - old` Fuel deltas. Range policies always require proof.
 
 For host-managed snapshot switching and counters, see [Routes, Pipelines, and Telemetry](../routes-and-telemetry/).
+
+## Pipeline streams
+
+Use `./brownie pipeline chain.json --stream --input rows.bin --batch-size 64` for multiple frames. Each four-byte little-endian length precedes the first stage’s raw payload or scalar cells. The shortest stage deadline covers the entire file. Each completed frame produces one JSON line with its index, stage events and zero-based failed_stage (null on success).

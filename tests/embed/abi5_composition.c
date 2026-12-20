@@ -35,7 +35,26 @@ static void pipeline(void){
     bc5_pipeline_result r[4];
     assert(!pipe_api.execute(p,(const uint8_t *)&x,8,r));
     assert(r[0].count==8 && r[0].stages[7].value==10);
+    bc5_pipeline_stream_v1 frames;
+    assert(bc5_query_extension(BC5_EXT_PIPELINE_STREAM,1,sizeof frames-1,&frames)==BC5_LIMIT);
+    assert(!bc5_query_extension(BC5_EXT_PIPELINE_STREAM,1,sizeof frames,&frames));
+    bc5_stream *reader;
+    bc5_progress step;
+    assert(!frames.open(p,&reader));
     pipe_api.close(p);
+    const uint8_t frame[12]={8,0,0,0,2};
+    assert(streams.feed(reader,NULL,0,0,NULL,0,&step)==BC5_ARGUMENT);
+    for(size_t i=0;i<sizeof frame;i++){
+        assert(!frames.feed(reader,frame+i,1,i==11,NULL,0,&step));
+        assert(step.consumed==1 && !step.produced && !step.index);
+        assert(step.state==(i==11?BC5_NEED_OUTPUT:BC5_NEED_INPUT));
+    }
+    assert(!frames.feed(reader,NULL,0,1,NULL,0,&step) && step.state==BC5_NEED_OUTPUT);
+    assert(!frames.feed(reader,NULL,0,1,r,1,&step));
+    assert(step.produced==1 && step.index==1 && step.state==BC5_COMPLETE);
+    assert(r[0].count==8 && r[0].stages[7].value==10);
+    assert(!frames.feed(reader,NULL,0,1,r,1,&step) && !step.produced);
+    frames.close(reader);
     stages[1]=c;
     stages[1].limits.fuel=100;
     assert(pipe_api.open(stages,2,&p)==BC5_ARGUMENT);
@@ -62,7 +81,13 @@ static void pipeline(void){
     r[1].count=99;
     assert(pipe_api.execute_batch(p,rows,4,r,4,&done)==BC5_ARGUMENT);
     assert(done==1 && r[1].count==99);
+    assert(!frames.open(p,&reader));
+    assert(!frames.feed(reader,frame,sizeof frame,1,NULL,0,&step));
     assert(!api.revoke(second,7));
+    assert(frames.feed(reader,NULL,0,1,r,1,&step)==BC5_REVOKED);
+    assert(step.state==BC5_STOPPED && !step.produced && !step.index);
+    frames.close(reader);
+    assert(frames.open(p,&reader)==BC5_REVOKED);
     api.drop_image(second);
     r[0].count=77;
     assert(pipe_api.execute(p,(const uint8_t *)&x,8,r)==BC5_REVOKED && r[0].count==77);

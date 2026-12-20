@@ -1,4 +1,4 @@
-# Brownie C 3.17.0 rule SDK
+# Brownie C 3.18.0 rule SDK
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the
@@ -20,6 +20,48 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Pipeline streams in 3.18
+
+```sh
+./brownie pipeline chain.json --stream --input rows.bin --batch-size 64
+```
+
+Use an existing brownie.pipeline/2 manifest with 2–8 approved stages.
+The input is a regular file of frames, each starting with a little-endian
+u32 payload length. The payload is the first stage's raw byte input or
+its ordered little-endian 64-bit scalar cells. A scalar value of 2 for
+one i32 parameter uses the frame `08 00 00 00 02 00 00 00 00 00 00 00`.
+The CLI emits one JSON line per completed frame with a zero-based index,
+value, failed_stage and stages. A rule fail or trap ends that frame at
+the failing stage. Later frames still run. Framing and host errors stop
+the stream after the completed prefix. Batch size is 1–4096 (default 1).
+Omit --stream for the existing single-input behavior.
+
+C callers query BC5_EXT_PIPELINE_STREAM (10, version 1) for
+bc5_pipeline_stream_v1. Open on a pipeline or an acquired route snapshot.
+The stream retains the snapshot, so the caller may close its own pipeline
+reference immediately. Feed into an array of bc5_pipeline_result. Use
+only the matching feed table. A single owner closes the stream once.
+In Rust, Pipeline::stream returns Stream<PipelineResult>.
+
+```rust
+let mut reader = pipeline.stream()?;
+let progress = reader.feed(&frame, true, 0).unwrap();
+assert_eq!(progress.consumed, frame.len());
+reader.feed(&[], true, 1).unwrap();
+let result = &reader.events()[0];
+assert_eq!(result.failed_stage(), None);
+```
+
+Use the same progress rules as single-plan streams. On NEED_OUTPUT
+resume with only the unconsumed suffix and preserve the final flag.
+Read the produced prefix even on errors. The minimum stage deadline
+starts at open and includes I/O and output pauses. Publication does
+not switch generations mid-stream. Revoking any retained stage stops
+the stream. Reopen explicitly to pick up a replacement snapshot.
+Older SDKs can continue using stream v1 and pipeline v1 independently.
+Retain 3.17 for rollback. No manifest or Fuel changes are needed.
 
 ## Scalar entry in 3.17
 

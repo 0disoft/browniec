@@ -460,7 +460,7 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
                             BC5_FEATURE(BC5_EXT_INPUT)|BC5_FEATURE(BC5_EXT_LAYOUTS)|
                             BC5_FEATURE(BC5_EXT_PIPELINE)|BC5_FEATURE(BC5_EXT_STREAM)|
                             BC5_FEATURE(BC5_EXT_ROUTE)|BC5_FEATURE(BC5_EXT_TELEMETRY)|
-                            BC5_FEATURE(BC5_EXT_COMPATIBILITY);
+                            BC5_FEATURE(BC5_EXT_COMPATIBILITY)|BC5_FEATURE(BC5_EXT_PIPELINE_STREAM);
     if(id==BC5_EXT_ANALYSIS && version==3){
         if(capacity<sizeof(bc5_analysis_v3))return BC5_LIMIT;
         const bc5_analysis_v3 ext={
@@ -522,6 +522,13 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
     if(id==BC5_EXT_PIPELINE){
         if(capacity<sizeof(bc5_pipeline_v1))return BC5_LIMIT;
         const bc5_pipeline_v1 ext={{1,sizeof ext,features},pipeline_open,pipeline_execute,pipeline_batch,pipeline_close};
+        memcpy(out,&ext,sizeof ext);
+        return BC5_OK;
+    }
+    if(id==BC5_EXT_PIPELINE_STREAM){
+        if(capacity<sizeof(bc5_pipeline_stream_v1))return BC5_LIMIT;
+        const bc5_pipeline_stream_v1 ext={{1,sizeof ext,features},pipeline_stream_open,
+                                          pipeline_stream_feed,stream_close};
         memcpy(out,&ext,sizeof ext);
         return BC5_OK;
     }

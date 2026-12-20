@@ -598,7 +598,7 @@ class Pipeline(Extension):
     ]
 
 
-def pipeline(lib, stack, jobs, path):
+def pipeline(lib, stack, jobs, path, batch_size):
     api = Pipeline.query(lib)
     stages = (Stage * len(jobs))(*(Stage(plan, limits) for plan, limits, _ in jobs))
     handle = V()
@@ -607,11 +607,29 @@ def pipeline(lib, stack, jobs, path):
     require(status != 2, "pipeline exceeds fuel ceiling")
     require(status == 0, f"ABI 5 status {status}")
     stack.callback(api.close, handle)
+    if batch_size is not None:
+        frames = PipelineStream.query(lib)
+        reader = V()
+        status = frames.open(handle, c.byref(reader))
+        require(status == 0, f"ABI 5 status {status}")
+        stack.callback(frames.close, reader)
+        return feed_frames(
+            frames,
+            reader,
+            path,
+            batch_size,
+            PipelineResult,
+            lambda result: pipeline_result(result, jobs),
+        )
     data = input_data(jobs[0][2], path, jobs[0][1].input_bytes)
     result = PipelineResult()
     status = api.execute(handle, data, len(data), c.byref(result))
     require(status != 6, "pipeline deadline")
     require(status == 0, f"ABI 5 status {status}")
+    return pipeline_result(result, jobs)
+
+
+def pipeline_result(result, jobs):
     events = []
     value = None
     for i in range(result.count):
@@ -632,6 +650,15 @@ class Progress(c.Structure):
     ]
 
 
+class PipelineStream(Extension):
+    extension_id, revision, label = 10, 1, "pipeline stream"
+    _fields_ = [
+        ("open", F(U, V, P(V))),
+        ("feed", F(U, V, V, H, U, P(PipelineResult), H, P(Progress))),
+        ("close", F(None, V)),
+    ]
+
+
 class Stream(Extension):
     extension_id, revision, label = 6, 1, "stream"
     _fields_ = [
@@ -648,7 +675,14 @@ def stream(lib, stack, plan, limits, dep, path, batch_size):
     status = api.open(plan, c.byref(limits), c.byref(handle))
     require(status == 0, f"ABI 5 status {status}")
     stack.callback(api.close, handle)
-    events = (Result * batch_size)()
+    return feed_frames(
+        api, handle, path, batch_size, Result, lambda event: describe_result(event, dep)
+    )
+
+
+def feed_frames(api, handle, path, batch_size, event_type, describe):
+    require(1 <= batch_size <= BATCH_MAX, f"batch size must be 1..{BATCH_MAX}")
+    events = (event_type * batch_size)()
     progress = Progress()
     chunk = bytearray(65536)
     buffer = (c.c_uint8 * len(chunk)).from_buffer(chunk)
@@ -672,9 +706,7 @@ def stream(lib, stack, plan, limits, dep, path, batch_size):
                 start = progress.index - progress.produced
                 if progress.produced:
                     lines = [
-                        json.dumps(
-                            dict(index=start + i, **describe_result(events[i], dep))
-                        )
+                        json.dumps(dict(index=start + i, **describe(events[i])))
                         for i in range(progress.produced)
                     ]
                     print("\n".join(lines), flush=True)
@@ -1258,7 +1290,9 @@ def invoke(lib, api, stack, args):
                 lib=lib,
             )
             jobs.append((plan, limits, dep))
-        return pipeline(lib, stack, jobs, args.input)
+        require(args.stream or args.batch_size is None, "--batch-size requires --stream")
+        batch_size = 1 if args.stream and args.batch_size is None else args.batch_size
+        return pipeline(lib, stack, jobs, args.input, batch_size)
     im, d, dep = compile_rule(api, stack, args.project)
     if args.command == "prepare":
         return prepare(lib, im, d, dep, args)
@@ -1342,11 +1376,15 @@ def main():
     ):
         cmd = commands.add_parser(name)
         cmd.add_argument("project", type=Path)
-        if name == "stream":
+        if name == "pipeline":
+            cmd.add_argument(
+                "--stream", action="store_true", help="read length-prefixed frames"
+            )
+        if name in ("stream", "pipeline"):
             cmd.add_argument(
                 "--batch-size",
                 type=int,
-                default=1,
+                default=1 if name == "stream" else None,
                 help=f"rows per call (1..{BATCH_MAX})",
             )
         if name == "inspect":
