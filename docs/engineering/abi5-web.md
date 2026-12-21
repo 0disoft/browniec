@@ -1,10 +1,35 @@
-# Brownie C 3.44.0 experimental browser SDK
+# Brownie C 3.45.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.45 · Inclusive i32 range policies
+
+Prepare a rule using `--ranges ranges.json`, review the policy in the
+host and run preflight. A policy/5 must constrain at least one named i32
+parameter. For example, a shipping rule can use this ranges.json file.
+
+```json
+{"total":{"min":0,"max":50000}}
+```
+
+Pass the reviewed policy JSON text as the policy property of the Worker
+bundle to reject duplicate keys and fractional or exponent tokens before
+conversion. An already parsed policy object must come from a trusted decoder
+that enforces unique keys and exact integers. The Worker cannot reconstruct
+discarded source tokens. It validates the fields and endpoints again on
+recovery. Plan.ranges records the immutable approved constraints.
+
+Wasm proves the bound before activation and checks the same signed limits
+before executing each row. A violation returns denied (4) with null value
+and Fuel. A batch returns only the first stopping row. Failed approval
+leaves the active plan intact. To relax constraints on the current
+deployment, review a new generation. No automatic policy downgrade occurs.
+Bytes, bool, i64 and u64 fields cannot have Worker range constraints.
+Unconstrained parameters retain their normal types.
 
 ## 3.44 · Unsigned 64-bit values
 
@@ -147,10 +172,10 @@ try {
 } finally { session.close(); }
 ```
 
-Use deployment/4, policy/4 and run/4. The host authenticates policy origin.
+Use deployment/4, policy/4 or policy/5, and run/4. The host authenticates policy origin.
 The Worker checks CLI program and deployment digests, exact signature, empty
 capabilities, matching positive safe-integer generation, limits and Fuel proof.
-Range policies, drafts and unsupported types are rejected. Prepare bytes
+Drafts and unsupported range types are rejected. Prepare bytes
 projects with an explicit web limit at most 65,536. Each call uses the run
 Fuel and deadline. Approval and recovery default to a 5 s timeout.
 Only one operation may be pending. A failed candidate leaves the live

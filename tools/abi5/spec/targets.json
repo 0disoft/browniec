@@ -24,7 +24,7 @@
     "native": {"interface":"abi5", "policy":[4,5], "generation":"u64", "interrupt":"cooperative", "required_extensions":[], "workspace_extension":12},
     "reference": {"interface":"abi5", "policy":[], "generation":"engine-handle", "interrupt":"cooperative", "required_extensions":[], "workspace_extension":12},
     "scalar": {"interface":"typed", "policy":[], "generation":"u32", "interrupt":"fuel", "required_extensions":[]},
-    "typed-worker": {"interface":"typed", "policy":[4], "generation":"safe-integer", "interrupt":"terminate", "required_extensions":[]},
+    "typed-worker": {"interface":"typed", "policy":[4,5], "range_types":["i32"], "generation":"safe-integer", "interrupt":"terminate", "required_extensions":[]},
     "direct": {"interface":"movement", "policy":[], "generation":"u32", "interrupt":"fuel", "required_extensions":[]},
     "worker": {"interface":"movement", "policy":[], "generation":"u32", "interrupt":"terminate", "required_extensions":[]},
     "single-worker": {"interface":"movement", "policy":[], "generation":"u32", "interrupt":"terminate", "required_extensions":[], "fixed_sources":["add","subtract"]}

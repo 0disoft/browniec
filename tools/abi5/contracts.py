@@ -466,12 +466,19 @@ static int scalar_tag(uintptr_t tag) {{
     const bytesTag = {ids["bytes"]}, maxParams = {count};
     if (bytesCapacity !== {capacity}) throw Error("unexpected typed input capacity");""",
     )
-    (policy,) = targets["targets"]["typed-worker"]["policy"]
+    worker = targets["targets"]["typed-worker"]
+    policies = [f"brownie.policy/{v}" for v in worker["policy"]]
+    if worker["range_types"] != ["i32"] or policies != [
+        "brownie.policy/4",
+        "brownie.policy/5",
+    ]:
+        raise ValueError("expected Worker v4 and i32 range v5 support")
     block(
         "../web/typed-worker.mjs",
-        "const policySchema =",
+        "const policySchemas =",
         "async function approve",
-        f"""const policySchema = "brownie.policy/{policy}", maxParams = {count}, maxBytes = {capacity};""",
+        f"""const policySchemas = {json.dumps(policies)}, rangeTypes = {json.dumps(worker["range_types"])};
+const maxParams = {count}, maxBytes = {capacity};""",
     )
     block(
         "../web/typed-client.mjs",

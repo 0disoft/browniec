@@ -106,6 +106,13 @@ export class TypedWorker {
             if (plan.generation <= (this.#revoked.get(digest) ?? 0) ||
                 (current?.deployment_digest===digest && plan.generation<current.generation))
                 throw Error("revoked or stale generation");
+            if (current?.deployment_digest===digest && current.generation===plan.generation && current.ranges) {
+                for (const [key,{min,max}] of Object.entries(current.ranges)) {
+                    const next = plan.ranges?.[key];
+                    if (!next || next.min<min || next.max>max)
+                        throw Error("relaxing ranges requires a new generation");
+                }
+            }
             left();
             this.#live?.worker.terminate();
             this.#trusted = {snapshot,plan};

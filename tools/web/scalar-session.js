@@ -20,7 +20,7 @@ async function openModule(module) {
     let active, kinds, output, source;
     const diagnostic = () => ({error:e.fairy_event(4) >>> 0, offset:e.fairy_event(3) >>> 0});
 
-    function prepare(text, signature, fuel, inputBytes) {
+    function prepare(text, signature, fuel, inputBytes, ranges) {
         if (typeof text !== "string" || text.length > 65536 ||
             !Number.isInteger(fuel) || fuel < 1 || fuel > 16000000)
             throw RangeError("invalid source or fuel");
@@ -52,11 +52,27 @@ async function openModule(module) {
             name(key);
         }
         if (binary && types.length !== 1) throw TypeError("expected one bytes parameter");
+        let constraints;
+        if (ranges!==undefined) {
+            if (binary || !Array.isArray(ranges) || !ranges.length || ranges.length>params.length)
+                throw TypeError("invalid ranges");
+            constraints = new DataView(new ArrayBuffer(ranges.length*12));
+            for (let j=0;j<ranges.length;j++) {
+                const [field,min,max] = ranges[j];
+                if (!Number.isInteger(field) || field<0 || field>=types.length || types[field]!=="i32")
+                    throw TypeError("invalid range field");
+                constraints.setUint32(12*j,field,true);
+                constraints.setInt32(12*j+4,checkedCell("i32",min),true);
+                constraints.setInt32(12*j+8,checkedCell("i32",max),true);
+            }
+        }
         e.fairy_begin();
         for (let i=0; i<bytes.length; ++i)
             if (e.fairy_push(bytes[i]) !== i+1) throw Error("source copy failed");
         new Uint8Array(e.memory.buffer,staging,wire.length).set(wire);
-        const status = binary ? e.bytes_prepare(fuel,wire.length,inputBytes) :
+        if (constraints) buffer.set(new Uint8Array(constraints.buffer),wire.length);
+        const status = constraints ? e.ranges_prepare(fuel,wire.length,constraints.byteLength/12) :
+            binary ? e.bytes_prepare(fuel,wire.length,inputBytes) :
             e.scalar_prepare(fuel,wire.length);
         if (status) return {status,...diagnostic()};
         source = bytes;
@@ -90,6 +106,9 @@ async function openModule(module) {
         const view = new DataView(e.memory.buffer,staging,cells.length*8);
         cells.forEach((cell,i)=>writeCell(view,i*8,kinds[i],cell));
         const status = e.scalar_tick(plan.generation,cells.length);
+        if (status===4 && e.fairy_event(4)===4)
+            return {generation:plan.generation,output,outcome:"denied",value:null,
+                error:status,reason:null,offset:null,fuel_used:null};
         if (status) throw Error("scalar tick rejected: "+status);
         return result(plan);
     }

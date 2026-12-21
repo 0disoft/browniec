@@ -1,6 +1,7 @@
 // Ubuntu integration runner. Serve only the generated module and test assets.
 const {verifySingleWorker,measureSingleWorker} = require("./verify-single-worker.cjs");
 const {verifyTypedBatch,measureTypedBatch} = require("./verify-typed-batch.cjs");
+const {rangeFixture,verifyRanges} = require("./verify-ranges.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const {execFileSync,spawnSync} = require("node:child_process");
@@ -469,7 +470,7 @@ function preflightFixtures() {
         fixture("checkout",[],ok,[]);
         fixture("checkout",[],"draft",["draft"]);
         fixture("checkout",[],"stale",["stale_deployment"],d=>d.source+=" ");
-        fixture("checkout",["--ranges",range],"incompatible",["policy_version"]);
+        fixture("checkout",["--ranges",range],"incompatible",["range_type"]);
         fixture("checkout",["--generation","9007199254740991"],ok,[]);
         fixture("checkout",["--generation","9007199254740992"],"incompatible",["generation","generation"]);
         fixture("checkout",[],"incompatible",["fuel_too_low"],d=>d.run.limits.fuel--);
@@ -748,6 +749,7 @@ async function main() {
         const typedBatch = await page.evaluate(verifyTypedBatch,{move:approvalFixture("move_x_v1",5),
             checkout:approvalFixture("checkout",7),
             ledger:approvalFixture("ledger",9,"--input-bytes","261")});
+        const ranges = await page.evaluate(verifyRanges,rangeFixture(sdk));
         const fixtures = preflightFixtures();
         await page.evaluate(verifyPreflight,fixtures);
         await page.evaluate(verifyTyped,{checkout:approvalFixture("checkout",7),
@@ -756,7 +758,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

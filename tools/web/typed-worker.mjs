@@ -22,7 +22,23 @@ function fields(obj,names) {
         Object.keys(obj).sort().join(" ")===names && Object.keys(obj).every(k=>!k.includes(" ")));
 }
 
-const policySchema = "brownie.policy/4", maxParams = 8, maxBytes = 65536;
+// Count members before JSON.parse collapses duplicate (including escaped) names.
+function parsePolicy(text) {
+    requireValid(text.length<=65536);
+    const tokens = text.replace(/"(?:\\.|[^"\\])*"/g,'""');
+    const members = tokens.split(":").length-1;
+    requireValid(!/[.eE]/.test(tokens.replace(/true|false/g,"")));
+    let seen = 0;
+    const value = JSON.parse(text,(_,v)=>{
+        if (v && typeof v==="object" && !Array.isArray(v)) seen+=Object.keys(v).length;
+        return v;
+    });
+    requireValid(members===seen);
+    return value;
+}
+
+const policySchemas = ["brownie.policy/4", "brownie.policy/5"], rangeTypes = ["i32"];
+const maxParams = 8, maxBytes = 65536;
 async function approve({source,deployment:d,policy,run}) {
     fields(d,"cost_model inputs output program_digest project rule schema");
     fields(d.project,"requires schema source");
@@ -40,9 +56,28 @@ async function approve({source,deployment:d,policy,run}) {
     const program = await digest("brownie.program/4|rule/3|pure|fuel/4|"+await digest(source));
     requireValid(program===d.program_digest);
     const identity = await digest(canonical(d));
-    fields(policy,"capabilities deployment_digest generation limits schema");
+    if (typeof policy==="string") policy = parsePolicy(policy);
+    const constrained = policy.schema==="brownie.policy/5";
+    fields(policy,constrained ? "capabilities deployment_digest generation limits ranges schema" :
+        "capabilities deployment_digest generation limits schema");
+    let ranges;
+    if (constrained) {
+        const input = policy.ranges;
+        requireValid(input && Object.getPrototypeOf(input)===Object.prototype);
+        const names = Object.keys(input);
+        requireValid(names.length>0 && names.length<=params.length);
+        ranges = names.map(name=>{
+            const index = params.findIndex(([field])=>field===name);
+            requireValid(index>=0 && rangeTypes.includes(params[index][1]));
+            fields(input[name],"max min");
+            const {min,max} = input[name];
+            requireValid(Number.isInteger(min) && Number.isInteger(max) &&
+                min>=-2147483648 && max<=2147483647 && min<=max);
+            return [index,min,max];
+        }).sort((a,b)=>a[0]-b[0]);
+    }
     fields(run,"deployment_digest generation limits schema");
-    requireValid(policy.schema===policySchema && run.schema==="brownie.run/4" &&
+    requireValid(policySchemas.includes(policy.schema) && run.schema==="brownie.run/4" &&
         Array.isArray(policy.capabilities) && !policy.capabilities.length &&
         policy.generation===run.generation && Number.isSafeInteger(run.generation) && run.generation>0);
     for (const grant of [policy,run]) {
@@ -57,12 +92,12 @@ async function approve({source,deployment:d,policy,run}) {
     for (const k of Object.keys(run.limits)) requireValid(run.limits[k]<=policy.limits[k]);
     const signature = {rule:d.rule,params,output:d.output};
     const vm = await loadScalar();
-    const plan = vm.prepare(source,signature,run.limits.fuel,binary ? run.limits.input_bytes : undefined);
+    const plan = vm.prepare(source,signature,run.limits.fuel,binary ? run.limits.input_bytes : undefined,ranges);
     requireValid(plan.status===0 && plan.bound>0 && plan.bound<=run.limits.fuel);
     execute = args=>vm.tick(plan,args);
     batch = rows=>executeRows(rows,params,run.generation,execute,maxBytes);
     return {program_digest:program,deployment_digest:identity,generation:run.generation,
-        signature,limits:run.limits,bound:plan.bound};
+        signature,limits:run.limits,bound:plan.bound,...(constrained ? {ranges:policy.ranges} : {})};
 }
 
 let execute, batch;

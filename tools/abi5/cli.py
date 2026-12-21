@@ -1169,6 +1169,15 @@ def worker_preflight(meta, target, interface):
             versions,
             "Use a target supporting this policy. Preserve range constraints.",
         )
+    for field in meta["inputs"]:
+        if field["name"] in meta["ranges"] and field["type"] not in target["range_types"]:
+            issue(
+                "range_type",
+                "$.policy.ranges." + field["name"],
+                field["type"],
+                target["range_types"],
+                "Choose a target supporting this range type. Keep the reviewed constraints.",
+            )
     scalars = interface["scalars"]
     if meta["output"] not in scalars:
         issue(

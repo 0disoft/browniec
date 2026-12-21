@@ -30,7 +30,11 @@ static int signature(const uintptr_t *meta, uint32_t size, uint32_t limit) {
     return pos == size;
 }
 
-static uint32_t prepare_plan(uint32_t fuel, uint32_t size, uint32_t limit) {
+// A failed candidate can only write the inactive slot.
+typedef struct { int32_t present, low, high; } InputRange;
+static InputRange guards[2][MAX_PARAMS];
+
+static uint32_t prepare_plan(uint32_t fuel, uint32_t size, uint32_t limit, uint32_t nr) {
     memset(event, 0, sizeof event);
     if (!length || !fuel || fuel > 16000000 || generation == UINT32_MAX) return ARGUMENT;
     static __typeof__(engine_empty()) workspace;
@@ -44,6 +48,22 @@ static uint32_t prepare_plan(uint32_t fuel, uint32_t size, uint32_t limit) {
     p->constants = engine_describe(&workspace, (fy_mut_usize_slice){meta,30},
                                     (fy_mut_byte_slice){digest,64});
     if (!signature(meta, size, limit)) return ARGUMENT;
+    if (nr > meta[2] || nr*12 > sizeof inputs-size) return ARGUMENT;
+    InputRange *next = guards[(generation+1)&1];
+    memset(next, 0, sizeof guards[0]);
+    int64_t bounds[3*MAX_PARAMS] = {0};
+    for (uint32_t j = 0; j < nr; ++j) {
+        int32_t r[3];
+        memcpy(r, (const uint8_t *)&inputs+size+j*12, sizeof r);
+        uint32_t i = (uint32_t)r[0];
+        if (i >= meta[2] || meta[6+3*i] != I32 || next[i].present || r[1] > r[2])
+            return ARGUMENT;
+        next[i] = (InputRange){1,r[1],r[2]};
+        // Match the nonnegative analysis domain of ABI 5 analyze_image.
+        bounds[3*i] = 1;
+        bounds[3*i+1] = r[1] < 0 ? 0 : r[1];
+        bounds[3*i+2] = r[2] < 0 ? 0 : r[2];
+    }
     p->count = meta[0];
     p->nf = meta[1];
     if (!p->count || p->count > 4096 || p->constants > p->count ||
@@ -55,7 +75,7 @@ static uint32_t prepare_plan(uint32_t fuel, uint32_t size, uint32_t limit) {
     if (p->sizes[0] > 4096 || p->sizes[1] > 4096 || p->sizes[2] > 4096 ||
         p->sizes[3] > p->sizes[0] || meta[2] > p->sizes[0]-p->sizes[3]) return LIMIT;
     __auto_type proof = engine_prove(IMAGE(p), limit ? limit : meta[2]*8, (fy_mut_usize_slice){0,0},
-                                     (fy_i64_slice){0,0});
+                                     (fy_i64_slice){bounds,nr ? 3*meta[2] : 0});
     p->bound = proof.data[0];
     if (!p->bound || p->bound > fuel) return DENIED;
     p->fuel = fuel;
@@ -68,14 +88,19 @@ static uint32_t prepare_plan(uint32_t fuel, uint32_t size, uint32_t limit) {
 }
 
 uint32_t scalar_prepare(uint32_t fuel, uint32_t size) {
-    return prepare_plan(fuel, size, 0);
+    return prepare_plan(fuel, size, 0, 0);
+}
+
+uint32_t ranges_prepare(uint32_t fuel, uint32_t size, uint32_t nr) {
+    if (!nr) return ARGUMENT;
+    return prepare_plan(fuel, size, 0, nr);
 }
 
 uint32_t bytes_capacity(void) { return sizeof inputs; }
 
 uint32_t bytes_prepare(uint32_t fuel, uint32_t size, uint32_t limit) {
     if (!limit || limit > sizeof inputs) return ARGUMENT;
-    return prepare_plan(fuel, size, limit);
+    return prepare_plan(fuel, size, limit, 0);
 }
 
 static int canonical(uint32_t tag, int64_t value) {
@@ -105,6 +130,11 @@ uint32_t scalar_tick(uint32_t expected, uint32_t n) {
     memcpy(cells, &inputs, count*8);
     for (uint32_t i = 0; i < count; ++i) {
         if (!canonical(tags[i], cells[i])) return ARGUMENT;
+        const InputRange r = guards[generation&1][i];
+        if (r.present && (cells[i] < r.low || cells[i] > r.high)) {
+            event[ERROR] = DENIED;
+            return DENIED;
+        }
         values[p->sizes[3]+i] = cells[i];
     }
     return execute_plan(p, (const uint8_t*)cells, count*8);
