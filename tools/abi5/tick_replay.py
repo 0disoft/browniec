@@ -125,7 +125,7 @@ def validate_observation(obs, tick):
     )
 
 
-def execute(tick, plans, inputs, run):
+def execute(tick, plans, inputs, run, trace=None):
     spent = 0
     values = []
     previous = None
@@ -155,6 +155,20 @@ def execute(tick, plans, inputs, run):
         status, event = run(job, cap, row)
         if status:
             return stop("deadline" if status == 6 else "host", i, status, unknown=True)
+        if trace is not None:
+            value = event["value"]
+            trace.append(
+                {
+                    "outcome": event["outcome"],
+                    "value": value
+                    if value is None or type(value) is bool
+                    else str(value),
+                    "error": event["error"],
+                    "reason": event["reason"],
+                    "fuel_used": event["fuel_used"],
+                    "offset": event["offset"],
+                }
+            )
         spent += event["fuel_used"]
         if event["outcome"] != "return":
             return stop(
@@ -181,9 +195,100 @@ def classify(a, b):
     return "fuel_only" if a["spent"] != b["spent"] else "equal"
 
 
+def summary(obs, show_values):
+    if show_values:
+        return obs
+    return {key: value for key, value in obs.items() if key != "values"}
+
+
+def compare_steps(tick, paths, active, candidate, show_values):
+    """Only compare events produced on both paths, including guest stops."""
+    left, right = paths
+    changes = []
+    first = None
+    for i, (a, b) in enumerate(zip(left, right)):
+        fields = [k for k in a if a[k] != b[k]]
+        if not fields:
+            continue
+        step = tick["steps"][i]
+        location = {"index": i, "plan": step["plan"]}
+        if first is None:
+            first = location
+        changes.append(
+            {
+                **location,
+                "previous": step["previous"],
+                "fields": fields,
+                "active": {k: a[k] for k in fields if show_values or k != "value"},
+                "candidate": {k: b[k] for k in fields if show_values or k != "value"},
+            }
+        )
+    end = min(len(left), len(right))
+    # A budget or host stop has no guest event. Identify the boundary
+    # without fabricating an event or comparing a one-sided suffix.
+    if first is None and (
+        len(left) != len(right) or active["stop"] != candidate["stop"]
+    ):
+        first = {"index": end, "plan": tick["steps"][end]["plan"]}
+    return {
+        "comparable": {"start": 0, "end_exclusive": end},
+        "active_events": len(left),
+        "candidate_events": len(right),
+        "first_difference": first,
+        "changes": changes,
+        "summary_changes": [
+            key
+            for key in (
+                "stop",
+                "index",
+                "error",
+                "reason",
+                "offset",
+                "spent",
+                "unknown",
+                "committed",
+            )
+            if active[key] != candidate[key]
+        ],
+    }
+
+
 def process(args, load, resolve, run, identity, max_rows):
-    recording = args.command == "tick-record"
+    tracing = getattr(args, "trace", False)
+    show_values = getattr(args, "show_values", False)
+    check(not show_values or tracing, "--show-values requires --trace")
+    paths = ([], []) if tracing else None
     document = load(args.case)
+    result = process_case(args, document, load, resolve, run, identity, max_rows, paths)
+    if not tracing:
+        return result
+
+    active, candidate = result.get("active"), result.get("candidate")
+    trace = {
+        "schema": "brownie.tick-trace/1",
+        "source": "offline_replay",
+        "values_included": show_values,
+        "comparable": None,
+        "first_difference": None,
+        "changes": [],
+        "summary_changes": [],
+    }
+    if active is not None and candidate is not None:
+        trace.update(
+            compare_steps(document["tick"], paths, active, candidate, show_values)
+        )
+    # v1 does not say whether the observation came from a live host or
+    # an offline recording. Never attribute reconstructed steps to it.
+    result["observed"] = summary(document["observed"], show_values)
+    for key in ("active", "candidate"):
+        if key in result:
+            result[key] = summary(result[key], show_values)
+    result["trace"] = trace
+    return result
+
+
+def process_case(args, document, load, resolve, run, identity, max_rows, paths):
+    recording = args.command == "tick-record"
     if not recording:
         check(
             document.keys() == {"schema", "tick", "plans", "observed", "input_digest"}
@@ -237,7 +342,7 @@ def process(args, load, resolve, run, identity, max_rows):
                 "reason": "active_changed",
                 "reproduced": False,
             }
-        active = execute(tick, plans, inputs, run)
+        active = execute(tick, plans, inputs, run, paths[0] if paths else None)
         if active != observed or active["stop"] in ("host", "deadline"):
             return {
                 "classification": "incomparable",
@@ -257,7 +362,7 @@ def process(args, load, resolve, run, identity, max_rows):
                     "reproduced": True,
                     "plan": key,
                 }
-        candidate = execute(tick, candidates, inputs, run)
+        candidate = execute(tick, candidates, inputs, run, paths[1] if paths else None)
         return {
             "classification": classify(active, candidate),
             "reproduced": True,

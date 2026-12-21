@@ -1722,6 +1722,10 @@ def main():
             tick.add_argument("--observed", type=Path)
         else:
             tick.add_argument("candidate", type=Path)
+            tick.add_argument("--trace", action="store_true",
+                              help="compare offline events through the first stop on either path")
+            tick.add_argument("--show-values", action="store_true",
+                              help="include sensitive output values with --trace")
     for action in ("diff", "compare"):
         pair = commands.add_parser(action)
         pair.add_argument("old", type=Path)

@@ -1,4 +1,4 @@
-# Brownie C 3.47.0 rule SDK
+# Brownie C 3.48.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1789,3 +1789,31 @@ Missing inputs, changed inputs and incomparable cases are distinct from
 an equal result. Compare the first stopping stage, output values, failure,
 source location and confirmed Fuel. Execution is sequential and in memory.
 It does not recreate concurrent host state, external effects or Worker timing.
+
+### First differing step in 3.48
+
+```sh
+brownie tick-replay case.json active candidate --inputs inputs.json --trace
+```
+
+The optional brownie.tick-trace/1 report compares the same two offline
+executions used for classification. It performs no extra run. The v1
+record and unflagged output stay unchanged. The observed field is the
+recorded summary. Version 1 does not establish how it was captured.
+Only the active and candidate executions supply step data.
+
+Check trace.first_difference (zero-based index and plan key) even when
+classification is equal. Different intermediate returns can lead to the
+same failure. Changes list all differing fields per step, including Fuel,
+error code, failure reason and source byte offset. The previous field names
+the argument fed by the preceding return. Summary_changes also identifies
+a moved stop and total Fuel changes. Each side stops independently.
+The half-open comparable interval includes only guest events from both
+sides. A deferred or host stop can be the first difference at its end.
+A null interval means comparison was unavailable. No candidate runs
+when the active observation cannot be reproduced.
+
+Trace mode omits input payloads and returned values by default. Add
+`--show-values` only to disclose changed values and committed outputs.
+Integer results are decimal strings. Protect the output and original
+case files, which can contain plan metadata and diagnostics.

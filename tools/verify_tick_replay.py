@@ -59,12 +59,26 @@ def verify_tick_replay(sdk):
                 "tick-replay", "case.json", active, candidate, "--inputs", "inputs.json"
             )
 
+        def trace(candidate, active="active", *, values=False):
+            return call(
+                "tick-replay",
+                "case.json",
+                active,
+                candidate,
+                "--inputs",
+                "inputs.json",
+                "--trace",
+                *(["--show-values"] if values else []),
+            )
+
         for folder, first, second in [
             ("active", "return x + dx", "return x - dx"),
             ("value", "return x - dx", "return x - dx"),
             ("fuel", "return x + dx + 0", "return x - dx"),
             ("early", "fail Blocked", "return x - dx"),
             ("late", "return x + dx", "fail Blocked"),
+            ("hidden", "return x - dx", "fail Blocked"),
+            ("reason", "return x + dx", "  fail Denied"),
         ]:
             prepare(folder, "a", first)
             prepare(folder, "b", second)
@@ -101,14 +115,92 @@ def verify_tick_replay(sdk):
             == "missing_input"
         )
         assert replay("active", "value")["reason"] == "active_changed"
+        assert "trace" not in replay("active") and "trace" not in case
+        call(
+            "tick-replay", "case.json", "active", "value", "--show-values", reject=True
+        )
+        same = trace("active")["trace"]
+        assert same["first_difference"] is None and not same["changes"]
+        assert same["comparable"] == {"start": 0, "end_exclusive": 2}
+        result = trace("value")
+        assert result["classification"] == "value_changed"
+        assert result["trace"]["source"] == "offline_replay"
+        assert result["trace"]["schema"] == "brownie.tick-trace/1"
+        assert not result["trace"]["values_included"]
+        assert result["trace"]["first_difference"] == {"index": 0, "plan": "a"}
+        for side in ("observed", "active", "candidate"):
+            assert "values" not in result[side]
+        assert "12345678" not in json.dumps(result) and "12345679" not in json.dumps(
+            result
+        )
+        first, second = result["trace"]["changes"]
+        assert first["fields"] == second["fields"] == ["value"]
+        assert (
+            second["previous"] == "x" and second["index"] == 1 and second["plan"] == "b"
+        )
+        detailed = trace("value", values=True)
+        assert detailed["trace"]["values_included"]
+        assert detailed["trace"]["changes"][1]["candidate"]["value"] == "123456784"
+        assert detailed["observed"] == case["observed"]
+        assert "123456789" not in json.dumps(detailed)
+        assert trace("fuel")["trace"]["changes"][0]["fields"] == ["fuel_used"]
+        missing = call("tick-replay", "case.json", "absent", "absent", "--trace")
+        assert (
+            missing["classification"] == "missing_input"
+            and missing["trace"]["comparable"] is None
+        )
+        assert "values" not in missing["observed"] and "candidate" not in missing
+        assert trace("different")["trace"]["comparable"] is None
+        altered = {**case, "observed": {**case["observed"], "spent": 1}}
+        save("case.json", altered)
+        mismatch = trace("absent")
+        assert (
+            mismatch["reason"] == "active_not_reproduced"
+            and "candidate" not in mismatch
+        )
+        assert (
+            "values" not in mismatch["active"]
+            and mismatch["trace"]["comparable"] is None
+        )
+        save("case.json", case)
         save("inputs.json", {**data, "r1": {"dx": 3}})
         assert replay("value")["classification"] == "input_changed"
+        assert trace("value")["trace"]["comparable"] is None
         save("inputs.json", data)
+        record("late")
+        hidden = trace("hidden", "late")
+        assert hidden["classification"] == "equal"
+        assert hidden["trace"]["first_difference"] == {"index": 0, "plan": "a"}
+        assert not hidden["trace"]["summary_changes"]
+        assert "123456" not in json.dumps(hidden)
+        revealed = trace("hidden", "late", values=True)
+        assert revealed["active"]["values"] == revealed["candidate"]["values"] == []
+        assert revealed["trace"]["changes"][0]["active"] == {"value": "123456792"}
+        changed = trace("reason", "late")["trace"]
+        assert changed["first_difference"] == {"index": 1, "plan": "b"}
+        assert changed["changes"][0]["fields"] == ["reason", "offset"]
+        assert changed["changes"][0]["candidate"]["reason"] == "Denied"
         record("early")
         moved = replay("late", "early")
         assert moved["classification"] == "failure_moved"
         assert moved["active"]["index"] == 0 and moved["candidate"]["index"] == 1
         assert not moved["candidate"]["values"] and not moved["candidate"]["committed"]
+        shifted = trace("late", "early")["trace"]
+        assert shifted["active_events"] == 1 and shifted["candidate_events"] == 2
+        assert shifted["comparable"]["end_exclusive"] == 1
+        assert {"index", "spent"} <= set(shifted["summary_changes"])
+        assert {"outcome", "fuel_used", "error", "reason", "offset"} <= set(
+            shifted["changes"][0]["fields"]
+        )
+        # A malformed dependency would raise if either side executed past its stop.
+        save("inputs.json", {**data, "r1": None})
+        record("early")
+        stopped = trace("early", "early")
+        assert (
+            stopped["classification"] == "equal"
+            and stopped["trace"]["candidate_events"] == 1
+        )
+        save("inputs.json", data)
         tick["fuel"] = "9"
         save("tick.json", tick)
         case = record()
@@ -117,6 +209,14 @@ def verify_tick_replay(sdk):
         )
         assert case["observed"]["index"] == 1 and case["observed"]["spent"] == 5
         assert replay("active")["classification"] == "budget_deferred"
+        deferred = trace("active")["trace"]
+        assert (
+            deferred["comparable"]["end_exclusive"] == 1
+            and deferred["first_difference"] is None
+        )
+        boundary = trace("late")["trace"]
+        assert boundary["first_difference"] == {"index": 1, "plan": "b"}
+        assert not boundary["changes"] and "stop" in boundary["summary_changes"]
         observed = {
             **case["observed"],
             "stop": "deadline",
@@ -134,6 +234,10 @@ def verify_tick_replay(sdk):
             result["classification"] == "observed_deadline" and not result["reproduced"]
         )
         assert result["observed"]["unknown"] and result["observed"]["spent"] == 5
+        timeout = call("tick-replay", "case.json", "absent", "absent", "--trace")
+        assert timeout["classification"] == "observed_deadline"
+        assert timeout["trace"]["comparable"] is None and timeout["observed"]["unknown"]
+        assert "active" not in timeout and "candidate" not in timeout
         save("observed.json", {**observed, "committed": True})
         call(
             "tick-record",
@@ -143,6 +247,23 @@ def verify_tick_replay(sdk):
             "observed.json",
             reject=True,
         )
+        # A full-size tick with one difference at the final event.
+        last = tick["steps"][0]
+        save(
+            "tick.json",
+            {
+                **tick,
+                "fuel": str(4096 * 5),
+                "steps": [{**last, "plan": "b"}] * 4095 + [last],
+            },
+        )
+        record()
+        final = trace("value")["trace"]
+        assert final["first_difference"] == {"index": 4095, "plan": "a"}
+        assert (
+            final["comparable"]["end_exclusive"] == 4096 and len(final["changes"]) == 1
+        )
+        save("tick.json", tick)
         (root / "active/a/policy.json").unlink()
         call(
             "tick-record", "tick.json", "active", "--inputs", "inputs.json", reject=True
@@ -185,12 +306,27 @@ def verify_tick_replay(sdk):
         result = record("small")
         assert result["observed"]["stop"] == "host" and result["observed"]["unknown"]
         assert replay("large", "small")["classification"] == "incomparable"
+        record("large")
+        refused = trace("small", "large")
+        assert (
+            refused["classification"] == "incomparable"
+            and refused["candidate"]["unknown"]
+        )
+        assert refused["trace"]["comparable"] == {"start": 0, "end_exclusive": 0}
+        assert refused["trace"]["first_difference"] == {"index": 0, "plan": "read"}
+        assert (
+            not refused["trace"]["changes"]
+            and "unknown" in refused["trace"]["summary_changes"]
+        )
         save("inputs.json", {"packet": {"hex": ""}})
         result = record("small")
         assert (
             result["observed"]["stop"] == "trap" and result["observed"]["error"] == 14
         )
         assert replay("large", "small")["classification"] == "equal"
+    print(
+        "PASS offline trace, hidden prefix, concurrent changes, redaction and stop boundaries"
+    )
     print(
         "PASS selected tick replay, dependency, stage shift, Fuel, missing input and observed deadlines"
     )
