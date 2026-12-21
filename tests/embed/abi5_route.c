@@ -130,6 +130,63 @@ static void check_shadow(void){
     puts("PASS shadow delivery, candidate timeout, failure stages, discard and revocation");
 }
 
+static uint64_t check_delivery(void *ctx,const bc5_pipeline_result *active){
+    const bc5_result *expected=ctx;
+    assert(active->count==1);
+    const bc5_result *actual=&active->stages[0];
+    assert(actual->generation==1 && actual->outcome==expected->outcome);
+    assert(actual->error==expected->error && !strcmp(actual->reason,expected->reason));
+    if(actual->outcome==BC5_RETURN)assert(actual->value==expected->value);
+    delivered++;
+    return 1000;
+}
+
+static void check_shadow_identity(void){
+    bc5_image *a,*b;
+    bc5_approval grant;
+    bc5_stage old=prepare("rule f(x: i64): i64 { if x < 0 { fail Negative }\n"
+                          "return x + 1 }",1,&a,&grant);
+    bc5_stage next=prepare("rule f(x: i64): i64 { if x < 0 { fail Invalid }\n"
+                           "if x > 10 { return 12 / (x - x) }\n"
+                           "if x == 0 { return 1 }\nreturn x + 2 }",2,&b,&grant);
+    bc5_route *r;
+    bc5_shadow *pair;
+    assert(!routes.create(&old,1,&r));
+    assert(!routes.stage(r,1,&next,1));
+    assert(!shadows.acquire(r,1,2,&pair));
+    const int64_t inputs[]={1,-1,INT64_MAX,0};
+    uint64_t before=delivered;
+    for(size_t i=0;i<sizeof inputs/sizeof inputs[0];i++){
+        const uint8_t *row=(const uint8_t *)&inputs[i];
+        bc5_result x,y;
+        assert(!api.execute(old.plan,&old.limits,row,8,&x));
+        assert(!api.execute(next.plan,&next.limits,row,8,&y));
+        assert(x.outcome==y.outcome);
+        if(inputs[i]==-1){
+            assert(x.outcome==BC5_FAIL && x.error==y.error);
+            assert(!strcmp(x.reason,"Negative") && !strcmp(y.reason,"Invalid"));
+        }else if(inputs[i]==INT64_MAX){
+            assert(x.outcome==BC5_TRAP && x.error!=y.error && !strcmp(x.reason,y.reason));
+        }else{
+            assert(x.outcome==BC5_RETURN && x.error==y.error && !strcmp(x.reason,y.reason));
+            assert(x.value==(inputs[i]?2u:1u) && y.value==(inputs[i]?3u:1u));
+        }
+        assert(!shadows.execute(pair,row,8,check_delivery,&x));
+        bc5_shadow_report report;
+        assert(!shadows.read(pair,&report));
+        assert(delivered==before+i+1);
+        assert(report.matched==(inputs[i]==0) && report.different==i+1-report.matched);
+        assert(!report.failure_stage_changes && !report.incomparable && !report.skipped);
+    }
+    shadows.close(pair);
+    routes.close(r);
+    api.drop_plan(old.plan);
+    api.drop_plan(next.plan);
+    api.drop_image(a);
+    api.drop_image(b);
+    puts("PASS shadow equality by return value, failure reason and trap code");
+}
+
 int main(void){
     assert(!bc_get_api_v5(5,sizeof api,&api));
     assert(bc5_query_extension(BC5_EXT_ROUTE,1,sizeof routes-1,&routes)==BC5_LIMIT);
@@ -214,5 +271,6 @@ int main(void){
     pipes.close(current);
     check_events();
     check_shadow();
+    check_shadow_identity();
     puts("PASS atomic route snapshots, reapproval, revocation and per-plan counters");
 }
