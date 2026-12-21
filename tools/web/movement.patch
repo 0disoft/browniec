@@ -1,0 +1,25 @@
+--- movement.mjs
++++ movement.mjs
+@@ -0,0 +1 @@
++import {tickDeadline} from "./deadline.mjs";
+@@ -43 +44,2 @@
+-    async function advance(positions, changes, operations, budget, {grouped=false, signal, timeoutMs}={}) {
++    async function advance(positions, changes, operations, budget, {grouped=false, signal, timeoutMs, tickTimeoutMs}={}) {
++        const remaining = tickDeadline(tickTimeoutMs);
+@@ -56 +58,7 @@
+-        const options = {signal, timeoutMs};
++        function options() {
++            const left = remaining();
++            if (left === Infinity || !worker) return {signal,timeoutMs};
++            const cap = timeoutMs === undefined ? 1000 : timeoutMs;
++            if (!Number.isInteger(cap) || cap < 1 || cap > 60000) throw RangeError("invalid timeoutMs");
++            return {signal,timeoutMs:Math.min(cap,Math.ceil(left))};
++        }
+@@ -78 +86 @@
+-                    const call = engine.batchInto(plan,cells.subarray(0,(end-i)*2),events,budget-spent,options);
++                    const call = engine.batchInto(plan,cells.subarray(0,(end-i)*2),events,budget-spent,options());
+@@ -94 +102 @@
+-                        const call = engine.tick(plan,x,delta[j],options);
++                        const call = engine.tick(plan,x,delta[j],options());
+@@ -106,0 +115 @@
++            remaining();

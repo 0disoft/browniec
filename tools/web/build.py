@@ -246,6 +246,8 @@ def build():
         ]:
             shutil.copy(path, work)
         shutil.copy(root / "internal/cdriver/browser_loader.mjs", work / "inspect.mjs")
+        run("patch", "--batch", "--fuzz=0", "-i", HERE / "movement.patch", cwd=work)
+        shutil.copy(HERE / "deadline.mjs", work)
         archive = "libbrownie_move.a"
         flags = TARGET["compileFlags"]
         shutil.copy(HERE / "brownie_move.h", work)

@@ -13,8 +13,8 @@ const web = fs.realpathSync(path.join(root, "build/web5"));
 const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
-const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs"];
-const files = new Set([...runtime,"scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
+const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","deadline.mjs"];
+const files = new Set([...runtime,"typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
 for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
     if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
@@ -328,6 +328,152 @@ async function parity(vectors) {
     } finally { worker.close(); }
 }
 
+function approvalFixture(name, generation, ...limits) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-worker-"));
+    try {
+        const folder = path.join(dir,"prepared");
+        execFileSync(sdk+"/bin/brownie",["prepare",sdk+"/examples/"+name+".brc","--require-proof",
+            "--generation",String(generation),"--output",folder,...limits]);
+        const json = file=>JSON.parse(fs.readFileSync(path.join(folder,file+".json")));
+        const deployment = json("deployment"), run = json("run");
+        const policy = json("policy.draft").policy;
+        assert.equal(policy.generation,generation);
+        assert.deepEqual(policy.capabilities,[]);
+        assert.equal(policy.limits.input_bytes,name==="ledger" ? 261 : 24);
+        assert.equal(policy.limits.deadline_ms,1000);
+        return {source:read(name+".brc").toString(),deployment,policy,run};
+    } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+}
+
+async function verifyTyped({checkout,ledger}) {
+    const {TypedWorker,createMovement} = await import("./brownie.mjs");
+    const session = new TypedWorker();
+    const check = (ok,label)=>{ if (!ok) throw Error("typed Worker: "+label); };
+    async function rejects(promise,name) {
+        try { await promise; } catch (err) { if (err.name===name) return; throw err; }
+        throw Error("expected "+name);
+    }
+    const row = [30000n,true,1000n];
+    const packet = Uint8Array.of(70,66,1,0,137);
+    try {
+        const initial = await session.prepare(checkout);
+        check(initial.generation===7 && initial.bound===checkout.run.limits.fuel &&
+            Object.isFrozen(initial.signature.params[0]),"grant");
+        const good = await session.tickMany(initial,[row,[9007199254740993n,false,0n]]);
+        check(good.committed && good.events[0].value===32000n && good.events[1].value===9007199254740993n,"checkout");
+        const bad = await session.tickMany(initial,[row,[-1n,true,0n],row]);
+        check(!bad.committed && !bad.events && bad.index===1 && bad.event.reason==="InvalidSubtotal","rule stop");
+        for (const change of [
+            b=>b.source+=" ",
+            b=>b.deployment.inputs.reverse(),
+            b=>b.run.generation++,
+            b=>b.run.limits.fuel++,
+            b=>b.policy.capabilities.push("file"),
+            b=>b.policy={...b.policy,schema:"brownie.policy/5",ranges:[]},
+            b=>b.policy={review_required:true,policy:b.policy},
+            b=>b.run.limits.fuel=1,
+        ]) {
+            const b = structuredClone(checkout);
+            change(b);
+            await rejects(session.prepare(b),"Error");
+            check(session.plan===initial,"candidate rollback");
+        }
+        await rejects(session.tick(initial,row,{timeoutMs:1001}),"RangeError");
+        const pending = session.tick(initial,row);
+        session.cancel();
+        await rejects(pending,"AbortError");
+        const fresh = await session.recover();
+        await rejects(session.tick(initial,row),"Error");
+        check(fresh!==initial && (await session.tick(fresh,row)).generation===7,"recovery");
+        const binary = await session.prepare(ledger);
+        ledger.source = "changed";
+        check((await session.tick(binary,[new Uint8Array(262)])).outcome==="denied","grant limit");
+        const controller = new AbortController();
+        const cancelled = session.tick(binary,[packet],{signal:controller.signal});
+        controller.abort();
+        await rejects(cancelled,"AbortError");
+        const restored = await session.recover();
+        check(restored.limits.input_bytes===261 && (await session.tick(restored,[packet])).value===0n,"bytes recovery");
+        const inflight = session.tick(restored,[packet]);
+        session.revoke();
+        await rejects(inflight,"AbortError");
+        await rejects(session.recover(),"Error");
+        ledger.source = await (await fetch("./ledger.brc")).text();
+        await rejects(session.prepare(ledger),"Error");
+        ledger.policy.generation = ledger.run.generation = 10;
+        const next = await session.prepare(ledger);
+        check(next.generation===10 && (await session.tick(next,[packet])).value===0n,"new generation");
+    } finally { session.close(); }
+
+    // Advance only the host clock when real Worker replies arrive. Each call
+    // takes 60 ms against 100 ms per call, but two cannot fit one 100 ms tick.
+    const Native = window.Worker;
+    let now = 0, calls = 0, late;
+    let publication = false, reads = 0;
+    window.Worker = class extends Native {
+        postMessage(message,...rest) {
+            if (message.op==="tick") {
+                const handler = this.onmessage;
+                late = ()=>handler({data:{id:message.id,result:{value:-1}}});
+            }
+            return super.postMessage(message,...rest);
+        }
+        constructor(...args) {
+            super(...args);
+            this.addEventListener("message",({data})=>{
+                if (data.result?.outcome) { now+=60; calls++; }
+            });
+        }
+    };
+    Object.defineProperty(performance,"now",{configurable:true,value:()=>publication && ++reads>=3 ? now+100 : now});
+    const timed = new TypedWorker();
+    let movement;
+    try {
+        const plan = await timed.prepare(checkout);
+        await rejects(timed.tickMany(plan,[row,row,row],{timeoutMs:100,tickTimeoutMs:100}),"TimeoutError");
+        check(calls===2 && !timed.plan,"aggregate timeout");
+        const expiredReply = late;
+        const recovered = await timed.recover();
+        expiredReply();
+        check(calls===2 && (await timed.tick(recovered,row)).value===32000n && calls===3,"no replay");
+        const interrupted = timed.tick(recovered,row);
+        const cancelledReply = late;
+        timed.cancel();
+        await rejects(interrupted,"AbortError");
+        const replacement = await timed.recover();
+        const current = timed.tick(replacement,row);
+        cancelledReply();
+        check((await current).value===32000n && timed.plan===replacement,"late reply after recovery");
+        const revoked = timed.tick(replacement,row);
+        const revokedReply = late;
+        timed.revoke();
+        revokedReply();
+        await rejects(revoked,"AbortError");
+        check(!timed.plan,"revoked response");
+        movement = await createMovement({worker:true});
+        const positions = new Int32Array([4,5]);
+        const changes = new Int32Array([1,1]);
+        await rejects(movement.advance(positions,changes,new Uint8Array(2),10,
+            {timeoutMs:100,tickTimeoutMs:100}),"TimeoutError");
+        check(positions.join()==="4,5","late publication");
+        movement.close();
+        movement = await createMovement();
+        // Grouped direct execution reads the clock at start, dispatch and commit.
+        publication = true;
+        await rejects(movement.advance(positions,changes,new Uint8Array(2),10,
+            {grouped:true,tickTimeoutMs:100}),"TimeoutError");
+        publication = false;
+        check(positions.join()==="4,5","expired before commit");
+        await movement.advance(positions,changes,new Uint8Array(2),10,{grouped:true});
+        check(positions.join()==="5,6","next tick");
+    } finally {
+        movement?.close();
+        timed.close();
+        delete performance.now;
+        window.Worker = Native;
+    }
+}
+
 async function main() {
     const {bits,events:expected} = nativeEvents();
     await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
@@ -348,6 +494,8 @@ async function main() {
             console.log(JSON.stringify({scalar,...await page.evaluate(parity,spec.vectors)}));
             return;
         }
+        await page.evaluate(verifyTyped,{checkout:approvalFixture("checkout",7),
+            ledger:approvalFixture("ledger",9,"--input-bytes","261")});
         const result = await page.evaluate(verify,{source,bits64:bits});
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);

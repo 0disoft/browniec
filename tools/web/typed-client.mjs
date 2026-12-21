@@ -1,0 +1,167 @@
+import {tickDeadline} from "./deadline.mjs";
+
+function freeze(obj) {
+    if (obj && typeof obj==="object") {
+        for (const v of Object.values(obj)) freeze(v);
+        Object.freeze(obj);
+    }
+    return obj;
+}
+function timeout() { return new DOMException("worker deadline exceeded","TimeoutError"); }
+function abort() { return new DOMException("session cancelled","AbortError"); }
+
+// One active approval. Every candidate gets its own Wasm instance so rejection
+// cannot overwrite the live plan. Recovery never stores or resends tick inputs.
+export class TypedWorker {
+    #live;
+    #trusted;
+    #operation;
+    #closed = false;
+    #sequence = 0;
+    #revoked = new Map();
+
+    get plan() { return this.#live?.plan; }
+
+    #begin(signal) {
+        if (this.#closed || this.#operation) throw Error(this.#closed ? "closed" : "busy");
+        if (signal!==undefined && !(signal instanceof AbortSignal)) throw TypeError("invalid signal");
+        signal?.throwIfAborted();
+        const op = {signal,abort:()=>this.cancel()};
+        signal?.addEventListener("abort",op.abort,{once:true});
+        this.#operation = op;
+        return op;
+    }
+    #end(op) {
+        op.signal?.removeEventListener("abort",op.abort);
+        if (this.#operation===op) this.#operation = undefined;
+    }
+    #check(op) {
+        if (this.#operation!==op || op.signal?.aborted) throw abort();
+    }
+    cancel() {
+        const op = this.#operation;
+        if (!op) return;
+        this.#end(op);
+        op.reject?.(abort());
+        op.worker?.terminate();
+        if (this.#live && this.#live.worker===op.worker) this.#live = undefined;
+    }
+    revoke() {
+        const plan = this.#trusted?.plan;
+        if (plan) this.#revoked.set(plan.deployment_digest,plan.generation);
+        this.#trusted = undefined;
+        this.cancel();
+        this.#live?.worker.terminate();
+        this.#live = undefined;
+    }
+    close() { this.#closed = true; this.revoke(); }
+
+    #request(op,worker,action,args,ms) {
+        this.#check(op);
+        const id = ++this.#sequence;
+        const end = performance.now()+ms;
+        op.worker = worker;
+        return new Promise((resolve,reject)=>{
+            const timer = setTimeout(()=>finish(timeout()),Math.ceil(ms));
+            const finish = (error,result)=>{
+                clearTimeout(timer);
+                worker.onmessage = worker.onerror = worker.onmessageerror = null;
+                op.reject = undefined;
+                if (error) reject(error);
+                else resolve(result);
+            };
+            op.reject = finish;
+            worker.onerror = worker.onmessageerror = ()=>finish(Error("worker failure"));
+            worker.onmessage = ({data})=>{
+                if (this.#operation!==op || data?.id!==id) return;
+                if (performance.now()>=end) return finish(timeout());
+                if (!data.result || data.failure) return finish(Error(data.failure || "invalid response"));
+                finish(null,data.result);
+            };
+            try { worker.postMessage({id,op:action,args}); }
+            catch (err) { finish(err); }
+        });
+    }
+
+    async prepare(bundle,{signal,timeoutMs=5000}={}) {
+        const left = tickDeadline(timeoutMs);
+        const op = this.#begin(signal);
+        let worker;
+        try {
+            const snapshot = structuredClone(bundle);
+            this.#check(op);
+            worker = new Worker(new URL("./typed-worker.mjs",import.meta.url),{type:"module"});
+            const plan = freeze(await this.#request(op,worker,"prepare",snapshot,left()));
+            this.#check(op);
+            const digest = plan.deployment_digest;
+            const current = this.#trusted?.plan;
+            if (plan.generation <= (this.#revoked.get(digest) ?? 0) ||
+                (current?.deployment_digest===digest && plan.generation<current.generation))
+                throw Error("revoked or stale generation");
+            left();
+            this.#live?.worker.terminate();
+            this.#trusted = {snapshot,plan};
+            this.#live = {worker,plan};
+            return plan;
+        } catch (err) {
+            worker?.terminate();
+            throw err;
+        } finally { this.#end(op); }
+    }
+
+    async recover(options) {
+        if (!this.#trusted || this.#live) throw Error("no interrupted approval");
+        return this.prepare(this.#trusted.snapshot,options);
+    }
+
+    async tick(plan,args,options) {
+        const report = await this.tickMany(plan,[args],options);
+        return report.committed ? report.events[0] : report.event;
+    }
+
+    async tickMany(plan,rows,{signal,tickTimeoutMs,timeoutMs}={}) {
+        const remaining = tickDeadline(tickTimeoutMs);
+        if (!this.#live || this.#live.plan!==plan) throw Error("stale or unapproved plan");
+        const cap = plan.limits.deadline_ms;
+        if (timeoutMs!==undefined && (!Number.isInteger(timeoutMs) || timeoutMs<1 || timeoutMs>cap))
+            throw RangeError("timeout exceeds grant");
+        if (!Array.isArray(rows) || !rows.length || rows.length>4096) throw RangeError("invalid row count");
+        const op = this.#begin(signal);
+        const live = this.#live;
+        try {
+            const inputs = rows.map(args=>{
+                if (!Array.isArray(args) || args.length!==plan.signature.params.length)
+                    throw TypeError("invalid row");
+                return plan.signature.params.map(([,kind],i)=>{
+                    const v = args[i];
+                    if (kind==="bytes" && v instanceof Uint8Array && v.buffer instanceof ArrayBuffer &&
+                        !v.buffer.resizable && !v.buffer.detached && v.byteLength<=65536)
+                        return new Uint8Array(v);
+                    if ((kind==="i32" && typeof v==="number" && (v|0)===v) ||
+                        (kind==="i64" && typeof v==="bigint" && BigInt.asIntN(64,v)===v) ||
+                        (kind==="bool" && typeof v==="boolean")) return v;
+                    throw TypeError("expected "+kind);
+                });
+            });
+            const events = [];
+            for (const args of inputs) {
+                const ms = Math.min(timeoutMs ?? cap,remaining());
+                const event = await this.#request(op,live.worker,"tick",args,ms);
+                this.#check(op);
+                event.generation = plan.generation;
+                remaining();
+                if (event.outcome!=="return") return {committed:false,index:events.length,event};
+                events.push(event);
+            }
+            this.#check(op);
+            remaining();
+            return {committed:true,events};
+        } catch (err) {
+            if (op.worker && this.#live===live) {
+                live.worker.terminate();
+                this.#live = undefined;
+            }
+            throw err;
+        } finally { this.#end(op); }
+    }
+}

@@ -1,10 +1,54 @@
-# Brownie C 3.35.0 experimental browser SDK
+# Brownie C 3.36.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.36 · Typed Workers and whole-tick deadlines
+
+Serve the typed runtime with `typed-client.mjs`, `typed-worker.mjs` and
+`deadline.mjs` on HTTPS or localhost. Include the deadline helper with
+movement too. `brownie.mjs` re-exports TypedWorker and needs typed-client.mjs.
+The trusted host supplies reviewed deployment, policy and run documents
+from the CLI, plus the exact source string (preserve its UTF-8 bytes).
+
+```js
+import {TypedWorker} from "./typed-client.mjs";
+const session = new TypedWorker();
+try {
+    const plan = await session.prepare({source, deployment, policy, run});
+    const report = await session.tickMany(plan, [
+        [30000n, true, 1000n], [29999n, false, 0n]
+    ], {tickTimeoutMs: 50});
+    if (report.committed) publish(report.events);
+} finally { session.close(); }
+```
+
+Use deployment/4, policy/4 and run/4. The host authenticates policy origin.
+The Worker checks CLI program and deployment digests, exact signature, empty
+capabilities, matching positive safe-integer generation, limits and Fuel proof.
+Range policies, drafts and unsupported types are rejected. Prepare bytes
+projects with an explicit web limit at most 65,536. Each call uses the run
+Fuel and deadline. Approval and recovery default to a 5 s timeout.
+Only one operation may be pending. A failed candidate leaves the live
+approval intact. A replacement temporarily needs a second Wasm instance.
+
+Use `tick(plan,args,options)` for a single event or `tickMany` for 1–4096
+rows. Use [uint8View] per bytes row. Inputs are copied before dispatch.
+A guest failure or host denial returns the stopping index and event without
+publishing prior rows. The optional tickTimeoutMs (1–60000) covers all rows
+including staging. Per-call timeoutMs may shorten the run deadline.
+Movement advance accepts the same total option with grouped or individual
+calls. Direct synchronous Wasm can check elapsed time before publishing
+but cannot be forcibly interrupted.
+
+Cancellation via cancel() or AbortSignal, timeout or Worker loss during
+execution rejects the operation. When the plan is lost, recover() reapproves
+only the saved bundle and returns a new handle. It never replays a tick.
+revoke() discards recovery data and bars that deployment through its approved
+generation in this session. close() permanently ends the session.
 
 ## 3.35 · Bytes and records
 
@@ -129,7 +173,7 @@ profile owns its memory and initialization. Do not merge it into another
 host's linear memory without reviewing the startup and memory layout.
 
 A successful Node/native comparison switches build/web5 to a new bundle.
-Serve the six runtime files together on the same origin with JavaScript
+Serve the movement runtime files with deadline.mjs and typed-client.mjs together on the same origin with JavaScript
 and application/wasm MIME types. Keep notices with the distribution.
 Roll back the complete directory and recreate Workers. Old handles expire.
 
