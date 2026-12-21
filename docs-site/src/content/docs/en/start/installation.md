@@ -1,11 +1,11 @@
 ---
 title: Installation and Setup
-description: Build the Brownie C 3.62.0 (ABI 5) Linux AMD64 rule SDK with Fairy C v3.30.0, or set up the legacy browniec CLI on Windows.
+description: Build the Brownie C 3.63.0 (ABI 5) Linux AMD64 rule SDK with Fairy C v3.30.0, or set up the legacy browniec CLI on Windows.
 ---
 
-Brownie C supports two build lines from the same repository: the current **3.62.0 (`ABI 5`)** rule SDK on Linux AMD64 (`./brownie`), and the legacy **`browniec` (`0.73`)** CLI (`fairy.toml`) for Windows and Linux.
+Brownie C supports two build lines from the same repository: the current **3.63.0 (`ABI 5`)** rule SDK on Linux AMD64 (`./brownie`), and the legacy **`browniec` (`0.73`)** CLI (`fairy.toml`) for Windows and Linux.
 
-> Use a checkout containing the 3.62.0 SDK sources. Check the package version in `tools/abi5/fairy.toml` before building. The public tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) predates ABI 5.
+> Use a checkout containing the 3.63.0 SDK sources. Check the package version in `tools/abi5/fairy.toml` before building. The public tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) predates ABI 5.
 
 ## 1. Clone the Repository
 
@@ -16,7 +16,7 @@ git clone https://github.com/0disoft/browniec.git
 cd browniec
 ```
 
-## 2. Build the 3.62.0 (`ABI 5`) SDK on Linux AMD64
+## 2. Build the 3.63.0 (`ABI 5`) SDK on Linux AMD64
 
 ### Prerequisites
 

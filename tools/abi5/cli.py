@@ -1295,11 +1295,13 @@ def preflight(lib, api, stack, args):
             return meta, check
 
         report = inspect_snapshot(
-            document(args.snapshot), spec, resolve, CONTRACT["input"]["scalar_cell_bytes"]
+            document(args.snapshot), spec, resolve, CONTRACT["input"]["scalar_cell_bytes"],
+            forecast=args.forecast_fuel,
         )
         if args.emit_worker is not None and report["compatible"]:
             emit_worker(report, args.emit_worker)
         return report
+    require(not args.forecast_fuel, "--forecast-fuel requires --snapshot")
     require(args.emit_worker is None, "--emit-worker requires --snapshot")
     try:
         meta, _, _ = prepared(lib, api, stack, args.project, False, False)
@@ -1756,6 +1758,8 @@ def main():
     check.add_argument("project", metavar="PREPARED", type=Path)
     check.add_argument("--target", choices=["typed-worker"], required=True)
     check.add_argument("--snapshot", type=Path, help="check a Worker request against PREPARED/<key>")
+    check.add_argument("--forecast-fuel", action="store_true",
+                       help="estimate shared Fuel from proven step bounds without execution")
     check.add_argument("--emit-worker", type=Path, metavar="PATH.mjs",
                        help="generate Worker input builders and .d.mts for a compatible snapshot")
     check.add_argument("--json", action="store_true")

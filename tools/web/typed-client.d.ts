@@ -32,6 +32,23 @@ export interface Step {
     cap?: number;
     previous?: null;
 }
+export interface FuelForecast {
+    advisory: true;
+    tick_fuel: string;
+    required_upper: string;
+    first_local_limit: null | {
+        index: number; key: string | null; bound: number;
+        cap: number; grant: number; cap_low: boolean; grant_low: boolean;
+    };
+    first_budget_pressure: null | {
+        index: number; key: string | null; bound: number;
+        prefix_upper: string; certain_if_reached: boolean;
+    };
+}
+export function forecastFuel(plan: Plan, count: number, options: Shared): FuelForecast;
+export function forecastFuel(snapshot: Snapshot, steps: readonly Step[],
+    options: {tickFuel: bigint; caps?: never}): FuelForecast;
+
 export interface TickEvent {
     generation: number;
     output: Scalar;

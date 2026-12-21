@@ -1,3 +1,4 @@
+const {verifyForecast} = require("./verify-forecast.cjs");
 // Ubuntu integration runner. Serve only the generated module and test assets.
 const {verifyTypedReplay} = require("./verify-typed-replay.cjs");
 const {verifyInputs} = require("./verify-inputs.cjs");
@@ -889,7 +890,8 @@ async function main() {
         assert.deepEqual(read("typed-client.d.ts"),read("typed-client.d.mts"));
         const modes = spec.matrix._modes["typed-worker"];
         assert.deepEqual(modes,JSON.parse(read("targets.json")).execution_modes["typed-worker"]);
-        const {cases,bundles,modules} = snapshotCases(sdk);
+        const {cases,bundles,modules,forecasts} = snapshotCases(sdk);
+        const fuelForecast = await page.evaluate(verifyForecast,{bundles,fixtures:forecasts});
         for (const [name,source] of Object.entries(modules)) baseline.set(name,source);
         const generatedInputs = await page.evaluate(verifyInputs,bundles);
         const snapshotPreflight = await page.evaluate(compareSnapshots,{cases,bundles,modes});
@@ -902,7 +904,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {generatedInputs,typedReplay,diagnostics,snapshotPreflight,sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {fuelForecast,generatedInputs,typedReplay,diagnostics,snapshotPreflight,sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

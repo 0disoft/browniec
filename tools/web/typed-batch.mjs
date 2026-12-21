@@ -12,6 +12,51 @@ function checkFuel(value) {
     if (value<0n || value>0xffffffffffffffffn) throw RangeError("expected u64 tickFuel");
 }
 
+function checkCap(cap) {
+    if (!Number.isInteger(cap) || cap<0 || cap>0xffffffff) throw RangeError("expected u32 cap");
+}
+
+function stepSlot(snapshot,{key,previous,generation,snapshot:epoch}) {
+    const slot = snapshot.plans.findIndex(plan=>plan.key===key);
+    const plan = snapshot.plans[slot];
+    if (!plan || (epoch!==undefined && epoch!==snapshot.generation) ||
+        (generation!==undefined && generation!==plan.generation) ||
+        (previous!==undefined && previous!==null)) throw TypeError("invalid independent step");
+    return slot;
+}
+
+// Advisory only. No argument reads, execution, reservation or estimate of actual spend.
+export function forecastFuel(handle,steps,{tickFuel,caps}) {
+    checkFuel(tickFuel);
+    const session = Array.isArray(handle.plans);
+    const count = session ? steps?.length : steps;
+    const limits = session ? modes.session : modes.fuelBatch;
+    if (session && !Array.isArray(steps)) throw TypeError("expected session steps");
+    if (!Number.isInteger(count) || count<1 || count>limits.steps)
+        throw RangeError("invalid step count");
+    if (caps!==undefined && (session || !Array.isArray(caps) || caps.length!==count))
+        throw TypeError("expected one cap per row");
+    let total = 0n, local = null, pressure = null;
+    for (let index=0;index<count;index++) {
+        const step = session ? steps[index] : null;
+        const plan = session ? handle.plans[stepSlot(handle,step)] : handle;
+        const key = session ? plan.key : null;
+        const {bound,limits:{fuel:grant}} = plan;
+        if (![bound,grant].every(n=>Number.isInteger(n) && n>0 && n<=0xffffffff))
+            throw TypeError("expected proven Fuel bound and grant");
+        const cap = session ? (step.cap===undefined ? 0xffffffff : step.cap) :
+            (caps===undefined ? 0xffffffff : caps[index]);
+        checkCap(cap);
+        total += BigInt(bound);
+        if (!local && Math.min(cap,grant)<bound)
+            local = {index,key,bound,cap,grant,cap_low:cap<bound,grant_low:grant<bound};
+        if (!pressure && total>tickFuel)
+            pressure = {index,key,bound,prefix_upper:String(total),certain_if_reached:BigInt(bound)>tickFuel};
+    }
+    return {advisory:true,tick_fuel:String(tickFuel),required_upper:String(total),
+        first_local_limit:local,first_budget_pressure:pressure};
+}
+
 export function packRows(params,rows,maxBytes,tickFuel,caps) {
     const count = rows.length;
     const shared = tickFuel!==undefined;
@@ -43,7 +88,7 @@ export function packRows(params,rows,maxBytes,tickFuel,caps) {
     // Each shared step points to its cells or packet header and has a u32 cap.
     if (shared) for (let i=0;i<count;i++) {
         const cap = caps===undefined ? 0xffffffff : caps[i];
-        if (!Number.isInteger(cap) || cap<0 || cap>0xffffffff) throw RangeError("expected u32 cap");
+        checkCap(cap);
         view.setUint32(i*limits.header,base+i*stride,true);
         view.setUint32(i*limits.header+word,cap,true);
     }
@@ -148,13 +193,11 @@ export function packSteps(snapshot,steps,tickFuel,maxBytes) {
     let size = 0;
     const staged = [];
     for (let i=0;i<count;i++) {
-        const {key,args,cap=0xffffffff,previous,generation,snapshot:epoch} = steps[i];
-        const slot = snapshot.plans.findIndex(plan=>plan.key===key);
+        const step = steps[i];
+        const slot = stepSlot(snapshot,step);
         const plan = snapshot.plans[slot];
-        if (!plan || (epoch!==undefined && epoch!==snapshot.generation) ||
-            (generation!==undefined && generation!==plan.generation) ||
-            (previous!==undefined && previous!==null)) throw TypeError("invalid independent step");
-        if (!Number.isInteger(cap) || cap<0 || cap>0xffffffff) throw RangeError("expected u32 cap");
+        const {args,cap=0xffffffff} = step;
+        checkCap(cap);
         const {params} = plan.signature;
         if (!Array.isArray(args) || args.length!==params.length) throw TypeError("invalid row");
         const packet = params[0]?.[1]==="bytes" ? fixedPacket(args[0],maxBytes) : null;

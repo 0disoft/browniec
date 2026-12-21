@@ -1,5 +1,6 @@
 import {maxBytes,modes} from "./worker-compat.mjs";
 import {checkedCell} from "./typed-cells.mjs";
+export {forecastFuel} from "./typed-batch.mjs";
 export {cellFromJSON,cellToJSON,tickDiagnostics} from "./typed-cells.mjs";
 import {packRows,packSteps} from "./typed-batch.mjs";
 import {tickDeadline} from "./deadline.mjs";

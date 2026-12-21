@@ -1,10 +1,49 @@
-# Brownie C 3.62.0 experimental browser SDK
+# Brownie C 3.63.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## Shared Fuel forecast
+
+Use a reviewed fuelBatch or session snapshot with the optional 3.63 flag.
+
+```sh
+brownie preflight ./prepared --target typed-worker --snapshot request.json --forecast-fuel --json
+```
+
+Read `fuel_forecast` in the response. In JavaScript the same report is
+returned synchronously by the following calls for equivalent plans.
+
+```js
+import {forecastFuel} from "./typed-client.mjs";
+
+const batch = forecastFuel(plan, 2, {tickFuel:9n, caps:[5,5]});
+const mixed = forecastFuel(snapshot, steps, {tickFuel:100n});
+```
+
+Pass the current prepared plan and row count, or the session snapshot and
+ordered steps. The JS helper examines metadata only. It cannot verify
+current approval, argument values or packet sizes. Recompute after changes.
+The CLI still checks the full snapshot. Independent row budgets are excluded.
+
+- `tick_fuel`, `required_upper` and `prefix_upper` are unsigned decimal strings.
+  The upper sum includes all steps, assuming earlier steps return.
+- `first_local_limit` identifies the first cap or run grant below that step's
+  proven bound. Increasing the shared budget alone cannot resolve it. An
+  insufficient run grant still fails preflight and prevents approval.
+- `first_budget_pressure` marks the first prefix whose upper sum exceeds the
+  budget. If `certain_if_reached` is true, that step alone exceeds the whole
+  budget. Otherwise a shorter earlier branch may leave enough Fuel.
+- Each marker is null when absent. Indices start at zero. Single-plan keys
+  are null. Markers are independent, even if an earlier stop prevents reaching
+  a later step. Neither marker predicts traps, deadlines or actual spend.
+
+For two steps bounded at 5 each with a budget of 9, the upper sum is 10
+and pressure starts at index 1. Use the execution report for actual charges.
+No forecast changes admission or retries a request.
 
 ## Generated inputs
 

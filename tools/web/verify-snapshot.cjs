@@ -106,7 +106,8 @@ function snapshotCases(sdk) {
                     [{code:"payload_limit",index:4095,plan:"ledger"}]);
             }
         }
-        return {cases,bundles,modules:require("./verify-inputs.cjs").generateInputs(sdk,dir,bundles)};
+        const forecasts = require("./verify-forecast.cjs").forecastCases(sdk,dir,bundles);
+        return {cases,bundles,forecasts,modules:require("./verify-inputs.cjs").generateInputs(sdk,dir,bundles)};
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
 

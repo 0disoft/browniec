@@ -56,7 +56,29 @@ def check_row(meta, args, limits, interface, cell_bytes):
     return None, size
 
 
-def inspect_snapshot(doc, spec, resolve, cell_bytes):
+def forecast_fuel(doc, plans):
+    """Assume every prior step returns and consumes its full proven bound."""
+    budget = int(doc["tickFuel"])
+    total = 0
+    local = pressure = None
+    for index, step in enumerate(doc["steps"]):
+        plan = plans[step["key"]]
+        bound = plan["fuel_upper"]
+        grant = plan["run_limits"]["fuel"]
+        cap = step.get("cap", 2**32 - 1)
+        total += bound
+        key = step["key"] if doc["mode"] == "session" else None
+        if local is None and min(cap, grant) < bound:
+            local = dict(index=index, key=key, bound=bound, cap=cap, grant=grant,
+                         cap_low=cap < bound, grant_low=grant < bound)
+        if pressure is None and total > budget:
+            pressure = dict(index=index, key=key, bound=bound, prefix_upper=str(total),
+                            certain_if_reached=bound > budget)
+    return dict(advisory=True, tick_fuel=str(budget), required_upper=str(total),
+                first_local_limit=local, first_budget_pressure=pressure)
+
+
+def inspect_snapshot(doc, spec, resolve, cell_bytes, *, forecast=False):
     mode = doc.get("mode")
     generation = doc.get("generation")
     limits = (
@@ -121,6 +143,8 @@ def inspect_snapshot(doc, spec, resolve, cell_bytes):
         not unsigned(timeout, 60000) or not timeout
     ):
         return stop("tick_timeout")
+    if forecast and limits["budget"] != "tick":
+        raise ValueError("--forecast-fuel requires fuelBatch or session")
     if limits["budget"] == "tick":
         if decimal(doc.get("tickFuel"), False) is None:
             return stop("tick_fuel")
@@ -136,6 +160,7 @@ def inspect_snapshot(doc, spec, resolve, cell_bytes):
     if not isinstance(steps, list) or not 1 <= len(steps) <= limits["steps"]:
         return stop("step_count")
     failures = {}
+    low_grants = set()
     for item in definitions:
         if not isinstance(item, dict) or item.keys() != {
             "key",
@@ -157,9 +182,14 @@ def inspect_snapshot(doc, spec, resolve, cell_bytes):
             failures[key] = "invalid_preparation"
             continue
         plans[key] = meta
-        if check["status"] != "platform_check_required":
+        # An insufficient grant remains incompatible. Only forecast if all
+        # identities, proofs, reviews and inputs are otherwise valid.
+        if forecast and {d["code"] for d in check["diagnostics"]} == {"fuel_too_low"}:
+            low_grants.add(key)
+        elif check["status"] != "platform_check_required":
             failures[key] = check["diagnostics"][0]["code"]
-        elif (
+            continue
+        if (
             not unsigned(item["generation"], 2**53 - 1)
             or item["generation"] != meta["generation"]
         ):
@@ -211,6 +241,13 @@ def inspect_snapshot(doc, spec, resolve, cell_bytes):
     if failures:
         key = next(iter(failures))
         return stop(failures[key], None, key)
+    if forecast:
+        result["fuel_forecast"] = forecast_fuel(doc, plans)
+        if low_grants:
+            for index, step in enumerate(steps):
+                if step["key"] in low_grants:
+                    return stop("fuel_too_low", index, step["key"])
+            return stop("fuel_too_low", key=next(k for k in plans if k in low_grants))
     result.update(compatible=True, status="platform_check_required")
     return output()
 

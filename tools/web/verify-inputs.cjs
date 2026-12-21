@@ -39,13 +39,17 @@ function generateInputs(sdk,dir,bundles) {
     const valid = `import {bind} from "./calls.mjs";
 import {bind as bytes} from "./packet.mjs";
 import {bind as wide} from "./wide-row.mjs";
-import type {TypedPlanSession,TypedWorker,Step} from "./typed-client.mjs";
+import {forecastFuel, type TypedPlanSession,type TypedWorker,type Step} from "./typed-client.mjs";
 declare const session: TypedPlanSession, worker: TypedWorker;
 const step = bind(session);
 const calls: Step[] = [step("checkout",30000n,true,5000n),step("move",10,-3)];
+forecastFuel(session.snapshot!,calls,{tickFuel:100n});
+forecastFuel(worker.plan!,2,{tickFuel:10n,caps:[5,5]});
 const packet: [Uint8Array] = bytes(worker)("ledger",new Uint8Array(5));
 const value: [bigint] = wide(worker)("wide",1n);`;
     const invalid = [
+        'forecastFuel(session.snapshot!,calls,{tickFuel:100})',
+        'forecastFuel(worker.plan!,calls,{tickFuel:10n})',
         'step("unknown",10,-3)', 'step("move",10)', 'step("move",10n,-3)',
         'step("checkout",30000,true,5000n)', 'step("checkout",30000n,1,5000n)',
         'bytes(worker)("ledger",1)', 'wide(worker)("wide",1)', 'bind(worker)'
