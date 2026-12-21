@@ -1,5 +1,6 @@
 const maxBytes = 65536;
 // End target constants
+import {packRows} from "./typed-batch.mjs";
 import {tickDeadline} from "./deadline.mjs";
 
 function freeze(obj) {
@@ -80,7 +81,11 @@ export class TypedWorker {
                 if (!data.result || data.failure) return finish(Error(data.failure || "invalid response"));
                 finish(null,data.result);
             };
-            try { worker.postMessage({id,op:action,args}); }
+            try {
+                const message = {id,op:action,args};
+                if (action==="batch") worker.postMessage(message,[args.buffer]);
+                else worker.postMessage(message);
+            }
             catch (err) { finish(err); }
         });
     }
@@ -121,7 +126,9 @@ export class TypedWorker {
         return report.committed ? report.events[0] : report.event;
     }
 
-    async tickMany(plan,rows,{signal,tickTimeoutMs,timeoutMs}={}) {
+    async tickMany(plan,rows,{signal,tickTimeoutMs,timeoutMs,batch=false}={}) {
+        if (typeof batch!=="boolean" || (batch && (tickTimeoutMs===undefined || timeoutMs!==undefined)))
+            throw TypeError("batch requires tickTimeoutMs and no per-call timeoutMs");
         const remaining = tickDeadline(tickTimeoutMs);
         if (!this.#live || this.#live.plan!==plan) throw Error("stale or unapproved plan");
         const cap = plan.limits.deadline_ms;
@@ -131,6 +138,13 @@ export class TypedWorker {
         const op = this.#begin(signal);
         const live = this.#live;
         try {
+            if (batch) {
+                const packed = packRows(plan.signature.params,rows,maxBytes);
+                const report = await this.#request(op,live.worker,"batch",packed,Math.min(cap,remaining()));
+                this.#check(op);
+                remaining();
+                return report;
+            }
             const inputs = rows.map(args=>{
                 if (!Array.isArray(args) || args.length!==plan.signature.params.length)
                     throw TypeError("invalid row");

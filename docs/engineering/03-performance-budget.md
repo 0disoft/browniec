@@ -1511,3 +1511,39 @@ five samples, 2500000 total Fuel and 5000 ms per call. It recommended
 four workers and 16384-row windows. This times native bulk calls only.
 It excludes input preparation and result comparisons, so its times cannot
 be substituted into the C driver table.
+
+## Typed Worker checkout batches on Ubuntu, SDK 3.43.0
+
+Ubuntu 26.04.1 LTS x86_64, Intel Core i5-12450H, headless Chrome
+159.0.8154.112, 2026-12-21. Web build.json SHA-256 values were
+`669cdeb08a875fea1fbe6cb3a545b7cbc8344f4b68c2fd4731961ccc31d47590`
+(3.42.0) and
+`bfc34ff388034c3409c2961286602011ffbfc3b4c0c580191cd1dda64ffcde45`
+(3.43.0). With both local candidates built, run three times.
+
+```sh
+node tools/web/verify.cjs --typed-baseline build/v342/candidate/web \
+  --sdk build/v343/candidate/native --web-dir build/v343/candidate/web
+```
+
+Each browser prepared the previous and current checkout sessions once in
+that order. Preparation includes first load and is sensitive to cache state.
+Each size used four warm-up pairs and 36 measured pairs with alternating
+order. Times in ms below show previous → current. Single is p95 of means
+over 100 ordinary tick calls per sample. Batch is p95 of one 1,000-row
+tickMany per sample, switching from 1,000 requests to one with batch enabled
+and a 1,000 ms tick deadline. The latter includes packing and result delivery.
+
+| Run | Prepare | Single | Batch | Batch reduction |
+| --- | --- | --- | --- | --- |
+| 1 | 63.5 → 42.4 | 0.137 → 0.122 | 110.5 → 7.4 | 93.3% |
+| 2 | 54.3 → 35.0 | 0.101 → 0.082 | 64.7 → 5.0 | 92.3% |
+| 3 | 61.0 → 38.5 | 0.116 → 0.106 | 62.2 → 4.8 | 92.3% |
+
+All three runs met the 30% reduction and 5% single regression thresholds.
+Batching remains opt-in because it requires a whole-tick deadline.
+Chrome verification checked 24,000 packed bytes for checkout and 13,000
+for 1,000 five-byte ledger rows, the exact 1 MiB transfer cap and rejection
+one byte above it. Caller buffers remain attached. Peak process memory and
+individual single-call tail latency were not measured. These results cover
+one Linux machine and browser, with no Windows or cross-browser claim.

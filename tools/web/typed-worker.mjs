@@ -1,3 +1,4 @@
+import {executeRows} from "./typed-batch.mjs";
 import {loadScalar} from "./scalar.mjs";
 
 const encoder = new TextEncoder();
@@ -59,15 +60,17 @@ async function approve({source,deployment:d,policy,run}) {
     const plan = vm.prepare(source,signature,run.limits.fuel,binary ? run.limits.input_bytes : undefined);
     requireValid(plan.status===0 && plan.bound>0 && plan.bound<=run.limits.fuel);
     execute = args=>vm.tick(plan,args);
+    batch = rows=>executeRows(rows,params,run.generation,execute,maxBytes);
     return {program_digest:program,deployment_digest:identity,generation:run.generation,
         signature,limits:run.limits,bound:plan.bound};
 }
 
-let execute;
+let execute, batch;
 self.onmessage = async ({data:{id,op,args}})=>{
     try {
         if (op==="prepare" && !execute) self.postMessage({id,result:await approve(args)});
         else if (op==="tick" && execute) self.postMessage({id,result:execute(args)});
+        else if (op==="batch" && batch) self.postMessage({id,result:batch(args)});
         else throw Error("invalid operation");
     } catch (err) {
         self.postMessage({id,failure:err instanceof WebAssembly.RuntimeError ? "Wasm trap" : "invalid approval or input"});

@@ -1,5 +1,6 @@
 // Ubuntu integration runner. Serve only the generated module and test assets.
 const {verifySingleWorker,measureSingleWorker} = require("./verify-single-worker.cjs");
+const {verifyTypedBatch,measureTypedBatch} = require("./verify-typed-batch.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const {execFileSync,spawnSync} = require("node:child_process");
@@ -20,7 +21,7 @@ const web = directory("--web-dir","build/web5");
 const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
-const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","deadline.mjs"];
+const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","typed-batch.mjs","deadline.mjs"];
 const files = new Set([...runtime,"movement-replay.mjs","movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
 for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
@@ -47,11 +48,14 @@ function nativeEvents() {
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
 const baseline = new Map();
-if (process.argv[2]==="--movement-baseline") {
+const typedBaseline = process.argv[2]==="--typed-baseline";
+if (typedBaseline || process.argv[2]==="--movement-baseline") {
     const dir = fs.realpathSync(process.argv[3]);
     const receipt = JSON.parse(fs.readFileSync(path.join(dir,"build.json")));
-    assert.equal(receipt.brownie,"3.37.0");
-    for (const name of ["fairyc.wasm","fairyc.mjs","movement.mjs","client.mjs","worker.mjs","deadline.mjs"]) {
+    assert.equal(receipt.brownie,typedBaseline ? "3.42.0" : "3.37.0");
+    for (const name of typedBaseline ?
+        ["typed-client.mjs","typed-worker.mjs","deadline.mjs","scalar.mjs","scalar.wasm"] :
+        ["fairyc.wasm","fairyc.mjs","movement.mjs","client.mjs","worker.mjs","deadline.mjs"]) {
         const data = fs.readFileSync(path.join(dir,name));
         assert.equal(digest(data),receipt.sha256[name]);
         baseline.set("baseline/"+name,data);
@@ -446,7 +450,7 @@ function approvalFixture(name, generation, ...limits) {
         const policy = json("policy.draft").policy;
         assert.equal(policy.generation,generation);
         assert.deepEqual(policy.capabilities,[]);
-        assert.equal(policy.limits.input_bytes,name==="ledger" ? 261 : 24);
+        assert.equal(policy.limits.input_bytes,name==="ledger" ? 261 : name==="move_x_v1" ? 16 : 24);
         assert.equal(policy.limits.deadline_ms,1000);
         return {source:read(name+".brc").toString(),deployment,policy,run};
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
@@ -638,7 +642,9 @@ async function main() {
         const page = await browser.newPage();
         await page.goto("http://127.0.0.1:"+server.address().port);
         if (baseline.size) {
-            const measurements = await page.evaluate(measureSingleWorker);
+            const measurements = typedBaseline ?
+                await page.evaluate(measureTypedBatch,approvalFixture("checkout",7)) :
+                await page.evaluate(measureSingleWorker);
             console.log(JSON.stringify({chrome:browser.version(),cpu:os.cpus()[0].model,measurements}));
             return;
         }
@@ -660,6 +666,9 @@ async function main() {
         }
         const singleWorker = await page.evaluate(verifySingleWorker);
         replayMovementCases(await page.evaluate(captureMovementCases));
+        const typedBatch = await page.evaluate(verifyTypedBatch,{move:approvalFixture("move_x_v1",5),
+            checkout:approvalFixture("checkout",7),
+            ledger:approvalFixture("ledger",9,"--input-bytes","261")});
         const fixtures = preflightFixtures();
         await page.evaluate(verifyPreflight,fixtures);
         await page.evaluate(verifyTyped,{checkout:approvalFixture("checkout",7),
@@ -668,7 +677,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

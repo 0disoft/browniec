@@ -1,10 +1,41 @@
-# Brownie C 3.42.0 experimental browser SDK
+# Brownie C 3.43.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.43 · Ordered typed batches
+
+Serve typed-batch.mjs with both Worker modules. With an approved checkout
+plan, opt in to one Worker request for a tick.
+
+```js
+const rows = Array.from({length:1000}, () => [30000n, true, 1000n]);
+const report = await session.tickMany(plan, rows, {batch:true, tickTimeoutMs:500});
+if (report.committed) publish(report.events);
+else handleStop(report.index, report.event);
+```
+
+Batch mode requires tickTimeoutMs (1–60000) and rejects per-call timeoutMs.
+The total deadline includes packing and publication. The run deadline also
+caps the single Worker request. Fuel resets on each row. The first failed,
+trapped or denied row stops execution and discards all earlier results.
+Cancellation or timeout in flight terminates the Worker. Recovery does not
+replay inputs. Omit batch to retain the original per-row request behavior.
+
+Use 1–4096 rows. The packed input limit is 1 MiB including metadata.
+Scalars occupy 8 little-endian bytes each. Binary rows use one pair of
+little-endian u32 values (absolute offset and length) followed by a shared
+payload area. Each packet is at most 65536 bytes. The sum is checked
+before copying packet data. Oversized requests fail locally. Split them
+explicitly only if independent commits are acceptable.
+
+The caller retains the original fixed buffers and may reuse them as soon
+as tickMany returns its promise. Only the private staging buffer transfers.
+The limit excludes caller storage, result objects, JS bookkeeping and the
+existing per-row Wasm input area.
 
 ## 3.42 · Static compatibility
 

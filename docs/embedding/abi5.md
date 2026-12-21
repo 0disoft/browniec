@@ -1,4 +1,10 @@
-# Brownie C 3.42.0 rule SDK
+# Brownie C 3.43.0 rule SDK
+
+## Typed Worker batches in 3.43
+
+The optional web SDK accepts a single request for an ordered set of typed
+rows. See the web guide for the total deadline and packed input limit.
+The Linux ABI, approval documents and per-row Fuel model are unchanged.
 
 ## Typed Worker preflight in 3.42
 
