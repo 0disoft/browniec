@@ -106,7 +106,7 @@ function snapshotCases(sdk) {
                     [{code:"payload_limit",index:4095,plan:"ledger"}]);
             }
         }
-        return {cases,bundles};
+        return {cases,bundles,modules:require("./verify-inputs.cjs").generateInputs(sdk,dir,bundles)};
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
 

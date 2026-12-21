@@ -213,3 +213,48 @@ def inspect_snapshot(doc, spec, resolve, cell_bytes):
         return stop(failures[key], None, key)
     result.update(compatible=True, status="platform_check_required")
     return output()
+
+
+def emit_worker(report, output):
+    """Write a typed factory for a compatible, reviewed snapshot, without input data."""
+    import json
+
+    if output.suffix != ".mjs":
+        raise ValueError("expected --emit-worker PATH.mjs")
+    types = {"i32": "number", "i64": "bigint", "u64": "bigint",
+             "bool": "boolean", "bytes": "Uint8Array"}
+    session = report["mode"] == "session"
+    host = "TypedPlanSession" if session else "TypedWorker"
+    plans = []
+    overloads = []
+    for key, plan in sorted(report["plans"].items()):
+        params = [[field["name"], field["type"]] for field in plan["inputs"]]
+        plans.append([key, plan["deployment_digest"], plan["program_digest"],
+                      plan["rule"], params, plan["output"]])
+        cells = ", ".join(f"arg_{name}: {types[kind]}" for name, kind in params)
+        args = f"[{cells}]"
+        result = args
+        if session:
+            result = (f'{{key: "{key}"; args: {args}; '
+                      'generation: number; snapshot: number}')
+        overloads.append(f'    (key: "{key}", ...args: {args}): {result};')
+    module = (
+        'import {bindInputs} from "./typed-inputs.mjs";\n'
+        f'const plans = {json.dumps(plans, indent=2)};\n'
+        f'export function bind(worker) {{ return bindInputs(worker, plans, {json.dumps(session)}); }}\n'
+    )
+    declaration = (
+        f'import type {{{host}}} from "./typed-client.mjs";\n'
+        f'export function bind(worker: {host}): {{\n'
+        + "\n".join(overloads) + "\n};\n"
+    )
+    created = []
+    try:
+        for path, text in ((output.with_suffix(".d.mts"), declaration), (output, module)):
+            with path.open("x", encoding="utf-8") as stream:
+                created.append(path)
+                stream.write(text)
+    except BaseException:
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise

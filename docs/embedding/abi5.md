@@ -1,4 +1,4 @@
-# Brownie C 3.61.0 rule SDK
+# Brownie C 3.62.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1953,6 +1953,14 @@ trace.first_difference and trace.changes. Only --trace --show-values
 includes values in the trace. A deferred step has no guest event, and
 a terminated Worker has no deterministic replay. Preserve its diagnostics
 separately. Never rerun a live tick to obtain a recording.
+
+## 3.62 · Typed Worker input builders
+
+Add `--emit-worker calls.mjs` to a successful typed Worker snapshot preflight
+to create calls.mjs and calls.d.mts. Place both beside the web SDK modules
+in your application. Existing files are preserved. See the
+[Worker example](../engineering/abi5-web.md#generated-inputs) for binding
+the generated factory to the current approval.
 
 ## 3.61 · Worker request limits
 

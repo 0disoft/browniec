@@ -1,9 +1,9 @@
 ---
 title: 第一个 v3 规则
-description: 构建 Brownie C 3.61.0(ABI 5) SDK，并使用 check、analyze 与 limits 检查 v3 规则。
+description: 构建 Brownie C 3.62.0(ABI 5) SDK，并使用 check、analyze 与 limits 检查 v3 规则。
 ---
 
-Brownie C 3.61.0（`ABI 5`）使用不含分号与 `module main;` 的 v3 规则语法（`rule 名称(...): 类型 { ... }`）。请先参考[安装与环境准备](../../start/installation/)在 Linux AMD64 上构建 SDK。
+Brownie C 3.62.0（`ABI 5`）使用不含分号与 `module main;` 的 v3 规则语法（`rule 名称(...): 类型 { ... }`）。请先参考[安装与环境准备](../../start/installation/)在 Linux AMD64 上构建 SDK。
 
 ## 1. 检查标量规则（`examples/v3/checkout.brc`）
 

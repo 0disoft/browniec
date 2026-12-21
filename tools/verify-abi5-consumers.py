@@ -44,6 +44,7 @@ MODULES = (
     "policy.schema.json",
     "typed-worker.mjs",
     "typed-batch.mjs",
+    "typed-inputs.mjs",
     "typed-cells.mjs",
     "scalar.mjs",
     "scalar.wasm",

@@ -1285,7 +1285,7 @@ def preflight(lib, api, stack, args):
     target = spec["targets"][args.target]
     if args.snapshot is not None:
         document, _, _ = replay_runtime(lib, api, stack)
-        from worker_snapshot import inspect_snapshot
+        from worker_snapshot import emit_worker, inspect_snapshot
 
         def resolve(key):
             folder = args.project / key
@@ -1294,9 +1294,13 @@ def preflight(lib, api, stack, args):
             check = worker_preflight(meta, target, spec["interfaces"][target["interface"]])
             return meta, check
 
-        return inspect_snapshot(
+        report = inspect_snapshot(
             document(args.snapshot), spec, resolve, CONTRACT["input"]["scalar_cell_bytes"]
         )
+        if args.emit_worker is not None and report["compatible"]:
+            emit_worker(report, args.emit_worker)
+        return report
+    require(args.emit_worker is None, "--emit-worker requires --snapshot")
     try:
         meta, _, _ = prepared(lib, api, stack, args.project, False, False)
     except StaleDeployment as exc:
@@ -1752,6 +1756,8 @@ def main():
     check.add_argument("project", metavar="PREPARED", type=Path)
     check.add_argument("--target", choices=["typed-worker"], required=True)
     check.add_argument("--snapshot", type=Path, help="check a Worker request against PREPARED/<key>")
+    check.add_argument("--emit-worker", type=Path, metavar="PATH.mjs",
+                       help="generate Worker input builders and .d.mts for a compatible snapshot")
     check.add_argument("--json", action="store_true")
     for action in ("tick-record", "tick-replay"):
         tick = commands.add_parser(action, help="record or compare a selected offline tick")

@@ -1,10 +1,53 @@
-# Brownie C 3.61.0 experimental browser SDK
+# Brownie C 3.62.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## Generated inputs
+
+In 3.62 the CLI can generate a JavaScript factory and a TypeScript declaration
+from the reviewed plans of a compatible snapshot. Run this in a writable
+application directory containing a copy of the web SDK, including
+typed-inputs.mjs and typed-client.d.mts. Keep the SDK installation immutable.
+
+```sh
+brownie preflight ./prepared --target typed-worker --snapshot request.json --emit-worker calls.mjs --json
+```
+
+Both calls.mjs and calls.d.mts must be new files. Incompatible requests
+produce no bindings. The generated module contains signatures and digests,
+without request values, grants or generation numbers. Approval is still required.
+For a session snapshot with keys move and checkout, use the reviewed bundles
+from the same prepared directories.
+
+```js
+import {bind} from "./calls.mjs";
+import {TypedPlanSession} from "./typed-client.mjs";
+
+export async function run(move, checkout, generation, tickFuel) {
+    const worker = new TypedPlanSession();
+    try {
+        const snapshot = await worker.prepare({generation, plans:[
+            {key:"move",bundle:move}, {key:"checkout",bundle:checkout}
+        ]});
+        const step = bind(worker);
+        return await worker.tick(snapshot, [
+            step("move",10,-3), step("checkout",30000n,true,5000n)
+        ], {tickFuel,tickTimeoutMs:1000});
+    } finally { worker.close(); }
+}
+```
+
+For rows, batch and fuelBatch, bind a prepared TypedWorker. The factory
+returns an argument tuple for tick or tickMany. For example, with key
+ledger, use `bind(worker)("ledger", packet)` with a fixed Uint8Array.
+The byte view shares the caller's storage until submitted. Use bigint
+for i64 and u64. Integer widths, policy ranges and packet sizes are checked
+when constructing inputs. Rebind after approval or recovery and regenerate
+after a deployment change. Existing direct calls remain supported.
 
 ## 3.61 · Shared typed Worker limits
 
