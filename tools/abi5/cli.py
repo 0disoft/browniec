@@ -820,23 +820,7 @@ def scalar_ranges(obj, dep):
     return ranges
 
 
-def explain(lib, im, d, report, path, dep, ranges=None):
-    table = AnalysisV3.query(lib)
-    result = Report()
-    nodes = (Context * d.instructions)()
-    require(
-        table.analyze_ranges(
-            im,
-            report["input_bytes"],
-            ranges,
-            len(ranges) if ranges is not None else 0,
-            c.byref(result),
-            nodes,
-            len(nodes),
-        )
-        == 0,
-        "analysis failed",
-    )
+def explain(result, nodes, report, path, dep):
     details = result.summary
     src = read(path.parent / dep["project"]["source"])
     require(
@@ -914,7 +898,7 @@ def explain(lib, im, d, report, path, dep, ranges=None):
     }
 
 
-def analyze(lib, im, d, n, ranges=None):
+def analyze(lib, im, d, n, ranges=None, *, explain_for=None):
     if n is None:
         n = (
             CAPS["input_bytes"]
@@ -922,7 +906,9 @@ def analyze(lib, im, d, n, ranges=None):
             else CELL_BYTES * d.count
         )
     require(0 <= n <= CAPS["input_bytes"], "invalid input size")
-    if ranges is None:
+    result = None
+    nodes = None
+    if ranges is None and explain_for is None:
         proof = Proof()
         require(
             Analysis.query(lib).analyze(im, n, c.byref(proof)) == 0,
@@ -930,12 +916,22 @@ def analyze(lib, im, d, n, ranges=None):
         )
     else:
         result = Report()
+        if explain_for is not None:
+            nodes = (Context * d.instructions)()
         require(
             AnalysisV3.query(lib).analyze_ranges(
-                im, n, ranges, len(ranges), c.byref(result), None, 0
+                im,
+                n,
+                ranges,
+                len(ranges) if ranges is not None else 0,
+                c.byref(result),
+                nodes,
+                d.instructions if nodes is not None else 0,
             )
             == 0,
-            "invalid range or input size",
+            "invalid range or input size"
+            if ranges is not None
+            else "input size mismatch",
         )
         proof = result.summary.proof
     report = {field[0]: getattr(proof, field[0]) for field in Proof._fields_}
@@ -944,6 +940,8 @@ def analyze(lib, im, d, n, ranges=None):
     if proof.fuel_upper in status:
         report["fuel_upper"] = None
     report["input_bytes"] = n
+    if explain_for is not None:
+        report["explanation"] = explain(result, nodes, report, *explain_for)
     return report
 
 
@@ -996,22 +994,119 @@ def init_project(api, folder, template):
     return {"project": str(folder / "project.json"), "template": template or "identity"}
 
 
+def preparation_limits(d, report, requested, deadline, *, require_proof=False, draft=False):
+    require(report["input_bytes"] > 0 or not d.count, "expected positive input limit")
+    upper = report["fuel_upper"]
+    fuel = upper if requested is None else requested
+    fits = None if upper is None else fuel >= upper
+    if report["status"] == "over_budget":
+        fits = False
+    if require_proof:
+        require(fits is True, "proof does not fit fuel budget")
+    if draft:
+        require(fuel is not None, "unproven budget: supply --fuel for review")
+    require(
+        (fuel is None or 1 <= fuel <= CAPS["fuel"])
+        and 1 <= deadline <= CAPS["deadline_ms"],
+        "invalid limits",
+    )
+    return fuel, fits
+
+
+def limit_options(arg):
+    if arg.lstrip().startswith("{"):
+        require(len(arg.encode()) <= SOURCE_MAX, "input too large")
+        options = json.loads(arg, object_pairs_hook=unique)
+    else:
+        options = load(Path(arg))
+    require(
+        options.keys() <= {"input_bytes", "ranges", "fuel", "deadline_ms"},
+        "unexpected limit field",
+    )
+    for key, value in options.items():
+        require(type(value) is (dict if key == "ranges" else int), f"invalid {key}")
+    return options
+
+
+def limit_case(lib, im, d, dep, args, options):
+    constraints = options.get("ranges")
+    ranges = scalar_ranges(constraints, dep) if constraints is not None else None
+    report = analyze(
+        lib, im, d, options.get("input_bytes"), ranges, explain_for=(args.project, dep)
+    )
+    deadline = options.get("deadline_ms", 1000)
+    fuel, fits = preparation_limits(d, report, options.get("fuel"), deadline)
+    upper = report["fuel_upper"]
+    explanation = report["explanation"]
+    # A fallback or multiple unresolved loops cannot identify one cause.
+    roots = explanation["unbounded_ranges"]
+    location = None
+    if (
+        report["status"] == "unknown"
+        and len(roots) == 1
+        and not explanation["fallbacks"]
+    ):
+        location = roots[0]
+    reason = explanation["reason"]
+    if upper is not None and not fits:
+        reason = "REQUESTED_FUEL_TOO_LOW"
+    case = {
+        "input_bytes": report["input_bytes"],
+        "ranges": constraints or {},
+        "deadline_ms": deadline,
+        "requested_fuel": options.get("fuel"),
+        "effective_fuel": fuel,
+        "status": report["status"],
+        "fuel_upper": upper,
+        "fits_fuel": fits,
+        "first_limit": reason,
+        "location": location,
+        "fallbacks": explanation["fallbacks"],
+    }
+    if args.explain:
+        case["explanation"] = explanation
+    return case
+
+
+def compare_limits(lib, im, d, dep, args):
+    require(
+        args.input_bytes is None and args.ranges is None,
+        "set input_bytes and ranges inside the comparison options",
+    )
+    cases = []
+    for side, arg in zip(("before", "after"), args.compare_limits, strict=True):
+        try:
+            cases.append(limit_case(lib, im, d, dep, args, limit_options(arg)))
+        except (ValueError, OverflowError, OSError, RecursionError) as exc:
+            raise ValueError(f"{side}: {exc}") from exc
+    before, after = cases
+    old, new = before["ranges"], after["ranges"]
+    a, b = before["fuel_upper"], after["fuel_upper"]
+    return {
+        "schema": "brownie.limit-comparison/1",
+        "rule": dep["rule"],
+        "program_digest": dep["program_digest"],
+        "cost_model": dep["cost_model"],
+        "before": before,
+        "after": after,
+        "input_bytes_delta": after["input_bytes"] - before["input_bytes"],
+        "range_changes": {
+            name: {"before": old.get(name), "after": new.get(name)}
+            for name in sorted(old.keys() | new.keys())
+            if old.get(name) != new.get(name)
+        },
+        "fuel_upper_delta": b - a if a is not None and b is not None else None,
+    }
+
+
 def prepare(lib, im, d, dep, args):
     constraints = load(args.ranges) if args.ranges else None
     ranges = scalar_ranges(constraints, dep) if args.ranges else None
     report = analyze(lib, im, d, args.input_bytes, ranges)
     n = report["input_bytes"]
-    require(n > 0 or not d.count, "expected positive input limit")
-    fuel = args.fuel if args.fuel is not None else report["fuel_upper"]
-    if args.require_proof or args.ranges:
-        require(
-            report["fuel_upper"] is not None and fuel >= report["fuel_upper"],
-            "proof does not fit fuel budget",
-        )
-    require(fuel is not None, "unproven budget: supply --fuel for review")
-    require(
-        1 <= fuel <= CAPS["fuel"] and 1 <= args.deadline_ms <= CAPS["deadline_ms"],
-        "invalid limits",
+    fuel, _ = preparation_limits(
+        d, report, args.fuel, args.deadline_ms,
+        require_proof=args.require_proof or ranges is not None, draft=True,
     )
     require(1 <= args.generation < 2**64, "invalid generation")
     run = {
@@ -1333,12 +1428,21 @@ def invoke(lib, api, stack, args):
     if args.command == "prepare":
         return prepare(lib, im, d, dep, args)
     if args.command == "analyze":
+        if args.compare_limits:
+            return compare_limits(lib, im, d, dep, args)
         ranges = scalar_ranges(load(args.ranges), dep) if args.ranges else None
-        report = dict(analyze(lib, im, d, args.input_bytes, ranges), rule=dep["rule"])
-        if args.explain:
-            report["explanation"] = explain(
-                lib, im, d, report, args.project, dep, ranges
-            )
+        report = analyze(
+            lib,
+            im,
+            d,
+            args.input_bytes,
+            ranges,
+            explain_for=(args.project, dep) if args.explain else None,
+        )
+        details = report.pop("explanation", None)
+        report["rule"] = dep["rule"]
+        if details is not None:
+            report["explanation"] = details
         return report
     if args.command == "inspect":
         if args.layouts:
@@ -1454,6 +1558,12 @@ def main():
             cmd.add_argument("--template", choices=("shipping", "checkout", "ledger"))
         if name == "analyze":
             cmd.add_argument("--explain", action="store_true")
+            cmd.add_argument(
+                "--compare-limits",
+                nargs=2,
+                metavar=("BEFORE", "AFTER"),
+                help="compare two JSON objects or files (input_bytes, ranges, fuel, deadline_ms)",
+            )
         if name in ("prepare", "run", "stream", "pipeline"):
             cmd.add_argument("--require-proof", action="store_true")
         if name == "prepare":

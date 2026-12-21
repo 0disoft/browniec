@@ -1,4 +1,4 @@
-# Brownie C 3.31.0 experimental browser SDK
+# Brownie C 3.32.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 source in a browser. The compiler, verifier, Fuel analysis and VM share one

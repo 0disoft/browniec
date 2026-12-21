@@ -1,4 +1,4 @@
-# Brownie C 3.31.0 rule SDK
+# Brownie C 3.32.0 rule SDK
 
 The experimental web companion is built separately on Ubuntu with
 `python3 -B tools/web/build.py` after the native SDK. It supports trusted
@@ -29,6 +29,41 @@ The repository launcher uses the same SDK command as bin/brownie.
 The verifier uses GCC, Cargo, Python jsonschema and referencing. The
 legacy fairy.toml still builds the separate 0.73 CLI. Keep the 2.5 SDK
 installed under its own prefix for existing deployments.
+
+## Compare input limits and Fuel in 3.32
+
+Run the following from the repository root. In the relocated SDK use
+`bin/brownie` and the files under `examples/`.
+
+```sh
+./brownie analyze examples/v3/ledger.brc --compare-limits '{}' '{"input_bytes":261}'
+./brownie analyze examples/v3/checkout.brc --compare-limits '{"fuel":29}' '{"fuel":28}'
+./brownie analyze examples/v3/checkout.brc --compare-limits '{}' '{"ranges":{"subtotal":{"min":0,"max":30000}}}' --explain
+```
+
+Each operand is an inline JSON object or a path to one. Both are independent.
+Optional fields are input_bytes, fuel, deadline_ms and ranges (the same
+inclusive field map as prepare --ranges). Omitted limits use prepare defaults,
+including a 1000 ms deadline and the proven Fuel upper bound when available.
+Put both input limits inside the objects. Separate --input-bytes and --ranges
+are rejected. One compiled rule is analyzed twice. This command never runs
+the rule, writes a policy or grants approval.
+
+The brownie.limit-comparison/1 report subtracts before from after.
+range_changes lists changed explicit constraints. A missing constraint
+is null. The ledger bound drops from 32806 to 2122, but the smaller limit
+also rejects packets above 261 bytes before the rule can inspect them.
+This is a change in accepted inputs, not a measured speedup.
+
+fits_fuel describes proof coverage only. It does not predict wall time.
+For checkout the bound stays at 29 and requesting 28 yields false with
+first_limit REQUESTED_FUEL_TOO_LOW. FUEL_LIMIT_EXCEEDED means the proof
+exceeds the SDK ceiling. UNPROVEN_RANGE gives null coverage. A missing
+numeric bound makes fuel_upper_delta null. location is reported only for
+one unresolved range without specialization fallback. Check fallbacks and
+use --explain for the full call paths on both sides. Nested costs overlap.
+A valid comparison exits 0 even for an insufficient budget. Invalid settings
+exit 2 and identify the rejected side.
 
 ## Fixed-width arithmetic and Fuel in 3.27
 

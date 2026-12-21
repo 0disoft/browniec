@@ -711,6 +711,10 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         )
         bound = analyze("test", 8)
         assert bound["status"] == status and bound["fuel_upper"] is None
+        if status == "over_budget":
+            high = call("analyze", "test.brc", "--compare-limits", "{}", '{"fuel":16000000}')
+            assert high["after"]["first_limit"] == "FUEL_LIMIT_EXCEEDED"
+            assert high["after"]["fits_fuel"] is False and high["fuel_upper_delta"] is None
     for kind, expr, want in [
         ("index", "count(x, 5)", 2),
         ("index", "find(x, 2)", 1),
@@ -879,6 +883,41 @@ runpy.run_path(sys.argv[0], run_name='__main__')
     assert saturated["explanation"]["specializations"] == 256
     assert saturated["explanation"]["fallbacks"] == 4
     print("PASS helper contexts, call paths, range approval and conservative fallback")
+
+    save("restricted.json", {"input_bytes": 261, "deadline_ms": 500})
+    baseline_files = set(work.iterdir())
+    limits = call("analyze", "ledger.json", "--compare-limits", "{}", "restricted.json", "--explain")
+    assert limits["schema"] == "brownie.limit-comparison/1"
+    assert limits["before"]["explanation"] == full["explanation"]
+    assert limits["before"]["fuel_upper"] == 32806
+    assert limits["after"]["fuel_upper"] == 2122
+    assert limits["input_bytes_delta"] == 261 - 1048576
+    assert limits["fuel_upper_delta"] == -30684 and limits["after"]["deadline_ms"] == 500
+    assert limits["after"]["effective_fuel"] == 2122
+    budget = call("analyze", "checkout.brc", "--compare-limits", '{"fuel":29}', '{"fuel":28}')
+    assert budget["fuel_upper_delta"] == 0 and budget["before"]["fuel_upper"] == 29
+    assert budget["before"]["fits_fuel"] is True and budget["before"]["first_limit"] is None
+    assert budget["after"]["fits_fuel"] is False
+    assert budget["after"]["first_limit"] == "REQUESTED_FUEL_TOO_LOW"
+    assert "explanation" not in budget["before"]
+    change = call("analyze", "walk.brc", "--compare-limits", '{"fuel":115}',
+                  '{"ranges":{"n":{"min":1,"max":7}},"fuel":115}', "--explain")
+    assert change["before"]["location"] == cause
+    assert change["before"]["fits_fuel"] is None and change["fuel_upper_delta"] is None
+    assert change["before"]["first_limit"] == "UNPROVEN_RANGE"
+    assert change["after"]["fits_fuel"] is True and change["after"]["fuel_upper"] == 115
+    assert change["after"]["explanation"] == bounded["explanation"]
+    assert change["range_changes"] == {"n": {"before": None, "after": {"min": 1, "max": 7}}}
+    fallback = call("analyze", "fanout.brc", "--compare-limits", "{}", "{}")
+    assert fallback["after"]["fallbacks"] == 4 and fallback["after"]["location"] is None
+    for invalid in ['{"fuel":true}', '{"fuel":0}', '{"fuel":16000001}', '{"x":3}',
+                    '{"deadline_ms":60001}', '{"input_bytes":7}', '{"fuel":1,"fuel":2}',
+                    '{"ranges":null}', '{"ranges":{"n":{"min":3,"max":1}}}']:
+        call("analyze", "walk.brc", "--compare-limits", "{}", invalid, reject=True)
+    call("analyze", "ledger.brc", "--compare-limits", '{"input_bytes":0}', "{}", reject=True)
+    call("analyze", "ledger.brc", "--compare-limits", "{}", "{}", "--input-bytes", "261", reject=True)
+    assert set(work.iterdir()) == baseline_files
+    print("PASS limit comparison, draft-free analysis, unknown bounds and fallback attribution")
 
     strict = prepare("ledger", full["fuel_upper"])
     (work / "row").write_bytes(maximum)

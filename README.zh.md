@@ -4,16 +4,17 @@
 
 Brownie C（`.brc`）是一门使用 Fairy C 实现的嵌入式规则与字节转换语言及有界字节码虚拟机（VM）。程序在执行前经过静态检查，并在显式的 Fuel 操作预算内运行，不包含垃圾回收、浮点运算以及默认的文件或网络访问。
 
-[3.31.0 SDK 指南（ABI 5）](docs/embedding/abi5.md) ·
+[3.32.0 SDK 指南（ABI 5）](docs/embedding/abi5.md) ·
 [语言指南](tools/abi5/spec/language.md) ·
 [语法](tools/abi5/grammar.ebnf) ·
 [文档站点](docs-site/src/content/docs/zh/index.md) ·
 [发布版本](https://github.com/0disoft/browniec/releases)
 
-## 当前版本：Brownie C 3.31.0（ABI 5）
+## 当前版本：Brownie C 3.32.0（ABI 5）
 
-当前开发主线是面向 Linux AMD64 的 **Brownie C 3.31.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** 工具链（`toolchain.json`）构建。
+当前开发主线是面向 Linux AMD64 的 **Brownie C 3.32.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** 工具链（`toolchain.json`）构建。
 
+- [比较两组输入限制与 Fuel 预算是否满足证明上限 (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`
 - [实验性浏览器 SDK（3.28–3.30）、Worker 恢复与有序批处理](docs/engineering/abi5-web.md)
 - **规则路由与部署对比（3.14）**：支持规则快照的暂存、发布与重新审批回滚，并可对准备目录执行 `diff` / `compare`（[详情](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)）。
 - **原生流水线与可恢复流（3.13）**：支持 `2`–`8` 阶段类型化流水线和带可选共享超时（3.8）的可恢复分帧流（[详情](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)）。
@@ -85,7 +86,7 @@ python3 -B tools/build-abi5.py
 ## 遗留 CLI 与语言（`browniec` 0.73 / ABI 2）
 
 > [!NOTE]
-> 根目录 `fairy.toml`、早期示例（`examples/*.brc`）与 `browniec` CLI 仍保留在独立的遗留 `brownie.safe/0.3` / `0.73` 分支（与 `brownie` 3.31.0 / ABI 5 分离）。[文档站点](docs-site/src/content/docs/zh/index.md)现已同时包含 v3（ABI 5）与遗留章节。
+> 根目录 `fairy.toml`、早期示例（`examples/*.brc`）与 `browniec` CLI 仍保留在独立的遗留 `brownie.safe/0.3` / `0.73` 分支（与 `brownie` 3.32.0 / ABI 5 分离）。[文档站点](docs-site/src/content/docs/zh/index.md)现已同时包含 v3（ABI 5）与遗留章节。
 
 ### 概览
 
@@ -170,7 +171,7 @@ fn i32 evaluate(i32 order_total) {
 
 | 主题 | 文档 |
 | --- | --- |
-| 当前 3.31.0 SDK 与语言 | [ABI 5 指南](docs/embedding/abi5.md) · [语言指南](tools/abi5/spec/language.md) · [语法](tools/abi5/grammar.ebnf) · [v3 示例](examples/v3) |
+| 当前 3.32.0 SDK 与语言 | [ABI 5 指南](docs/embedding/abi5.md) · [语言指南](tools/abi5/spec/language.md) · [语法](tools/abi5/grammar.ebnf) · [v3 示例](examples/v3) |
 | 旧版 SDK | [ABI 4 指南](docs/embedding/abi4.md) · [ABI 3 指南](docs/embedding/abi3.md) |
 | 文档站点 | [docs-site](docs-site/src/content/docs/zh/index.md) · [v0.39.0 发布说明](docs/ops/releases/v0.39.0.md) |
 | 架构与信任边界 | [ARCHITECTURE.md](ARCHITECTURE.md) · [产品规格](docs/product/02-spec.md) · [设计基线](docs/design-baseline.md) |
