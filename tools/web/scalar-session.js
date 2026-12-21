@@ -82,7 +82,20 @@ async function openModule(module) {
         return active;
     }
 
+    const deferred = plan=>({generation:plan.generation,output,outcome:"deferred",
+        value:null,error:null,reason:null,offset:null,fuel_used:0});
+
+    function tickCapped(plan,args,cap) {
+        if (!Number.isInteger(cap) || cap<0 || cap>0xffffffff)
+            throw RangeError("expected a u32 Fuel cap");
+        return execute(plan,args,cap);
+    }
+
     function tick(plan,args) {
+        return execute(plan,args);
+    }
+
+    function execute(plan,args,cap) {
         if (!active || active !== plan) throw Error("stale or unapproved plan");
         if (!Array.isArray(args) || args.length !== kinds.length) throw TypeError("wrong cell count");
         if (kinds[0] === "bytes") {
@@ -94,7 +107,10 @@ async function openModule(module) {
             const size = byteLength.call(input);
             if (active !== plan) throw Error("stale or unapproved plan");
             if (size <= plan.inputBytes) buffer.set(input);
-            const status = e.bytes_tick(plan.generation,Math.min(size,bytesCapacity+1));
+            const length = Math.min(size,bytesCapacity+1);
+            const status = cap===undefined ? e.bytes_tick(plan.generation,length) :
+                e.bytes_tick_capped(plan.generation,length,cap);
+            if (status===8) return deferred(plan);
             if (status === 4 && size > plan.inputBytes)
                 return {generation:plan.generation,output,outcome:"denied",value:null,
                     error:status,reason:null,offset:null,fuel_used:null};
@@ -105,7 +121,9 @@ async function openModule(module) {
         if (active !== plan) throw Error("stale or unapproved plan");
         const view = new DataView(e.memory.buffer,staging,cells.length*8);
         cells.forEach((cell,i)=>writeCell(view,i*8,kinds[i],cell));
-        const status = e.scalar_tick(plan.generation,cells.length);
+        const status = cap===undefined ? e.scalar_tick(plan.generation,cells.length) :
+            e.scalar_tick_capped(plan.generation,cells.length,cap);
+        if (status===8) return deferred(plan);
         if (status===4 && e.fairy_event(4)===4)
             return {generation:plan.generation,output,outcome:"denied",value:null,
                 error:status,reason:null,offset:null,fuel_used:null};
@@ -121,7 +139,7 @@ async function openModule(module) {
         const value = error ? null : decodeCell(output,bits);
         return {generation:plan.generation,output,outcome,value,error,reason,offset,fuel_used:e.fairy_event(2)>>>0};
     }
-    return Object.freeze({prepare,tick,bytesCapacity});
+    return Object.freeze({prepare,tick,tickCapped,bytesCapacity});
 }
 
 export function loadScalar() { return load(); }

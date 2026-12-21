@@ -111,6 +111,8 @@ def fingerprint():
         *sorted((TOOLS / "abi5/spec").glob("*.json")),
         TOOLS / "build-abi5.py",
         TOOLS / "web/cells.c",
+        TOOLS / "web/scalar.c",
+        TOOLS / "web/scalar-session.js",
         TOOLS / "abi5/cell_codec.h",
         *sorted((ROOT / "schemas").glob("v[45]/*.json")),
         TOOLS / "verify-abi5.py",

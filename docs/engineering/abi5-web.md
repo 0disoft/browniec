@@ -1,10 +1,53 @@
-# Brownie C 3.51.0 experimental browser SDK
+# Brownie C 3.52.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.52 · Per-call Fuel limits in direct Wasm
+
+Use `tickCapped(plan, args, cap)` on a direct scalar session. The cap
+must be a JavaScript Number integer from 0 to 4,294,967,295. The
+uncapped `tick(plan, args)` continues to use the approved Fuel grant.
+Serve scalar.mjs and scalar.wasm from the same build. The loader checks
+for both new exports and rejects older modules without them.
+
+```js
+import {loadScalar} from "./scalar.mjs";
+const vm = await loadScalar();
+const source = await (await fetch("./checkout.brc")).text();
+const plan = vm.prepare(source, {
+    rule: "checkout", output: "i64",
+    params: [["subtotal","i64"],["member","bool"],["coupon","i64"]]
+}, 1000);
+if (plan.status) throw Error("checkout approval failed");
+const args = [30000n,false,0n];
+const short = vm.tickCapped(plan,args,28); // deferred, zero Fuel spent
+const ok = vm.tickCapped(plan,args,29); // returns 30000n, spends 18
+```
+
+The adapter validates the active plan and inputs, including approved
+integer ranges and byte length. Then it takes the smaller of the cap and
+the plan grant. If that amount is below the proven bound, the call returns
+`outcome: "deferred"` with fuel_used 0 and null value, error, reason and
+offset. This is distinct from a denied input or a guest trap. The plan
+remains active. Admitted calls use the effective Fuel limit for this call
+only. The synchronous VM keeps its logical polling guard. It does not
+convert elapsed time to Fuel or change Worker timeouts.
+
+The raw exports `scalar_tick_capped(generation, count, cap)` and
+`bytes_tick_capped(generation, size, cap)` accept u32 arguments. Status 8
+means deferred and clears all six event words. This host status is separate
+from the guest error field. The original two-argument exports remain
+available. No shared tick budget is applied by TypedWorker in this version.
+
+To count VM entries, pass `--verify-fuel` to tools/web/build.py when
+building a fresh candidate. The build runs tools/web/verify-fuel-entry.cjs
+against a second, disposable Wasm module. Only the uninstrumented module
+is packaged. The normal browser verifier checks capped results against
+the original calls and verifies that both probe exports are absent.
 
 ## Tick Fuel baseline in 3.51
 

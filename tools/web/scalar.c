@@ -118,10 +118,25 @@ static int canonical(uint32_t tag, int64_t value) {
     return tag == I64 || tag == U64;
 }
 
-static uint32_t execute_plan(const Plan *p, const uint8_t *data, uint32_t size) {
+// Separate from host errors and the movement adapter's RULE_STOP.
+enum { FUEL_DEFERRED = 8 };
+
+#ifdef BC5_VERIFY_FUEL
+static uint32_t entries, last_fuel;
+uint32_t probe_entries(void) { return entries; }
+uint32_t probe_fuel(void) { return last_fuel; }
+#endif
+
+static uint32_t execute_plan(const Plan *p, const uint8_t *data, uint32_t size, uint32_t cap) {
+    const uint32_t fuel = cap < p->fuel ? cap : p->fuel;
+    if (fuel < p->bound) return FUEL_DEFERRED;
+#ifdef BC5_VERIFY_FUEL
+    ++entries;
+    last_fuel = fuel;
+#endif
     polls = 0;
     __auto_type result = engine_execute(IMAGE(p), data, size,
-        p->fuel, (int64_t)p->fuel+1, 1, 0,
+        fuel, (int64_t)fuel+1, 1, 0,
         (fy_mut_i64_slice){values,p->sizes[0]}, (fy_mut_usize_slice){bases,p->sizes[1]},
         (fy_mut_usize_slice){lengths,p->sizes[1]}, (fy_mut_byte_slice){flags,p->sizes[2]},
         (fy_mut_usize_slice){frames,p->nf-1});
@@ -131,7 +146,7 @@ static uint32_t execute_plan(const Plan *p, const uint8_t *data, uint32_t size) 
     return event[ERROR] == 30 ? DEADLINE : OK;
 }
 
-uint32_t scalar_tick(uint32_t expected, uint32_t n) {
+uint32_t scalar_tick_capped(uint32_t expected, uint32_t n, uint32_t cap) {
     memset(event, 0, sizeof event);
     if (!generation || expected != generation) return REVOKED;
     if (byte_limit || n != count) return ARGUMENT;
@@ -146,13 +161,21 @@ uint32_t scalar_tick(uint32_t expected, uint32_t n) {
         }
         values[p->sizes[3]+i] = cells[i];
     }
-    return execute_plan(p, (const uint8_t*)cells, count*8);
+    return execute_plan(p, (const uint8_t*)cells, count*8, cap);
 }
 
-uint32_t bytes_tick(uint32_t expected, uint32_t size) {
+uint32_t bytes_tick_capped(uint32_t expected, uint32_t size, uint32_t cap) {
     memset(event, 0, sizeof event);
     if (!generation || expected != generation) return REVOKED;
     if (!byte_limit) return ARGUMENT;
     if (size > byte_limit) return DENIED;
-    return execute_plan(&slots[generation&1], (const uint8_t*)&inputs, size);
+    return execute_plan(&slots[generation&1], (const uint8_t*)&inputs, size, cap);
+}
+
+uint32_t scalar_tick(uint32_t expected, uint32_t n) {
+    return scalar_tick_capped(expected, n, UINT32_MAX);
+}
+
+uint32_t bytes_tick(uint32_t expected, uint32_t size) {
+    return bytes_tick_capped(expected, size, UINT32_MAX);
 }

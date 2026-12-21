@@ -101,6 +101,9 @@ async function verifyRanges({data,rows,events,bound,wide}) {
     check(prepare(undefined).status===4,"missing bounds");
     check(vm.tick(active,rows[1]).value===-1 && vm.tick(active,rows[3]).outcome==="denied","slot retained");
 
+    check(vm.tickCapped(active,rows[1],bound-1).outcome==="deferred" &&
+        vm.tickCapped(active,rows[3],bound).outcome==="denied" &&
+        vm.tickCapped(active,rows[1],bound).value===-1,"capped ranges");
     const session = new TypedWorker();
     const batch = {batch:true,tickTimeoutMs:1000};
     const matches = (e,i)=>Object.entries(events[i]).every(([key,value])=>e[key]===value);
@@ -200,6 +203,7 @@ async function verifyRanges({data,rows,events,bound,wide}) {
             }
             for (const [i,row] of rows.entries()) {
                 compare(vm.tick(direct,row),i);
+                compare(vm.tickCapped(direct,row,bound),i);
                 compare(await session.tick(plan,row),i);
                 const result = await session.tickMany(plan,[rows[0],row,rows[1]],batch);
                 if (events[i].outcome==="denied") {

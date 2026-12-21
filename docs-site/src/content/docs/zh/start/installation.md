@@ -1,11 +1,11 @@
 ---
 title: 安装与环境准备
-description: 使用 Fairy C v3.30.0 构建 Brownie C 3.51.0(ABI 5) Linux AMD64 规则 SDK，或在 Windows 上准备遗留 browniec CLI。
+description: 使用 Fairy C v3.30.0 构建 Brownie C 3.52.0(ABI 5) Linux AMD64 规则 SDK，或在 Windows 上准备遗留 browniec CLI。
 ---
 
-同一 `browniec` 仓库支持两条构建线：当前的 Linux AMD64 **3.51.0（`ABI 5`）**规则 SDK（`./brownie`），以及面向 Windows 与 Linux 的遗留 **`browniec`（`0.73`）**CLI（`fairy.toml`）。
+同一 `browniec` 仓库支持两条构建线：当前的 Linux AMD64 **3.52.0（`ABI 5`）**规则 SDK（`./brownie`），以及面向 Windows 与 Linux 的遗留 **`browniec`（`0.73`）**CLI（`fairy.toml`）。
 
-> 请使用包含 3.51.0 SDK 源码的版本。构建前先检查 `tools/abi5/fairy.toml` 中的软件包版本。公开标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 早于 ABI 5。
+> 请使用包含 3.52.0 SDK 源码的版本。构建前先检查 `tools/abi5/fairy.toml` 中的软件包版本。公开标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 早于 ABI 5。
 
 ## 1. 克隆仓库
 
@@ -16,7 +16,7 @@ git clone https://github.com/0disoft/browniec.git
 cd browniec
 ```
 
-## 2. 在 Linux AMD64 上构建 3.51.0（`ABI 5`）SDK
+## 2. 在 Linux AMD64 上构建 3.52.0（`ABI 5`）SDK
 
 ### 前置条件
 

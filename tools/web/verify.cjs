@@ -168,11 +168,16 @@ async function bench() {
 
 // Exercise the exported ABI without JS type conversion.
 async function verifyScalarCells(spec) {
+    assert.equal(record.scalar.hostSHA256,digest(fs.readFileSync(path.join(__dirname,"scalar.c"))));
+    assert.ok(read("scalar.mjs").toString().endsWith(fs.readFileSync(
+        path.join(__dirname,"scalar-session.js"),"utf8")));
     const {inspect} = await import(path.join(web,"scalar.mjs"));
     const {exports:e} = await WebAssembly.instantiate(await inspect(read("scalar.wasm")));
     e.emscripten_stack_init();
     e.__set_stack_limits(e.emscripten_stack_get_base(),16);
     e._initialize();
+    assert.equal(e.probe_entries,undefined);
+    assert.equal(e.probe_fuel,undefined);
     const buffer = e.memory.buffer, start = e.fairy_inputs();
     const input = new DataView(buffer,start,64);
     function prepare(id,extra=0) {
@@ -198,6 +203,8 @@ async function verifyScalarCells(spec) {
     const active = e.fairy_generation();
     input.setBigInt64(0,2n,true);
     assert.equal(e.scalar_tick(old,2),5);
+    assert.equal(e.scalar_tick_capped(old,2,0),5);
+    assert.equal(e.scalar_tick_capped(active,1,0xffffffff),1);
     assert.equal(e.scalar_tick(active,1),1);
     input.setBigInt64(0,1n,true);
     assert.equal(e.scalar_tick(active,0),1);
@@ -224,6 +231,11 @@ async function verifyScalarCells(spec) {
     assert.equal(e.fairy_event(4),0);
     assert.equal(e.fairy_event(0),capacity*255);
     assert.equal(e.bytes_tick(binary,capacity+1),4);
+    assert.equal(e.bytes_tick_capped(binary,capacity+1,0xffffffff),4);
+    assert.equal(e.bytes_tick_capped(binary,capacity,e.fairy_bound()-1),8);
+    for (let i=0;i<6;i++) assert.equal(e.fairy_event(i),0);
+    assert.equal(e.bytes_tick_capped(binary,capacity,e.fairy_bound()),0);
+    assert.equal(e.fairy_event(0),capacity*255);
     assert.equal(e.bytes_tick(binary,0),0);
     assert.equal(e.fairy_event(0),0);
     assert.equal(e.fairy_inputs(),start);
@@ -297,6 +309,22 @@ async function scalarParity({vectors,profiles,matrix,grants}) {
             }
         }
         const result = worker ? await worker.tick(plan,args) : vm.tick(plan,args);
+        if (!worker) {
+            const same = event=>Object.keys(result).every(k=>event[k]===result[k]);
+            for (const cap of [plan.bound,0xffffffff]) {
+                if (!same(vm.tickCapped(plan,args,cap))) throw Error("capped event mismatch "+v.id);
+            }
+            if (result.outcome!=="denied") {
+                for (const cap of [0,plan.bound-1]) {
+                    const event = vm.tickCapped(plan,args,cap);
+                    if (event.outcome!=="deferred" || event.fuel_used!==0 ||
+                        event.generation!==plan.generation || event.output!==result.output ||
+                        event.value!==null || event.error!==null || event.offset!==null || event.reason!==null)
+                        throw Error("expected pre-execution deferral "+v.id);
+                }
+            }
+            if (!same(vm.tick(plan,args))) throw Error("cap leaked into next call "+v.id);
+        }
         if (worker) {
             const batch = await worker.tickMany(plan,[args],options);
             const event = batch.committed ? batch.events[0] : batch.event;
@@ -321,6 +349,12 @@ async function scalarParity({vectors,profiles,matrix,grants}) {
     const src = vectors.find(v=>v.id==="below").source;
     const sig = profiles.checkout;
     const plan = vm.prepare(src,sig,1000);
+    const cheap = [30000n,false,0n];
+    const cost = vm.tick(plan,cheap).fuel_used;
+    if (cost!==18 || plan.bound!==29 || vm.tickCapped(plan,cheap,cost).outcome!=="deferred" ||
+        vm.tickCapped(plan,cheap,plan.bound).fuel_used!==cost) throw Error("checkout admission");
+    for (const cap of [undefined,null,true,"29",29n,-1,1.5,Infinity,NaN,2**32])
+        rejects(()=>vm.tickCapped(plan,cheap,cap),RangeError);
     for (const change of [{rule:"other"},{output:"bool"},{params:[]},
         {params:[...sig.params].reverse()},
         {params:[["subtotal","i32"],...sig.params.slice(1)]}]) {
@@ -349,6 +383,10 @@ async function scalarParity({vectors,profiles,matrix,grants}) {
     const ledger = vectors.find(v=>v.id==="full");
     const binary = vm.prepare(ledger.source,profiles.ledger,ledger.fuel,261);
     if (binary.status || binary.inputBytes!==261) throw Error("bytes limit");
+    rejects(()=>vm.tickCapped(plan,cheap,0),Error,"stale or unapproved plan");
+    rejects(()=>vm.tickCapped(binary,[new Uint16Array(1)],binary.bound),TypeError);
+    if (vm.tickCapped(binary,[new Uint8Array(262)],binary.bound).outcome!=="denied")
+        throw Error("capped bytes limit");
     for (const limit of [0,-1,1.5,65537]) {
         rejects(()=>vm.prepare(ledger.source,profiles.ledger,ledger.fuel,limit),RangeError);
     }

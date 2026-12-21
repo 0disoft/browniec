@@ -120,11 +120,13 @@ def check_profile(work, version):
         raise ValueError("Fairy engine input mismatch")
 
 
-def link_module(work, archive, *, scalar=False):
+def link_module(work, archive, *, scalar=False, probe=False):
     memory, stack = TARGET["memoryBytes"], TARGET["stackBytes"]
     if not (65536 <= stack < memory <= 2**31 and stack % 65536 == memory % 65536 == 0):
         raise ValueError("invalid fixed memory or stack")
     exports = TARGET["scalarExports"] if scalar else TARGET["exports"]
+    if probe:
+        exports = [*exports, "probe_entries", "probe_fuel"]
     args = [
         archive,
         *TARGET["compileFlags"],
@@ -222,7 +224,36 @@ def link_module(work, archive, *, scalar=False):
     return record
 
 
-def build(candidate=None):
+def build_scalar(work, output, *, probe=False):
+    flags = TARGET["compileFlags"]
+    defines = ["-DBC5_VERIFY_FUEL"] if probe else []
+    run(
+        "emcc",
+        *flags,
+        *defines,
+        "-include",
+        "brownie_move.h",
+        "-c",
+        "scalar.c",
+        "-o",
+        output / "scalar.o",
+        cwd=work,
+    )
+    for name in ("abi5_runtime.o", "stage0_text_view.o", "inspect.mjs"):
+        shutil.copy(work / name, output)
+    run(
+        "emar",
+        "rcs",
+        "scalar.a",
+        "scalar.o",
+        "abi5_runtime.o",
+        "stage0_text_view.o",
+        cwd=output,
+    )
+    return link_module(output, "scalar.a", scalar=True, probe=probe)
+
+
+def build(candidate=None, *, verify_fuel=False):
     with tempfile.TemporaryDirectory() as temp:
         actual = stage_current(Path(temp) / "engine")
     change = review(actual, TARGET)
@@ -303,7 +334,15 @@ def build(candidate=None):
         objects = []
         for source_name in TARGET["sources"]:
             obj = str(Path(source_name).with_suffix(".o"))
-            command = [*flags, "-include", "brownie_move.h", "-c", source_name, "-o", obj]
+            command = [
+                *flags,
+                "-include",
+                "brownie_move.h",
+                "-c",
+                source_name,
+                "-o",
+                obj,
+            ]
             run("emcc", *command, cwd=work)
             commands.append(command)
             objects.append(obj)
@@ -319,19 +358,12 @@ def build(candidate=None):
             archiveArgs=archive_args,
         )
         (work / "build.json").write_text(json.dumps(record, indent=2) + "\n")
-        run("emcc", *flags, "-include", "brownie_move.h", "-c", "scalar.c", cwd=work)
-        for name in ("scalar.o", "abi5_runtime.o", "stage0_text_view.o", "inspect.mjs"):
-            shutil.copy(work / name, scalar)
-        run(
-            "emar",
-            "rcs",
-            "scalar.a",
-            "scalar.o",
-            "abi5_runtime.o",
-            "stage0_text_view.o",
-            cwd=scalar,
-        )
-        record["scalar"] = link_module(scalar, "scalar.a", scalar=True)
+        record["scalar"] = build_scalar(work, scalar)
+        if verify_fuel:
+            probe = work / "probe"
+            probe.mkdir()
+            build_scalar(work, probe, probe=True)
+            run("node", HERE / "verify-fuel-entry.cjs", sdk, cwd=probe)
         run("sh", example / "compare.sh", sdk, work, cwd=root)
         out = root / "bundle"
         out.mkdir()
@@ -404,10 +436,15 @@ if __name__ == "__main__":
     parser.add_argument(
         "--candidate", type=Path, help="use staged native SDK and leave web5 untouched"
     )
+    parser.add_argument(
+        "--verify-fuel",
+        action="store_true",
+        help="also build and exercise a disposable VM entry counter module",
+    )
     args = parser.parse_args()
     if args.review:
         with tempfile.TemporaryDirectory() as temp:
             current = stage_current(Path(temp) / "engine")
         print(json.dumps(dict(current, change=review(current, TARGET)), indent=2))
     else:
-        build(args.candidate)
+        build(args.candidate, verify_fuel=args.verify_fuel)
