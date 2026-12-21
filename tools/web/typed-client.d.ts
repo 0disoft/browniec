@@ -1,0 +1,79 @@
+// Runtime checks enforce the approved signature, bounds and snapshot identity.
+export type Cell = number | boolean | bigint | Uint8Array;
+export type Scalar = "i32" | "bool" | "i64" | "u64";
+export type Bundle = {
+    source: string;
+    deployment: object;
+    policy: object | string;
+    run: object;
+};
+export interface Plan {
+    readonly generation: number;
+    readonly deployment_digest: string;
+    readonly program_digest: string;
+    readonly bound: number;
+    readonly limits: Readonly<{deadline_ms:number; fuel:number; input_bytes:number}>;
+    readonly signature: {
+        readonly rule: string;
+        readonly params: readonly (readonly [string, Scalar | "bytes"])[];
+        readonly output: Scalar;
+    };
+    readonly ranges?: Readonly<Record<string,Readonly<{min:number|bigint; max:number|bigint}>>>;
+}
+export interface Snapshot {
+    readonly generation: number;
+    readonly plans: readonly (Plan & {readonly key:string})[];
+}
+export interface Step {
+    key: string;
+    args: readonly Cell[];
+    generation?: number;
+    snapshot?: number;
+    cap?: number;
+    previous?: null;
+}
+export interface TickEvent {
+    generation: number;
+    output: Scalar;
+    outcome: "return" | "denied" | "deferred" | "fail" | "trap";
+    value: number | bigint | boolean | null;
+    error: number | null;
+    offset: number | null;
+    reason: string | null;
+    fuel_used: number | null;
+}
+export type Batch<E = TickEvent> = {committed:true; events:E[]} |
+    {committed:false; index:number; event:E};
+export type Fuel = {spent:bigint; unknown:false};
+type Keyed = TickEvent & {key:string};
+export type TickReport = Fuel & {generation:number} & (
+    {committed:true; events:Keyed[]} |
+    {committed:false; index:number; key:string; event:Keyed; status:string; reason:string|number}
+);
+export type Interruption = {committed:false; generation:number; index:null; key:null;
+    status:"timeout"|"closed"|"revoked"|"cancelled"|"worker_error"; reason:string} &
+    ({spent:null; unknown:true} | {spent:0n; unknown:false});
+type Options = {signal?:AbortSignal; timeoutMs?:number};
+type Rows = Options & {batch?:false; tickTimeoutMs?:number; tickFuel?:never; caps?:never};
+type Packed = {batch:true; tickTimeoutMs:number; signal?:AbortSignal; timeoutMs?:never};
+type Shared = {tickFuel:bigint; caps?:readonly number[]};
+declare class Lifecycle {
+    cancel():void;
+    revoke():void;
+    close():void;
+}
+export class TypedWorker extends Lifecycle {
+    readonly plan:Plan|undefined;
+    prepare(bundle:Bundle,options?:Options):Promise<Plan>;
+    recover(options?:Options):Promise<Plan>;
+    tick(plan:Plan,args:readonly Cell[],options?:Rows | (Packed & (Shared | {tickFuel?:never;caps?:never}))):Promise<TickEvent>;
+    tickMany(plan:Plan,rows:readonly (readonly Cell[])[],options:Packed & Shared):Promise<Batch & Fuel>;
+    tickMany(plan:Plan,rows:readonly (readonly Cell[])[],options?:Rows | (Packed & {tickFuel?:never;caps?:never})):Promise<Batch>;
+}
+export type Binding = {key:string; bundle:Bundle};
+export class TypedPlanSession extends Lifecycle {
+    readonly snapshot:Snapshot|undefined;
+    prepare(approval:{generation:number; plans:readonly [Binding] | readonly [Binding,Binding]},options?:Options):Promise<Snapshot>;
+    recover(options?:Options):Promise<Snapshot>;
+    tick(snapshot:Snapshot,steps:readonly Step[],options:{tickFuel:bigint; tickTimeoutMs:number; signal?:AbortSignal}):Promise<TickReport>;
+}

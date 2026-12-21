@@ -144,10 +144,11 @@ export function packSteps(snapshot,steps,tickFuel,maxBytes) {
     let size = 0;
     const staged = [];
     for (let i=0;i<count;i++) {
-        const {key,args,cap=0xffffffff,previous,generation} = steps[i];
+        const {key,args,cap=0xffffffff,previous,generation,snapshot:epoch} = steps[i];
         const slot = snapshot.plans.findIndex(plan=>plan.key===key);
         const plan = snapshot.plans[slot];
-        if (!plan || (generation!==undefined && generation!==plan.generation) ||
+        if (!plan || (epoch!==undefined && epoch!==snapshot.generation) ||
+            (generation!==undefined && generation!==plan.generation) ||
             (previous!==undefined && previous!==null)) throw TypeError("invalid independent step");
         if (!Number.isInteger(cap) || cap<0 || cap>0xffffffff) throw RangeError("expected u32 cap");
         const {params} = plan.signature;

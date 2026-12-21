@@ -108,6 +108,9 @@ def fingerprint():
         Path(__file__),
         TOOLS / "abi5/parity.py",
         TOOLS / "abi5/contracts.py",
+        TOOLS / "abi5/worker_snapshot.py",
+        TOOLS / "web/typed-client.d.ts",
+        TOOLS / "web/worker-example.mjs",
         *sorted((TOOLS / "abi5/spec").glob("*.json")),
         TOOLS / "build-abi5.py",
         TOOLS / "web/cells.c",
@@ -224,6 +227,8 @@ def target_evidence(matrix, comparisons):
     )
     evidence = {}
     for name, cases in matrix.items():
+        if name == "_modes":
+            continue
         supported = [key for key, status in cases.items() if status == "supported"]
         unsupported = [key for key, status in cases.items() if status == "unsupported"]
         require(
@@ -268,6 +273,7 @@ def verify(folder):
                 results[name]["browser"] = report["chrome"]
                 results[name]["tick_fuel_baseline"] = report["tickFuelBaseline"]
                 results[name]["plan_session"] = report["planSession"]
+                results[name]["snapshot_preflight"] = report["snapshotPreflight"]
                 results[name]["sprite_batch_v2"] = report["sprite_batch_v2"]
                 require(
                     report["planSession"]["cancelAfterFirst"]

@@ -1283,6 +1283,18 @@ def preflight(lib, api, stack, args):
     spec = load(ROOT / "spec/targets.json")
     require(spec["schema"] == "brownie.targets/1", "unknown target contract")
     target = spec["targets"][args.target]
+    if args.snapshot is not None:
+        document, _, _ = replay_runtime(lib, api, stack)
+        from worker_snapshot import inspect_snapshot
+
+        def resolve(key):
+            folder = args.project / key
+            require(not folder.is_symlink(), "expected prepared directory")
+            meta, _, _ = prepared(lib, api, stack, folder, False, False)
+            check = worker_preflight(meta, target, spec["interfaces"][target["interface"]])
+            return meta, check
+
+        return inspect_snapshot(document(args.snapshot), spec, resolve)
     try:
         meta, _, _ = prepared(lib, api, stack, args.project, False, False)
     except StaleDeployment as exc:
@@ -1737,6 +1749,7 @@ def main():
     check = commands.add_parser("preflight", help="check a prepared directory without approval")
     check.add_argument("project", metavar="PREPARED", type=Path)
     check.add_argument("--target", choices=["typed-worker"], required=True)
+    check.add_argument("--snapshot", type=Path, help="check a Worker request against PREPARED/<key>")
     check.add_argument("--json", action="store_true")
     for action in ("tick-record", "tick-replay"):
         tick = commands.add_parser(action, help="record or compare a selected offline tick")

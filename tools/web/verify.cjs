@@ -1,4 +1,5 @@
 // Ubuntu integration runner. Serve only the generated module and test assets.
+const {snapshotCases,compareSnapshots} = require("./verify-snapshot.cjs");
 const {verifySprite} = require("./verify-sprite.cjs");
 const {verifyPlanSession,verifyRecovery} = require("./verify-plan-session.cjs");
 const {captureFuel,compareFuel} = require("./verify-fuel.cjs");
@@ -26,7 +27,7 @@ const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
 const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","typed-batch.mjs","typed-cells.mjs","deadline.mjs"];
-const files = new Set([...runtime,"movement-replay.mjs","movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
+const files = new Set([...runtime,"worker-example.mjs","movement-replay.mjs","movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
 for (const name of [...files,"move_x_v1.brc","damage_v1.brc","libbrownie_move.a"]) {
     if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
@@ -869,6 +870,15 @@ async function main() {
             checkout:approvalFixture("checkout",7),
             ledger:approvalFixture("ledger",9,"--input-bytes","261")});
         const ranges = await page.evaluate(verifyRanges,rangeFixture(sdk));
+        for (const name of ["worker-example.mjs","typed-client.d.ts","typed-client.d.mts"]) {
+            assert.equal(digest(read(name)),record.sha256[name]);
+            assert.deepEqual(read(name),fs.readFileSync(path.join(sdk,"examples",name)));
+        }
+        assert.deepEqual(read("typed-client.d.ts"),read("typed-client.d.mts"));
+        const modes = spec.matrix._modes["typed-worker"];
+        assert.deepEqual(modes,JSON.parse(read("targets.json")).execution_modes["typed-worker"]);
+        const snapshotPreflight = await page.evaluate(compareSnapshots,{...snapshotCases(sdk),modes});
+        assert.deepEqual(snapshotPreflight.verified.sort(),Object.keys(modes).sort());
         const fixtures = preflightFixtures();
         await page.evaluate(verifyPreflight,fixtures);
         await page.evaluate(verifyTyped,{checkout:approvalFixture("checkout",7),
@@ -877,7 +887,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {snapshotPreflight,sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

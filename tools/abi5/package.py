@@ -12,7 +12,11 @@ def package(sdk):
     shutil.copy(ROOT / "tools/abi5/cli.py", sdk / "bin/brownie")
     shutil.copy(ROOT / "tools/abi5/tick_replay.py", sdk / "bin")
     shutil.copy(ROOT / "tools/abi5/tick_suite.py", sdk / "bin")
+    shutil.copy(ROOT / "tools/abi5/worker_snapshot.py", sdk / "bin")
     shutil.copytree(ROOT / "examples/v3", sdk / "examples")
+    shutil.copy(ROOT / "tools/web/worker-example.mjs", sdk / "examples")
+    for suffix in ("ts", "mts"):
+        shutil.copy(ROOT / "tools/web/typed-client.d.ts", sdk / f"examples/typed-client.d.{suffix}")
     shutil.copytree(ROOT / "schemas/v4", sdk / "schemas/v4")
     shutil.copytree(ROOT / "schemas/v5", sdk / "schemas/v5")
     for name in ("LICENSE", "LICENSE-LLVM-EXCEPTION", "NOTICE", "THIRD_PARTY_NOTICES.md"):

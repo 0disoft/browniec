@@ -1,11 +1,11 @@
 ---
 title: Instalación y configuración
-description: Compila el SDK de reglas Brownie C 3.56.0 (ABI 5) para Linux AMD64 con Fairy C v3.30.0 o prepara la CLI heredada browniec en Windows.
+description: Compila el SDK de reglas Brownie C 3.57.0 (ABI 5) para Linux AMD64 con Fairy C v3.30.0 o prepara la CLI heredada browniec en Windows.
 ---
 
-El mismo repositorio ofrece dos líneas de compilación: el SDK de reglas actual **3.56.0 (`ABI 5`)** para Linux AMD64 (`./brownie`) y la CLI heredada **`browniec` (`0.73`)** (`fairy.toml`) para Windows y Linux.
+El mismo repositorio ofrece dos líneas de compilación: el SDK de reglas actual **3.57.0 (`ABI 5`)** para Linux AMD64 (`./brownie`) y la CLI heredada **`browniec` (`0.73`)** (`fairy.toml`) para Windows y Linux.
 
-> Usa una revisión que incluya el código del SDK 3.56.0. Comprueba la versión del paquete en `tools/abi5/fairy.toml` antes de compilar. La etiqueta pública [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) es anterior a la ABI 5.
+> Usa una revisión que incluya el código del SDK 3.57.0. Comprueba la versión del paquete en `tools/abi5/fairy.toml` antes de compilar. La etiqueta pública [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) es anterior a la ABI 5.
 
 ## 1. Clonar el repositorio
 
@@ -16,7 +16,7 @@ git clone https://github.com/0disoft/browniec.git
 cd browniec
 ```
 
-## 2. Compilar el SDK 3.56.0 (`ABI 5`) en Linux AMD64
+## 2. Compilar el SDK 3.57.0 (`ABI 5`) en Linux AMD64
 
 ### Requisitos previos
 

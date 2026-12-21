@@ -1,4 +1,4 @@
-# Brownie C 3.56.0 rule SDK
+# Brownie C 3.57.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1872,3 +1872,41 @@ that field using Python json.dumps with sorted keys, ASCII escaping and
 compact separators, encoded as UTF-8. Protect the report like its inputs.
 Hashes identify evidence and do not authenticate it. No live route, shadow
 or SDK pointer changes during replay.
+
+## Read-only Worker snapshot check in 3.57
+
+Run `brownie preflight prepared --target typed-worker --snapshot request.json --json`.
+Each key names a direct prepared subdirectory with a reviewed policy.json.
+Supply the exact generation and deployment_digest from its reviewed run.
+For example, replace the digest below with the one for prepared/move.
+
+```json
+{
+  "schema":"brownie.worker-snapshot/1", "generation":1, "mode":"session",
+  "plans":[{"key":"move","generation":5,"deployment_digest":"REPLACE_WITH_REVIEWED_DIGEST"}],
+  "steps":[{"key":"move","snapshot":1,"generation":5,"args":[10,-3],"cap":5}],
+  "tickFuel":"5", "tickTimeoutMs":500
+}
+```
+
+Use JSON numbers for i32, booleans for bool, canonical decimal strings
+for i64, u64 and tickFuel, and a single argument such as {"hex":"0041"}
+for bytes. Convert wide strings to BigInt and hex to Uint8Array before
+Worker execution. Snapshot and plan generations are positive safe integers.
+Optional step snapshot and generation must match. Omit previous or use null.
+
+Modes rows and batch take one plan and per-row grants. Omit tickFuel and
+cap. Modes fuelBatch and session require tickFuel and allow u32 step caps.
+Only session accepts two plans. All modes except rows require tickTimeoutMs.
+See spec/targets.json and the _modes entry in spec/target-matrix.json for
+limits and replay support. Payload sizes exclude the message envelope.
+Rows has no combined transfer buffer. Typed Worker replay is unavailable.
+Movement add/sub replay is a separate interface.
+
+The preflight/2 response includes plan metadata, limits and the first
+violation in input order. An invalid snapshot or unused plan has no step
+index. Exit 3 indicates incompatibility and 2 indicates a document or
+command error. The check never authorizes or executes a rule. A compatible
+request can still defer for insufficient Fuel, fail a rule or time out.
+Without --snapshot the original single-directory preflight/1 is unchanged.
+Pair examples/worker-example.mjs with the matching web SDK typed-client.mjs.

@@ -1,10 +1,39 @@
-# Brownie C 3.56.0 experimental browser SDK
+# Brownie C 3.57.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.57 · Check an ordered request before dispatch
+
+See [the snapshot command and request format](../embedding/abi5.md#read-only-worker-snapshot-check-in-357).
+Use the matching native SDK for preflight. Its report is a compatibility
+check only. The Worker still validates every supplied bundle and request.
+The default single-directory check keeps its preflight/1 contract.
+
+The packaged targets.json and target-matrix.json declare modes separately
+from per-vector coverage. Consult the verified bundle's Chrome checks for
+executed cases. Typed rows and batch use per-row Fuel. fuelBatch and session
+share a tick budget. Only session supports two plans. Its optional step
+snapshot must equal the active snapshot generation. The step generation
+checks the selected plan. Previous-result dependencies are unsupported.
+Only the dedicated movement session has movement replay for fixed add/sub.
+
+Use typed-client.d.mts with ESM or typed-client.d.ts for the same API.
+Serve worker-example.mjs alongside typed-client.mjs. The example accepts
+the reviewed bundles from the move and damage examples below.
+
+```js
+import {TypedPlanSession} from "./typed-client.mjs";
+import {runExample} from "./worker-example.mjs";
+const session = new TypedPlanSession();
+try {
+    const result = await runExample(session, moveBundle, damageBundle);
+    if (result.committed) console.log(result.events.map(e=>e.value));
+} finally { session.close(); }
+```
 
 ## 3.56 · sprite_batch_v2 integration contract
 

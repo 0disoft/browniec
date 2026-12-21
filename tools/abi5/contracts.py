@@ -409,6 +409,24 @@ def target_matrix(spec, parity, contract):
                 and (not fixed or v["source"] in fixed)
                 else "unsupported"
             )
+    modes = spec["execution_modes"]
+    typed_modes = modes["typed-worker"]
+    if (
+        set(typed_modes) != {"rows", "batch", "fuelBatch", "session"}
+        or modes["single-worker"]["movement"]["fixed_sources"]
+        != spec["targets"]["single-worker"]["fixed_sources"]
+    ):
+        raise ValueError("invalid execution modes")
+    for mode, limits in typed_modes.items():
+        if (
+            limits["steps"] != contract["batch_rows"]
+            or limits["plans"] != (2 if mode == "session" else 1)
+            or limits["budget"] != ("tick" if mode in ("fuelBatch", "session") else "row")
+            or limits["payload"] != (None if mode == "rows" else 1 << 20)
+            or limits["previous"] or limits["replay"]
+        ):
+            raise ValueError(f"inconsistent typed mode {mode}")
+    matrix["_modes"] = modes
     return matrix
 
 

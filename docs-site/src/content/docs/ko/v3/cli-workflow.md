@@ -1,6 +1,6 @@
 ---
 title: brownie CLI 워크플로
-description: Brownie C 3.56.0(ABI 5)의 서브커맨드와 프로젝트 생성, 준비, 분석, 실행, 배포본 비교 절차를 정리합니다.
+description: Brownie C 3.57.0(ABI 5)의 서브커맨드와 프로젝트 생성, 준비, 분석, 실행, 배포본 비교 절차를 정리합니다.
 ---
 
 저장소 루트의 `./brownie` 런처는 `python3 -B tools/build-abi5.py`로 빌드한 `build/sdk5/bin/brownie`(ABI 5 신뢰 CLI 호스트)를 실행합니다.
