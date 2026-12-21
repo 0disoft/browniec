@@ -474,6 +474,8 @@ function preflightFixtures() {
         fixture("checkout",[],ok,[]);
         fixture("checkout",[],"draft",["draft"]);
         fixture("checkout",[],"stale",["stale_deployment"],d=>d.source+=" ");
+        fixture("checkout",["--ranges",range],ok,[]);
+        fs.writeFileSync(range,JSON.stringify({member:{min:false,max:true}}));
         fixture("checkout",["--ranges",range],"incompatible",["range_type"]);
         fixture("checkout",["--generation","9007199254740991"],ok,[]);
         fixture("checkout",["--generation","9007199254740992"],"incompatible",["generation","generation"]);
@@ -572,6 +574,11 @@ async function verifyTyped({checkout,ledger}) {
         const fresh = await session.recover();
         await rejects(session.tick(initial,row),"Error");
         check(fresh!==initial && (await session.tick(fresh,row)).generation===7,"recovery");
+        const invalidBytes = structuredClone(ledger);
+        const field = ledger.deployment.inputs[0].name;
+        Object.assign(invalidBytes.policy,{schema:"brownie.policy/5",ranges:{[field]:{min:0,max:1}}});
+        try { await session.prepare(invalidBytes); throw Error("accepted bytes range"); }
+        catch (e) { check(e.outcome==="denied" && e.error===4 && session.plan===fresh,"bytes range denial"); }
         const binary = await session.prepare(ledger);
         ledger.source = "changed";
         check((await session.tick(binary,[new Uint8Array(262)])).outcome==="denied","grant limit");

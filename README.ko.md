@@ -23,9 +23,10 @@ Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은
 
 현재 개발 라인은 Linux AMD64용 **Brownie C 3.50.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** 툴체인(`toolchain.json`)으로 빌드합니다.
 
+- **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker는 `i32`, `i64`, `u64` 범위 정책을 지원합니다.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust에서 여러 실행 계획을 한 틱에 처리합니다. 중간값 차이를 추적하고 재생 사례 묶음을 검토한 뒤 전환 전에 새 세션을 검사합니다.
 - **[3.46](docs/engineering/abi5-tick-workspace.md)** — 최적화 후보가 p95 단축 목표 10%에 미달해 기존 VM을 유지했습니다.
-- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — 승인 전에 실행 대상과의 호환성을 검사합니다. 일괄 실행은 입력 순서를 보존하고 `u64` 값을 지원합니다. Worker의 범위 정책은 `i32`에만 적용됩니다.
+- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — 승인 전에 실행 대상과의 호환성을 검사합니다. 일괄 실행은 입력 순서를 보존하고 `u64` 값을 지원합니다.
 - **[3.37–3.40](docs/engineering/abi5-bundles.md)** — 틱 작업 공간을 재사용하고 이동 연산을 Worker 요청 한 번으로 처리합니다. 선택한 틱을 오프라인에서 재생하고 검증된 번들로 복귀할 수 있습니다.
 - **[3.33–3.36 · 실험용 브라우저 SDK](docs/engineering/abi5-web.md)** — 공통 사례로 네이티브·참조 엔진·브라우저의 결과와 Fuel을 비교합니다. Typed Worker는 스칼라·바이트·레코드 입력과 장애 복구, 틱 전체 시간 제한을 지원합니다.
 - [두 설정의 입력 한도와 Fuel 상한·예산 충족 여부 비교 (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`

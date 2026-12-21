@@ -4,6 +4,43 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 
+function wideFixture(dir,generation,kind,min,max,values) {
+    const cli = path.join(dir,"bin/brownie");
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-wide-"));
+    try {
+        const call = (...args)=>execFileSync(cli,args,{cwd,encoding:"utf8"});
+        const source = `rule wide(x: ${kind}): ${kind} { return x }`;
+        fs.writeFileSync(path.join(cwd,"wide.brc"),source);
+        fs.writeFileSync(path.join(cwd,"limits.json"),`{"x":{"min":${min},"max":${max}}}`);
+        const {analysis} = JSON.parse(call("prepare","wide.brc","--generation",String(generation),"--ranges","limits.json","--output","grant"));
+        const load = name=>JSON.parse(fs.readFileSync(path.join(cwd,"grant",name+".json")));
+        const raw = load("policy.draft").policy;
+        // Reinsert exact tokens, since JSON.parse rounds wide endpoints.
+        raw.ranges.x = {min:String(min),max:String(max)};
+        const policy = JSON.stringify(raw).replace(/"(-?[0-9]+)"/g,"$1");
+        fs.writeFileSync(path.join(cwd,"grant/policy.json"),policy);
+        const preflight = JSON.parse(call("preflight","grant","--target","typed-worker","--json"));
+        assert.ok(preflight.compatible && !preflight.authorized && preflight.fuel_upper===analysis.fuel_upper);
+        const events = values.map(x=>{
+            fs.writeFileSync(path.join(cwd,"row.json"),`{"x":${x}}`);
+            const r = spawnSync(cli,["run","grant/project.json","--deployment","grant/deployment.json",
+                "--policy","grant/policy.json","--run","grant/run.json","--input","row.json"],{cwd,encoding:"utf8"});
+            if (x<min || x>max) {
+                assert.equal(r.status,2);
+                assert.match(r.stderr,/ABI 5 status 4/);
+                return {outcome:"denied",value:null,error:4,fuel_used:null};
+            }
+            assert.equal(r.status,0,r.stderr);
+            const event = JSON.parse(r.stdout.replace(/("value"\s*:\s*)(-?\d+)/,'$1"$2"'));
+            assert.equal(event.value,String(x));
+            assert.equal(event.outcome,"return");
+            return {outcome:event.outcome,error:event.error,value:event.value,fuel_used:event.fuel_used};
+        });
+        return {data:{source,policy,run:load("run"),deployment:load("deployment")},
+            kind,min:String(min),max:String(max),values:values.map(String),events,bound:analysis.fuel_upper};
+    } finally { fs.rmSync(cwd,{recursive:true,force:true}); }
+}
+
 function rangeFixture(sdk) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-ranges-"));
     try {
@@ -37,11 +74,18 @@ function rangeFixture(sdk) {
             assert.match(result.stderr,/ABI 5 status 4/);
             return {outcome:"denied",error:4,fuel_used:null,value:null};
         });
-        return {data,rows,events,bound:analysis.fuel_upper};
+        const sign = 1n<<63n, end = (1n<<64n)-1n;
+        const wide = [
+            wideFixture(sdk,1,"i64",-sign,sign-2n,[-sign,sign-2n,-1n,0n,sign-1n]),
+            wideFixture(sdk,2,"i64",-sign+1n,sign-1n,[-sign+1n,sign-1n,-sign]),
+            wideFixture(sdk,3,"u64",sign-1n,end,[sign-1n,end,sign,sign-2n,0n]),
+            wideFixture(sdk,4,"u64",0n,end-1n,[0n,end-1n,sign,end]),
+        ];
+        return {data,rows,events,bound:analysis.fuel_upper,wide};
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
 
-async function verifyRanges({data,rows,events,bound}) {
+async function verifyRanges({data,rows,events,bound,wide}) {
     const {TypedWorker} = await import("./typed-client.mjs");
     const {loadScalar} = await import("./scalar.mjs");
     const check = (ok,label)=>{ if (!ok) throw Error("ranges: "+label); };
@@ -62,6 +106,7 @@ async function verifyRanges({data,rows,events,bound}) {
     const matches = (e,i)=>Object.entries(events[i]).every(([key,value])=>e[key]===value);
     async function reject(promise) {
         try { await promise; } catch (e) {
+            check(e.outcome==="denied" && e.error===4,"denial status");
             if (e.message==="invalid approval or input" || e.message==="relaxing ranges requires a new generation") return;
             throw e;
         }
@@ -138,7 +183,71 @@ async function verifyRanges({data,rows,events,bound}) {
         const updated = await session.prepare(full);
         for (const x of [-2147483648,2147483647])
             check((await session.tick(updated,[x,8])).value===x,"signed extremes");
-        return {bound,rows:rows.length};
+        for (const test of wide) {
+            const {kind,data,events,values,bound} = test;
+            const low = BigInt(test.min), high = BigInt(test.max);
+            const rows = values.map(x=>[BigInt(x)]);
+            const direct = vm.prepare(data.source,{rule:"wide",params:[["x",kind]],output:kind},
+                data.run.limits.fuel,undefined,[[0,low,high]]);
+            const plan = await session.prepare(data);
+            check(plan.bound===bound && direct.bound===bound && plan.ranges.x.min===low &&
+                plan.ranges.x.max===high,"exact "+kind);
+            function compare(event,i) {
+                const want = events[i];
+                check(event.outcome===want.outcome && event.error===want.error &&
+                    event.fuel_used===want.fuel_used && event.value===(want.value===null ? null : BigInt(want.value)),
+                    kind+" event "+i);
+            }
+            for (const [i,row] of rows.entries()) {
+                compare(vm.tick(direct,row),i);
+                compare(await session.tick(plan,row),i);
+                const result = await session.tickMany(plan,[rows[0],row,rows[1]],batch);
+                if (events[i].outcome==="denied") {
+                    check(!result.committed && result.index===1 && !result.events,"atomic stop");
+                    compare(result.event,i);
+                } else {
+                    check(result.committed && result.events.length===3,"committed batch");
+                    compare(result.events[0],0);
+                    compare(result.events[1],i);
+                    compare(result.events[2],1);
+                }
+            }
+            const text = data.policy;
+            const object = JSON.parse(text);
+            object.ranges.x = {min:test.min,max:test.max};
+            const big = structuredClone(object);
+            big.ranges.x = {min:low,max:high};
+            const bigPlan = await session.prepare({...data,policy:big});
+            compare(await session.tick(bigPlan,rows[0]),0);
+            const exact = await session.prepare({...data,policy:object});
+            check(exact.ranges.x.min===low && exact.ranges.x.max===high,"decimal strings");
+            for (const token of ['true','1.0','1e0','"1e0"','"01"','"1.0"','" 2"','null',
+                kind==="i64" ? '"-9223372036854775809"' : '"-1"',
+                kind==="i64" ? '9223372036854775808' : '18446744073709551616']) {
+                const policy = text.replace('"min":'+test.min,'"min":'+token);
+                await reject(session.prepare({...data,policy}));
+            }
+            await reject(session.prepare({...data,policy:text.replace('"min":','"m\\u0069n":0,"min":')}));
+            await reject(session.prepare({...data,policy:JSON.parse(text)}));
+            const reversed = structuredClone(object);
+            reversed.ranges.x = {min:test.max,max:test.min};
+            await reject(session.prepare({...data,policy:reversed}));
+            check(session.plan===exact,"invalid replacement retained active");
+            const relaxed = structuredClone(object);
+            if (high===(kind==="u64" ? (1n<<64n)-1n : (1n<<63n)-1n))
+                relaxed.ranges.x.min=String(low-1n);
+            else relaxed.ranges.x.max=String(high+1n);
+            await reject(session.prepare({...data,policy:relaxed}));
+            const pending = session.tickMany(exact,rows,batch);
+            session.cancel();
+            try { await pending; throw Error("cancel ignored"); }
+            catch (e) { if (e.name!=="AbortError") throw e; }
+            const restored = await session.recover();
+            check(restored.ranges.x.min===low && restored.ranges.x.max===high,"wide recovery");
+            compare(await session.tick(restored,rows.at(-1)),rows.length-1);
+            session.revoke();
+        }
+        return {bound,rows:rows.length,wideRows:wide.reduce((n,t)=>n+t.values.length,0)};
     } finally { session.close(); }
 }
 

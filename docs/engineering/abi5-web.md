@@ -6,11 +6,11 @@ verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
 
-## 3.45 · Inclusive i32 range policies
+## Inclusive integer range policies
 
 Prepare a rule using `--ranges ranges.json`, review the policy in the
-host and run preflight. A policy/5 must constrain at least one named i32
-parameter. For example, a shipping rule can use this ranges.json file.
+host and run preflight. A policy/5 must constrain at least one named i32,
+i64 or u64 parameter. For example, a shipping rule can use this ranges.json file.
 
 ```json
 {"total":{"min":0,"max":50000}}
@@ -28,7 +28,25 @@ before executing each row. A violation returns denied (4) with null value
 and Fuel. A batch returns only the first stopping row. Failed approval
 leaves the active plan intact. To relax constraints on the current
 deployment, review a new generation. No automatic policy downgrade occurs.
-Bytes, bool, i64 and u64 fields cannot have Worker range constraints.
+Bytes and bool fields cannot have Worker range constraints. Use input_bytes
+for byte limits. Invalid Worker approvals reject with outcome denied and
+error 4. A denied row does not consume guest Fuel.
+
+### Wide endpoints
+
+Keep integer tokens in native policy/5 JSON and use the original JSON text
+when passing the policy to a Worker. Wide integer tokens outside the safe
+Number range require JSON.parse reviver source support. Without it, the Worker
+rejects these tokens. A trusted host may supply canonical decimal strings
+for wide endpoints in the Worker adapter, for example
+`{"x":{"min":"9223372036854775808","max":"18446744073709551615"}}`.
+That adapter spelling is specific to the browser. The native JSON schema
+still requires integers. Do not round-trip wide integers through Number.
+The Worker accepts exact BigInt endpoints in trusted objects, normalizes
+i64 and u64 limits to BigInt and compares them numerically on replacement.
+Use BigInt for direct scalar bounds and for input cells in both modes.
+Update scalar.mjs and scalar.wasm together with the Worker and client.
+The private range buffer uses a 32-bit index and two 64-bit cells.
 Unconstrained parameters retain their normal types.
 
 ## 3.44 · Unsigned 64-bit values

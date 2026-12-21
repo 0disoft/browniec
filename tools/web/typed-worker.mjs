@@ -1,3 +1,4 @@
+import {checkedCell} from "./typed-cells.mjs";
 import {executeRows} from "./typed-batch.mjs";
 import {loadScalar} from "./scalar.mjs";
 
@@ -29,7 +30,12 @@ function parsePolicy(text) {
     const members = tokens.split(":").length-1;
     requireValid(!/[.eE]/.test(tokens.replace(/true|false/g,"")));
     let seen = 0;
-    const value = JSON.parse(text,(_,v)=>{
+    const value = JSON.parse(text,(_,v,context)=>{
+        // Recover the original integer token before Number rounding can affect approval.
+        if (typeof v==="number" && !Number.isSafeInteger(v)) {
+            requireValid(typeof context?.source==="string");
+            return BigInt(context.source);
+        }
         if (v && typeof v==="object" && !Array.isArray(v)) seen+=Object.keys(v).length;
         return v;
     });
@@ -37,7 +43,18 @@ function parsePolicy(text) {
     return value;
 }
 
-const policySchemas = ["brownie.policy/4", "brownie.policy/5"], rangeTypes = ["i32"];
+function endpoint(kind,value) {
+    if (kind==="i32") return checkedCell(kind,value);
+    if (typeof value==="string") {
+        requireValid(/^(?:0|-?[1-9][0-9]{0,19})$/.test(value));
+        value = BigInt(value);
+    } else if (Number.isSafeInteger(value)) {
+        value = BigInt(value);
+    }
+    return checkedCell(kind,value);
+}
+
+const policySchemas = ["brownie.policy/4", "brownie.policy/5"], rangeTypes = ["i32", "i64", "u64"];
 const maxParams = 8, maxBytes = 65536;
 async function approve({source,deployment:d,policy,run}) {
     fields(d,"cost_model inputs output program_digest project rule schema");
@@ -70,9 +87,10 @@ async function approve({source,deployment:d,policy,run}) {
             const index = params.findIndex(([field])=>field===name);
             requireValid(index>=0 && rangeTypes.includes(params[index][1]));
             fields(input[name],"max min");
-            const {min,max} = input[name];
-            requireValid(Number.isInteger(min) && Number.isInteger(max) &&
-                min>=-2147483648 && max<=2147483647 && min<=max);
+            const kind = params[index][1];
+            const min = endpoint(kind,input[name].min);
+            const max = endpoint(kind,input[name].max);
+            requireValid(min<=max);
             return [index,min,max];
         }).sort((a,b)=>a[0]-b[0]);
     }
@@ -97,7 +115,9 @@ async function approve({source,deployment:d,policy,run}) {
     execute = args=>vm.tick(plan,args);
     batch = rows=>executeRows(rows,params,run.generation,execute,maxBytes);
     return {program_digest:program,deployment_digest:identity,generation:run.generation,
-        signature,limits:run.limits,bound:plan.bound,...(constrained ? {ranges:policy.ranges} : {})};
+        signature,limits:run.limits,bound:plan.bound,...(constrained ? {
+            ranges:Object.fromEntries(ranges.map(([i,min,max])=>[params[i][0],{min,max}]))
+        } : {})};
 }
 
 let execute, batch;

@@ -79,7 +79,12 @@ export class TypedWorker {
             worker.onmessage = ({data})=>{
                 if (this.#operation!==op || data?.id!==id) return;
                 if (performance.now()>=end) return finish(timeout());
-                if (!data.result || data.failure) return finish(Error(data.failure || "invalid response"));
+                if (!data.result || data.failure) {
+                    const error = Error(data.failure || "invalid response");
+                    if (action==="prepare" && data.failure==="invalid approval or input")
+                        Object.assign(error,{outcome:"denied",error:4});
+                    return finish(error);
+                }
                 finish(null,data.result);
             };
             try {
@@ -110,7 +115,7 @@ export class TypedWorker {
                 for (const [key,{min,max}] of Object.entries(current.ranges)) {
                     const next = plan.ranges?.[key];
                     if (!next || next.min<min || next.max>max)
-                        throw Error("relaxing ranges requires a new generation");
+                        throw Object.assign(Error("relaxing ranges requires a new generation"),{outcome:"denied",error:4});
                 }
             }
             left();

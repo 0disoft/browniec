@@ -44,4 +44,4 @@ Linux AMD64 规则 SDK 包含 `./brownie`、`libbrownie.so.5`、C/Rust 绑定、
 - **Windows 11 x64（`MSVC`）**：支持遗留 `browniec` CLI（含 AppContainer/Job `--isolated` 工作进程）和 C ABI 第 2 版 SDK 包。
 - **旧版 Linux SDK**：为回滚与既有部署保留 `ABI 4`（`2.5.0`）和 `ABI 3`（`1.59.0`）文档。
 - **不在规划范围内**：JIT、GC、浮点数（`f32`/`f64`）、原始指针（`ptr`）、任意 C FFI 以及 Guest 线程。
-- 实验性浏览器 Worker 支持类型化批处理和 64 位整数值。Worker 范围策略仅适用于 `i32`。原生回放无法验证浏览器中的执行结果。
+- 实验性浏览器 Worker 支持类型化批处理和 64 位整数值。Worker 范围策略适用于 `i32`、`i64` 和 `u64`。原生回放无法验证浏览器中的执行结果。

@@ -44,4 +44,4 @@ The root `fairy.toml` manifest, older examples (`examples/*.brc`), and `browniec
 - **Windows 11 x64 (`MSVC`)**: Supported by the legacy `browniec` CLI (including AppContainer/Job `--isolated` workers) and C ABI revision 2 SDK packages.
 - **Previous Linux SDKs**: `ABI 4` (`2.5.0`) and `ABI 3` (`1.59.0`) remain documented for rollback and existing deployments.
 - **Out of scope**: JIT, GC, floating point (`f32`/`f64`), raw pointers (`ptr`), arbitrary C FFI, and guest threads.
-- Experimental browser Workers support typed batches and 64-bit integer values. Worker range policies cover only `i32`. Native replay suites do not verify browser execution.
+- Experimental browser Workers support typed batches and 64-bit integer values. Worker range policies support `i32`, `i64` and `u64`. Native replay suites do not verify browser execution.

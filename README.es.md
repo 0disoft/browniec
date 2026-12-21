@@ -23,9 +23,10 @@ Esta guía corresponde a `HEAD`. Para la versión publicada, consulta la etiquet
 
 La línea de desarrollo actual es el **SDK de reglas Brownie C 3.50.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** para Linux (`toolchain.json`).
 
+- **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Las políticas de rangos del Worker admiten `i32`, `i64` y `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust admite varios planes por tick. Puedes localizar diferencias intermedias, revisar conjuntos de casos y probar la nueva sesión antes del cambio.
 - **[3.46](docs/engineering/abi5-tick-workspace.md)** — La prueba no alcanzó la reducción prevista del 10 % en el p95. Se mantuvo la máquina virtual original.
-- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — Comprueba la compatibilidad antes de aprobar. Los lotes tipados conservan el orden y admiten valores `u64`. Las políticas de rangos del Worker solo admiten `i32`.
+- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — Comprueba la compatibilidad antes de aprobar. Los lotes tipados conservan el orden y admiten valores `u64`.
 - **[3.37–3.40](docs/engineering/abi5-bundles.md)** — Reutiliza la memoria del tick, procesa movimientos con una sola petición al Worker, reproduce ticks sin conexión y restaura paquetes verificados.
 - **[3.33–3.36 · SDK experimental para navegadores](docs/engineering/abi5-web.md)** — Los casos comunes permiten comparar resultados y Fuel entre los motores nativo, de referencia y web. Los Workers tipados admiten entradas escalares, bytes y registros, recuperación y un plazo para todo el tick.
 - [Comparar límites de entrada y presupuestos de Fuel (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`

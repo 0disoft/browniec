@@ -35,9 +35,11 @@ automatically. Finish using borrowed data before reusing the workspace.
 
 ## Worker range policies in 3.45
 
-Use prepare --ranges with inclusive i32 constraints for TypedWorker. Run
-preflight against the reviewed directory before loading the snapshot. Other
-range types remain Linux-only. Never remove a range to pass preflight.
+Use prepare --ranges with inclusive i32, i64 or u64 constraints for TypedWorker.
+Keep exact integer tokens in native policy JSON. Pass the original policy text
+to the Worker or decode wide endpoints losslessly to BigInt. Run preflight
+against the reviewed directory before loading the snapshot. Worker ranges
+exclude bool and bytes. Never remove a range to pass preflight.
 The v4 deployment, v4 run document and existing digests remain unchanged.
 
 ## Web unsigned cells in 3.44

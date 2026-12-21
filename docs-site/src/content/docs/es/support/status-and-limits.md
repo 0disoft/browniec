@@ -44,4 +44,4 @@ El manifiesto raíz `fairy.toml`, los ejemplos antiguos (`examples/*.brc`) y la 
 - **Windows 11 x64 (`MSVC`)**: Compatible con la CLI heredada `browniec` (incluidos trabajadores `--isolated` con AppContainer/Job) y paquetes del SDK de C revisión 2.
 - **SDK de Linux anteriores**: `ABI 4` (`2.5.0`) y `ABI 3` (`1.59.0`) siguen documentados para reversión y despliegues existentes.
 - **Fuera de alcance**: JIT, GC, punto flotante (`f32`/`f64`), punteros sin procesar (`ptr`), FFI arbitraria de C e hilos del huésped.
-- Los Workers experimentales del navegador admiten lotes tipados y valores enteros de 64 bits. Las políticas de rangos del Worker solo admiten `i32`. La reproducción nativa no verifica la ejecución en el navegador.
+- Los Workers experimentales del navegador admiten lotes tipados y valores enteros de 64 bits. Las políticas de rangos del Worker admiten `i32`, `i64` y `u64`. La reproducción nativa no verifica la ejecución en el navegador.

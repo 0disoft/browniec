@@ -23,9 +23,10 @@ Ce guide suit `HEAD`. Pour la version publiée, consultez le tag [v0.42.0](https
 
 La ligne de développement actuelle est le **SDK de règles Brownie C 3.50.0 (`ABI 5`, `brownie.fuel/4`)** pour Linux AMD64, fourni via `./brownie` et `libbrownie.so.5` avec des liaisons C et Rust. Il est compilé avec la chaîne d'outils Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** figée pour Linux (`toolchain.json`).
 
+- **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Les intervalles du Worker acceptent `i32`, `i64` et `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust accepte plusieurs plans par tick. Repérez les écarts intermédiaires, examinez les suites de cas et testez la nouvelle session avant la bascule.
 - **[3.46](docs/engineering/abi5-tick-workspace.md)** — L’essai n’a pas atteint la réduction visée de 10 % du p95. La machine virtuelle d’origine reste en service.
-- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — Vérifiez la compatibilité avant approbation. Les lots typés préservent l’ordre et acceptent les valeurs `u64`. Les contraintes d’intervalle du Worker concernent uniquement `i32`.
+- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — Vérifiez la compatibilité avant approbation. Les lots typés préservent l’ordre et acceptent les valeurs `u64`.
 - **[3.37–3.40](docs/engineering/abi5-bundles.md)** — Réutilisez la mémoire du tick, traitez les mouvements en une requête au Worker, rejouez des ticks hors ligne et restaurez un paquet vérifié.
 - **[3.33–3.36 · SDK expérimental pour navigateur](docs/engineering/abi5-web.md)** — Des cas communs permettent de comparer les résultats et le Fuel des moteurs natif, de référence et web. Les Workers typés gèrent les scalaires, les octets et les enregistrements, la reprise et une échéance pour tout le tick.
 - [Comparer les limites d’entrée et les budgets de Fuel (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`

@@ -56,14 +56,14 @@ async function openModule(module) {
         if (ranges!==undefined) {
             if (binary || !Array.isArray(ranges) || !ranges.length || ranges.length>params.length)
                 throw TypeError("invalid ranges");
-            constraints = new DataView(new ArrayBuffer(ranges.length*12));
+            constraints = new DataView(new ArrayBuffer(ranges.length*20));
             for (let j=0;j<ranges.length;j++) {
                 const [field,min,max] = ranges[j];
-                if (!Number.isInteger(field) || field<0 || field>=types.length || types[field]!=="i32")
+                if (!Number.isInteger(field) || field<0 || field>=types.length || !["i32","i64","u64"].includes(types[field]))
                     throw TypeError("invalid range field");
-                constraints.setUint32(12*j,field,true);
-                constraints.setInt32(12*j+4,checkedCell("i32",min),true);
-                constraints.setInt32(12*j+8,checkedCell("i32",max),true);
+                constraints.setUint32(20*j,field,true);
+                writeCell(constraints,20*j+4,types[field],min);
+                writeCell(constraints,20*j+12,types[field],max);
             }
         }
         e.fairy_begin();
@@ -71,7 +71,7 @@ async function openModule(module) {
             if (e.fairy_push(bytes[i]) !== i+1) throw Error("source copy failed");
         new Uint8Array(e.memory.buffer,staging,wire.length).set(wire);
         if (constraints) buffer.set(new Uint8Array(constraints.buffer),wire.length);
-        const status = constraints ? e.ranges_prepare(fuel,wire.length,constraints.byteLength/12) :
+        const status = constraints ? e.ranges_prepare(fuel,wire.length,ranges.length) :
             binary ? e.bytes_prepare(fuel,wire.length,inputBytes) :
             e.scalar_prepare(fuel,wire.length);
         if (status) return {status,...diagnostic()};

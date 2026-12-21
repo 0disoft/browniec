@@ -31,7 +31,12 @@ static int signature(const uintptr_t *meta, uint32_t size, uint32_t limit) {
 }
 
 // A failed candidate can only write the inactive slot.
-typedef struct { int32_t present, low, high; } InputRange;
+enum { RANGE_BYTES = 20 }; // field index and two little-endian 64-bit cells
+typedef struct { uint32_t present; int64_t low, high; } InputRange;
+static int canonical(uint32_t tag, int64_t value);
+static int less(uint32_t tag, int64_t a, int64_t b) {
+    return tag == U64 ? (uint64_t)a < (uint64_t)b : a < b;
+}
 static InputRange guards[2][MAX_PARAMS];
 
 static uint32_t prepare_plan(uint32_t fuel, uint32_t size, uint32_t limit, uint32_t nr) {
@@ -48,21 +53,25 @@ static uint32_t prepare_plan(uint32_t fuel, uint32_t size, uint32_t limit, uint3
     p->constants = engine_describe(&workspace, (fy_mut_usize_slice){meta,30},
                                     (fy_mut_byte_slice){digest,64});
     if (!signature(meta, size, limit)) return ARGUMENT;
-    if (nr > meta[2] || nr*12 > sizeof inputs-size) return ARGUMENT;
+    if (nr > meta[2] || nr*RANGE_BYTES > sizeof inputs-size) return ARGUMENT;
     InputRange *next = guards[(generation+1)&1];
     memset(next, 0, sizeof guards[0]);
     int64_t bounds[3*MAX_PARAMS] = {0};
     for (uint32_t j = 0; j < nr; ++j) {
-        int32_t r[3];
-        memcpy(r, (const uint8_t *)&inputs+size+j*12, sizeof r);
-        uint32_t i = (uint32_t)r[0];
-        if (i >= meta[2] || meta[6+3*i] != I32 || next[i].present || r[1] > r[2])
+        uint32_t r[5];
+        memcpy(r, (const uint8_t *)&inputs+size+j*RANGE_BYTES, sizeof r);
+        uint32_t i = r[0];
+        if (i >= meta[2] || next[i].present) return ARGUMENT;
+        uint32_t tag = meta[6+3*i];
+        int64_t low = bc5_cell_from_words(r[1],r[2]);
+        int64_t high = bc5_cell_from_words(r[3],r[4]);
+        if (tag == BOOL || !canonical(tag,low) || !canonical(tag,high) || less(tag,high,low))
             return ARGUMENT;
-        next[i] = (InputRange){1,r[1],r[2]};
-        // Match the nonnegative analysis domain of ABI 5 analyze_image.
+        next[i] = (InputRange){1,low,high};
+        // Match ABI 5 analyze_image. Unsigned values retain their full bit pattern.
         bounds[3*i] = 1;
-        bounds[3*i+1] = r[1] < 0 ? 0 : r[1];
-        bounds[3*i+2] = r[2] < 0 ? 0 : r[2];
+        bounds[3*i+1] = tag != U64 && low < 0 ? 0 : low;
+        bounds[3*i+2] = tag != U64 && high < 0 ? 0 : high;
     }
     p->count = meta[0];
     p->nf = meta[1];
@@ -131,7 +140,7 @@ uint32_t scalar_tick(uint32_t expected, uint32_t n) {
     for (uint32_t i = 0; i < count; ++i) {
         if (!canonical(tags[i], cells[i])) return ARGUMENT;
         const InputRange r = guards[generation&1][i];
-        if (r.present && (cells[i] < r.low || cells[i] > r.high)) {
+        if (r.present && (less(tags[i],cells[i],r.low) || less(tags[i],r.high,cells[i]))) {
             event[ERROR] = DENIED;
             return DENIED;
         }

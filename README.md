@@ -23,9 +23,10 @@ These instructions follow `HEAD`. For the published code, use tag [v0.42.0](http
 
 The current development line is the Linux AMD64 **Brownie C 3.50.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** toolchain (`toolchain.json`).
 
+- **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker range policies support `i32`, `i64` and `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust supports multi-plan ticks. Trace intermediate differences, review replay suites and probe a new session before switching.
 - **[3.46](docs/engineering/abi5-tick-workspace.md)** — The trial missed the 10% p95 target. The original VM remains in use.
-- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — Check target compatibility before approval. Typed batches preserve order and support `u64` values. Worker range policies cover only `i32`.
+- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — Check target compatibility before approval. Typed batches preserve order and support `u64` values.
 - **[3.37–3.40](docs/engineering/abi5-bundles.md)** — Reuse tick storage, submit movement in one Worker request, replay selected ticks offline and roll back verified bundles.
 - **[3.33–3.36 · Experimental browser SDK](docs/engineering/abi5-web.md)** — Shared cases compare native, reference and browser results and Fuel. Typed Workers support scalar, byte and record inputs, recovery and whole-tick deadlines.
 - [Compare input limits and proof coverage for two Fuel budgets (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`

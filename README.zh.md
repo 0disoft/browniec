@@ -23,9 +23,10 @@ Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制�
 
 当前开发主线是面向 Linux AMD64 的 **Brownie C 3.50.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** 工具链（`toolchain.json`）构建。
 
+- **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker 的范围策略适用于 `i32`、`i64` 和 `u64`。
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust 支持在同一 tick 内执行多个计划。可追踪中间结果的差异，审核回放用例集，并在切换前测试新会话。
 - **[3.46](docs/engineering/abi5-tick-workspace.md)** — 优化试验未达到 p95 延迟降低 10% 的目标，因此保留原有虚拟机。
-- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — 审批前可检查目标平台兼容性。批处理保留输入顺序并支持 `u64` 值。Worker 的范围策略仅适用于 `i32`。
+- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — 审批前可检查目标平台兼容性。批处理保留输入顺序并支持 `u64` 值。
 - **[3.37–3.40](docs/engineering/abi5-bundles.md)** — 复用 tick 工作区，用一次 Worker 请求处理移动操作，离线回放选定的 tick，并可回滚到已验证的软件包。
 - **[3.33–3.36 · 实验性浏览器 SDK](docs/engineering/abi5-web.md)** — 通过相同用例对比原生引擎、参考引擎和浏览器的执行结果与 Fuel 消耗。类型化 Worker 支持标量、字节和记录输入，并提供故障恢复与整个 tick 的超时控制。
 - [比较两组输入限制与 Fuel 预算是否满足证明上限 (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`

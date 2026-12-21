@@ -468,11 +468,11 @@ static int scalar_tag(uintptr_t tag) {{
     )
     worker = targets["targets"]["typed-worker"]
     policies = [f"brownie.policy/{v}" for v in worker["policy"]]
-    if worker["range_types"] != ["i32"] or policies != [
+    if worker["range_types"] != ["i32", "i64", "u64"] or policies != [
         "brownie.policy/4",
         "brownie.policy/5",
     ]:
-        raise ValueError("expected Worker v4 and i32 range v5 support")
+        raise ValueError("expected Worker v4 and integer range v5 support")
     block(
         "../web/typed-worker.mjs",
         "const policySchemas =",
