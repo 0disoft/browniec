@@ -39,16 +39,17 @@
     },
     "linux/amd64": {
       "executable": "fairyc",
-      "sha256": "9e7c7050c7fe695e9b33b5b83d79ef25fddf3c705ff0a5f77d3d4e845cbf7492",
+      "sha256": "4cd1bc6a5ec3e43d0cc3e67d2cc375e5f3cade145d0ee4148ef1b1be74c08af5",
       "verification": "native-verified",
       "releaseArchive": {
         "name": "fairyc-linux-amd64-candidate.tar.gz",
-        "sha256": "a11b2672f8db5aee30eb0078fa3391ff8e7e3e7214a98d2462cf211b2248306b"
+        "candidate": true,
+        "sha256": "2577f80878598f2d8c316897618106792f71e4de36531a609ec603c7fff1319f"
       },
       "compiler": {
-        "version": "v2.102.0",
-        "revision": "4af86d707cf3f6486e224df838da266fb0792ad7",
-        "tag": "v2.102.0",
+        "version": "v3.19.0",
+        "revision": "eb1c8ad86204201e0d34cfa7b3fdfc27e534012d",
+        "tag": "v3.19.0",
         "bundledSdkVersion": "2.0.0"
       },
       "bootstrap": {
@@ -57,7 +58,7 @@
         "buildFlags": [
           "-mod=readonly",
           "-trimpath",
-          "-ldflags=-s -w -X github.com/0disoft/fairyc/internal/releaseidentity.Version=v2.102.0"
+          "-ldflags=-s -w -X github.com/0disoft/fairyc/internal/releaseidentity.Version=v3.19.0"
         ]
       },
       "bootstrapBaseTag": "v1.29.2"

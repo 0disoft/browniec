@@ -10,7 +10,7 @@ export const supportStatus = {
 		version: '3.27.0',
 		abi: '5',
 		costModel: 'brownie.fuel/4',
-		fairyVersion: 'v2.102.0',
+		fairyVersion: 'v3.19.0',
 	},
 	abi5Limits: {
 		sourceBytes: '65536',
@@ -42,5 +42,5 @@ export const supportStatus = {
 		defaultFuel: '256',
 		maxFuel: '16000000',
 	},
-	requiredTokens: ['3.27.0', 'ABI 5', 'brownie.fuel/4', 'v2.102.0', 'libbrownie.so.5'],
+	requiredTokens: ['3.27.0', 'ABI 5', 'brownie.fuel/4', 'v3.19.0', 'libbrownie.so.5'],
 };

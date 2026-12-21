@@ -12,7 +12,7 @@ Brownie C (`.brc`) es un lenguaje embebido de reglas y transformación de bytes 
 
 ## Versión actual: Brownie C 3.27.0 (ABI 5)
 
-La línea de desarrollo actual es el **SDK de reglas Brownie C 3.27.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **`v2.102.0`** para Linux (`toolchain.json`).
+La línea de desarrollo actual es el **SDK de reglas Brownie C 3.27.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **`v3.19.0`** ([versión candidata](docs/engineering/toolchain-setup.md#linux-amd64)) para Linux (`toolchain.json`).
 
 - **Rutas de reglas y comparación de despliegues (3.14)**: prepara, publica y revierte mediante nueva aprobación instantáneas de reglas, y ejecuta `diff` / `compare` entre despliegues preparados ([detalles](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).
 - **Pipelines nativos y flujos reanudables (3.13)**: ejecuta pipelines tipados de 2–8 etapas y flujos enmarcados reanudables con fecha límite compartida opcional (3.8) ([detalles](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)).
@@ -48,7 +48,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### Inicio rápido (ABI 5 / Linux AMD64)
 
-Con la cadena de herramientas fijada Fairy C `v2.102.0` en `build/toolchain`:
+Con la cadena de herramientas fijada Fairy C `v3.19.0` en `build/toolchain`:
 
 ```sh
 python3 -B tools/build-abi5.py

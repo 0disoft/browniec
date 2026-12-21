@@ -12,13 +12,14 @@ receipts are scoped evidence, not an accumulated full-suite pass.
 
 The root `fairy.toml` builds `src/main.fy` into `build/browniec` on Linux
 AMD64. Use GCC, the system C headers and linker, and Python 3.10+.
-The Linux pin is Fairy C v2.102.0 with language 21 and SDK 2.0.0.
+The Linux pin is the Fairy C v3.19.0 candidate with language 21 and SDK 2.0.0.
 The previous Windows compiler cannot compile this source revision.
 See [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64).
 
-From a fresh checkout use `python3 -B tools/setup-toolchain.py`. To replace
-an older local compiler use `--from-release`. Setup checks the archive and
-compiler SHA-256 values against [toolchain.json](toolchain.json).
+For this unpublished Linux candidate, use Git and Go 1.27.1 with
+`python3 -B tools/setup-toolchain.py --from-source`, or supply the verified
+binary with `--compiler-file /path/to/fairyc`. Both paths check the compiler
+SHA-256 against [toolchain.json](toolchain.json).
 
 ```sh
 ./build/toolchain/fairyc check --locked

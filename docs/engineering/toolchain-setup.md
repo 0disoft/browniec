@@ -2,16 +2,16 @@
 
 ## Linux AMD64
 
-The current source uses the [Fairy C v2.102.0 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v2.102.0),
-revision `4af86d707cf3f6486e224df838da266fb0792ad7`. The Linux compiler and
+The current source uses the [Fairy C v3.19.0 Linux GNU AMD64 candidate](https://github.com/0disoft/fairyc/commit/eb1c8ad86204201e0d34cfa7b3fdfc27e534012d),
+revision `eb1c8ad86204201e0d34cfa7b3fdfc27e534012d`. The Linux compiler and
 bootstrap recipe in `toolchain.json` override the historical Windows defaults.
 Brownie manifests select language 21, standard library 2.0.0 and runtime
-ABI 0. Fairy C's new console default (language 22 and SDK 2.2.0) uses
+ABI 0. Fairy C's new console default (language 23 and SDK 2.2.0) uses
 different source syntax and does not apply to these workspaces.
 The archive is unsigned. Setup checks archive and executable SHA-256 values
 against the repository pins. See the [build commands](../../DEVELOPMENT.md#current-reality).
 
-[Language 21](https://github.com/0disoft/fairyc/blob/v2.102.0/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
+[Language 21](https://github.com/0disoft/fairyc/blob/eb1c8ad86204201e0d34cfa7b3fdfc27e534012d/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
 requires explicit pointer contracts. File and directory handles pass directly
 into resources whose cleanup consumes non-null handles. The std::bytes
 initialize, append and reserve declarations mirror the SDK's `@ffi_unchecked`
@@ -27,10 +27,32 @@ builds both build and run variants. On a cold cache, if partition compilation
 reaches the command's time limit, rerun the same lock command to reuse
 completed partitions. Keep the resulting native checks enabled for builds.
 
-The official binary reports `v2.102.0` via `--release-version`. Its Go
-module version in `--version` is `v1.29.3-0.20261220143821-4af86d707cf3`.
-To reproduce this build, setup verifies the release tag separately and
-exposes only the `v1.29.2` module base tag to Go in its isolated checkout.
+### v3.19.0 Linux candidate
+
+The candidate reports `v3.19.0` via `--release-version` and
+`v1.29.3-0.20261221075110-eb1c8ad86204` as its Go module version.
+The Linux archive SHA-256 is
+`2577f80878598f2d8c316897618106792f71e4de36531a609ec603c7fff1319f`.
+The compiler SHA-256 is
+`4cd1bc6a5ec3e43d0cc3e67d2cc375e5f3cade145d0ee4148ef1b1be74c08af5`.
+
+The candidate predates a public release tag. On a fresh installation
+setup builds the pinned commit with Git and Go 1.27.1, exposing only
+the `v1.29.2` module base tag. Use `--from-source` to replace an existing
+installation or `--compiler-file /path/to/fairyc` for a verified binary.
+Reserve `--from-release` for published artifacts. Recheck the revision
+and both hashes before switching to a public release of the same version.
+Windows keeps its previous compiler.
+
+Ubuntu AMD64 verification on 2026-12-21 covered 17 provisioning cases
+and three installation failure cases. Go 1.27.1 reproduced the candidate
+compiler byte for byte. The Brownie 3.27.0 native and scalar-reference
+ABI 5 libraries each matched their v2.102.0 builds. Both the ABI 5 suite
+and the native/reference comparison passed.
+
+After a partition timeout, `fairyc prepare --all --dry-run --json`
+matched the root source and both release profiles. The two development
+profiles remain outside the tracked lock.
 
 ### v2.102.0 Ubuntu adoption (2026-12-21)
 
