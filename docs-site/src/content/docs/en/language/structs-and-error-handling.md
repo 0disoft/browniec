@@ -3,6 +3,8 @@ title: Structs, Option/Result, and ?
 description: Learn Brownie C structs, field shorthand (.x), nested records, Option<T>, Result<T, E>, and ? error propagation.
 ---
 
+> This page covers the legacy `browniec` CLI (0.73, ABI 2) for existing projects. For new integrations, start with [your first ABI 5 rule](../../v3/first-rule/).
+
 When programs model coordinates, headers, or validation results, combine `struct` records with built-in `Option<T>` and `Result<T, E>`.
 
 ## 1. Structs and Field Shorthand

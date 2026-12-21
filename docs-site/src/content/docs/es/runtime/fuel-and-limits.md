@@ -3,6 +3,8 @@ title: Fuel y límites de ejecución
 description: Qué cuenta el Fuel, por qué los programas con arrays y structs necesitan presupuestos mayores y cómo se comporta el agotamiento de Fuel.
 ---
 
+> Esta página documenta la CLI heredada `browniec` (0.73, ABI 2) para proyectos existentes. Para nuevas integraciones, empieza con [tu primera regla ABI 5](../../v3/first-rule/).
+
 Piensa en **Fuel** (`--fuel N` en `browniec run`) como fichas prepagadas que la VM gasta conforme se ejecuta tu código. Cada instrucción, paso de bucle y configuración de arena descuenta una cantidad fija de Fuel.
 
 ## Qué es (y qué no es) el Fuel

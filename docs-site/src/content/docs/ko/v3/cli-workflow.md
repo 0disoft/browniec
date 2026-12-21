@@ -1,6 +1,6 @@
 ---
 title: brownie CLI 워크플로
-description: Brownie C 3.18.0(ABI 5)의 서브커맨드와 프로젝트 생성, 준비, 분석, 실행, 배포본 비교 절차를 정리합니다.
+description: Brownie C 3.50.0(ABI 5)의 서브커맨드와 프로젝트 생성, 준비, 분석, 실행, 배포본 비교 절차를 정리합니다.
 ---
 
 저장소 루트의 `./brownie` 런처는 `python3 -B tools/build-abi5.py`로 빌드한 `build/sdk5/bin/brownie`(ABI 5 신뢰 CLI 호스트)를 실행합니다.
@@ -21,6 +21,12 @@ description: Brownie C 3.18.0(ABI 5)의 서브커맨드와 프로젝트 생성, 
 | `stream PROJECT --deployment ... --policy ... --run ... --input ... [--batch-size N]` | 버퍼 제한이 적용된 프레이밍 행 스트림 실행 |
 | `diff OLD NEW` | 두 준비 디렉터리의 인터페이스, 레이아웃, 상한, 권한, 검토 상태, 세대 비교 |
 | `compare OLD NEW --input FILE [--require-proof]` | 같은 입력으로 두 승인 배포본을 실행해 결과 일치 여부와 Fuel 차이 비교 |
+| `preflight PREPARED --target typed-worker --json` | 승인을 부여하지 않고 Worker 호환성 검사 |
+| `analyze PROJECT --compare-limits BEFORE AFTER` | 입력 한도와 Fuel 상한·예산 비교 |
+| `compare OLD NEW --corpus FILE --format jsonl --strict-contract` | 여러 입력의 결과와 Fuel을 비교하고 엄격한 경로 호환성 표시 |
+| `tick-record TICK ACTIVE --inputs FILE` | 지정한 입력으로 재생 사례 저장 |
+| `tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | 중간 결과를 포함해 첫 차이 추적 |
+| `tick-replay --suite SUITE ACTIVE CANDIDATE` | 세션 전환 없이 필수 사례와 허용 변경 평가 |
 | `migrate PROJECT` | 이전 프로젝트 매니페스트 마이그레이션 |
 | `limits [--json]` | ABI 5 제한값과 타입 ID 조회 |
 

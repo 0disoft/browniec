@@ -5,6 +5,8 @@ description: Compila el SDK de reglas Brownie C 3.50.0 (ABI 5) para Linux AMD64 
 
 El mismo repositorio ofrece dos líneas de compilación: el SDK de reglas actual **3.50.0 (`ABI 5`)** para Linux AMD64 (`./brownie`) y la CLI heredada **`browniec` (`0.73`)** (`fairy.toml`) para Windows y Linux.
 
+> Usa una revisión que incluya el código del SDK 3.50.0. Comprueba la versión del paquete en `tools/abi5/fairy.toml` antes de compilar. La etiqueta pública [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) es anterior a la ABI 5.
+
 ## 1. Clonar el repositorio
 
 Clona el [repositorio de browniec en GitHub](https://github.com/0disoft/browniec) y entra en su directorio raíz:
@@ -34,7 +36,7 @@ python3 -B tools/build-abi5.py
 El lanzador `./brownie` del repositorio invoca `build/sdk5/bin/brownie` y `libbrownie.so.5`. Para ejecutar la verificación completa del SDK compilado:
 
 ```sh
-python3 -B tools/verify-abi5.py build/sdk5
+/usr/bin/python3 -B tools/verify-abi5.py build/sdk5
 ```
 
 ## 3. CLI heredada `browniec` (`0.73` / `ABI 2`)

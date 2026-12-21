@@ -7,7 +7,15 @@ description: 了解 Brownie C 的设计初衷、与 Fairy C 共享的语法，�
 
 Brownie C 正是为这类受控求值场景而生的，它是一门用 Fairy C 构建的<strong>带边界约束的嵌入式规则与字节转换语言 + VM</strong>。
 
-## Brownie C 的特点
+## 当前规则 SDK 与遗留 CLI
+
+当前 **Brownie C 3.50.0（`ABI 5`）** Linux AMD64 规则 SDK（`./brownie`、`libbrownie.so.5`）通过 C 与 Rust 绑定封装编译器、验证器与受限 VM，支持 v3 规则语法、紧凑布局、原生流水线、可恢复流与快照路由。请从[第一个 v3 规则](../../v3/first-rule/)开始使用。
+
+遗留 `browniec`（`0.73`）CLI 仍用于单文件（最大 `4,096` 个 UTF-8 字节）与项目（默认 `16` 个源文件，`--project-32` 为 `32` 个），支持 Windows AppContainer/Job 隔离、Linux seccomp 单文件字节工作进程及第 2 版 C ABI SDK 包。
+
+## 旧版 CLI 示例与限制
+
+以下语法、命令示例和限制适用于使用 `browniec` 0.73（ABI 2）的现有项目。
 
 - <strong>熟悉的类 Fairy C 语法</strong>：支持 `let`/`var`、`if`/`switch`、`for`/`while`、普通 `struct` 以及 `Option`/`Result`。
 - <strong>刻意精简功能面</strong>：去除了原始指针（`ptr`）、任意 C FFI、用户自定义 `resource` 类型、浮点数、线程以及垃圾回收（GC）。
@@ -22,9 +30,3 @@ Brownie C 正是为这类受控求值场景而生的，它是一门用 Fairy C �
 - <strong>没有 GC、浮点数和默认 I/O</strong>：通用脚本语言通常自带垃圾回收器、浮点数运算和操作系统/文件模块；Brownie C 刻意省去这些特性，让整数与字节规则计算保持确定性。
 - <strong>原生内置 Fuel 计量</strong>：在 Lua/Python 中限制死循环通常需要自行配置调试钩子或看门狗，而 Brownie C VM 会在每一步操作中扣除 `--fuel` 并在预算耗尽时安全停机（需注意 Fuel 是操作计数而非真实时间超时或 OS 沙箱）。
 - <strong>定位与成熟度</strong>：Lua 和 Python 拥有成熟生态与丰富的第三方库，而 Brownie C 目前仍是专注于单文件（最大 4096 字节）小规模规则与字节校验的早期实现，Windows 支持单文件标量隔离。
-
-## 当前规则 SDK 与遗留 CLI
-
-当前 **Brownie C 3.14.0（`ABI 5`）** Linux AMD64 规则 SDK（`./brownie`、`libbrownie.so.5`）通过 C 与 Rust 绑定封装编译器、验证器与受限 VM，支持 v3 规则语法、紧凑布局、原生流水线、可恢复流与快照路由。请从[第一个 v3 规则](../../v3/first-rule/)开始使用。
-
-遗留 `browniec`（`0.73`）CLI 仍用于单文件（最大 `4,096` 个 UTF-8 字节）与项目（默认 `16` 个源文件，`--project-32` 为 `32` 个），支持 Windows AppContainer/Job 隔离、Linux seccomp 单文件字节工作进程及第 2 版 C ABI SDK 包。

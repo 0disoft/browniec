@@ -5,6 +5,8 @@ description: Build the Brownie C 3.50.0 (ABI 5) Linux AMD64 rule SDK with Fairy 
 
 Brownie C supports two build lines from the same repository: the current **3.50.0 (`ABI 5`)** rule SDK on Linux AMD64 (`./brownie`), and the legacy **`browniec` (`0.73`)** CLI (`fairy.toml`) for Windows and Linux.
 
+> Use a checkout containing the 3.50.0 SDK sources. Check the package version in `tools/abi5/fairy.toml` before building. The public tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) predates ABI 5.
+
 ## 1. Clone the Repository
 
 Clone the [browniec GitHub repository](https://github.com/0disoft/browniec) and enter its root directory:
@@ -34,7 +36,7 @@ python3 -B tools/build-abi5.py
 The repository `./brownie` launcher delegates to `build/sdk5/bin/brownie` and uses `libbrownie.so.5`. To run the full verification suite against the built SDK:
 
 ```sh
-python3 -B tools/verify-abi5.py build/sdk5
+/usr/bin/python3 -B tools/verify-abi5.py build/sdk5
 ```
 
 ## 3. Legacy `browniec` CLI (`0.73` / `ABI 2`)

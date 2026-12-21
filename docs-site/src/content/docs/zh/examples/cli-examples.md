@@ -3,6 +3,8 @@ title: 公开 CLI 示例
 description: 演练五个可运行的 .brc 示例，涵盖分支、? 错误传播、UTF-8 字节检查、结构体和可变切片。
 ---
 
+> 本页为维护现有项目介绍旧版 `browniec` CLI（0.73，ABI 2）。新项目请从[运行第一条 ABI 5 规则](../../v3/first-rule/)开始。
+
 阅读小巧且可运行的程序是熟悉 Brownie C 最快的方式。下面每个示例都位于 `examples/` 目录中，可以直接使用 `./build/browniec.exe` 运行。
 
 ## 1. 分支、短路逻辑与递归（`examples/branches.brc`）

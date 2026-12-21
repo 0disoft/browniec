@@ -3,6 +3,8 @@ title: 조건문, 반복문, switch
 description: Brownie C의 if/else, for/while 루프, break/continue, 그리고 값을 돌려주는 switch 표현식 문법을 익힙니다.
 ---
 
+> 기존 프로젝트를 위해 레거시 `browniec` CLI(0.73, ABI 2)를 설명하는 페이지입니다. 새로 연동할 때는 [첫 ABI 5 규칙 실행](../../v3/first-rule/)부터 시작하세요.
+
 규칙 검사나 상태 판별 코드를 짤 때 가장 많이 쓰는 것이 조건 분기와 반복문입니다. Brownie C의 `if`와 `switch`는 단순 흐름 분기뿐 아니라 **값 자체를 계산해서 돌려주는 표현식**으로도 쓸 수 있어 코드가 아주 깔끔해집니다.
 
 ## 1. `if / else` 문과 표현식

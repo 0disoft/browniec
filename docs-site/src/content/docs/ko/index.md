@@ -5,11 +5,11 @@ description: Fairy C로 구현 중인 작고 결정적인 임베디드 규칙·�
 
 Brownie C는 프로그램 안에 끼워 넣어 **작은 규칙 계산이나 바이트 데이터 검사를 안전하게 돌리기 위해 만든 미니 언어와 VM 런타임**입니다. 언어 자체의 컴파일러·검증기·VM이 모두 Fairy C로 작성되고 있습니다.
 
-현재 공개 `browniec` CLI에서는 `.brc` 파일 하나(UTF-8 기준 최대 4096바이트)를 받아 문법과 빌림을 검사하고, **Fuel**이라는 실행 예산 안에서 코드를 돌려 `i32` 결과를 받아 볼 수 있습니다.
+Linux AMD64용 **개발 SDK 3.50.0(ABI 5)**은 `./brownie`를 사용합니다. 공개 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)를 사용한다면 해당 태그의 CLI와 문서를 참고하세요.
 
 ## 어디부터 볼까요?
 
-- **Brownie C 3.14 (ABI 5, 권장)**: [첫 v3 규칙 실행](./v3/first-rule/) · [v3 언어 가이드](./v3/language-guide/) · [brownie CLI 워크플로](./v3/cli-workflow/) · [라우트·파이프라인·텔레메트리](./v3/routes-and-telemetry/)
+- **Brownie C 3.50.0 (ABI 5, 권장)**: [첫 v3 규칙 실행](./v3/first-rule/) · [v3 언어 가이드](./v3/language-guide/) · [brownie CLI 워크플로](./v3/cli-workflow/) · [라우트·파이프라인·텔레메트리](./v3/routes-and-telemetry/)
 - **시작하기**: [소개](./start/introduction/) · [설치와 환경 준비](./start/installation/) · [첫 프로그램 (레거시)](./start/first-program/)
 - **문법 배우기 (레거시 `browniec`)**: [변수, 타입, 연산자와 함수](./language/basics/) · [조건문, 반복문, switch](./language/control-flow-and-switch/) · [구조체, Option/Result, ?](./language/structs-and-error-handling/) · [배열, 슬라이스, UTF-8 리터럴](./language/arrays-slices-and-utf8/) · [빌림(ref), 재빌림과 수명](./language/memory-and-resources/)
 - **예제 (레거시)**: [공개 CLI 실행 예제](./examples/cli-examples/)
@@ -17,4 +17,4 @@ Brownie C는 프로그램 안에 끼워 넣어 **작은 규칙 계산이나 바�
 
 ## Fairy C와 어떻게 다른가요?
 
-Brownie C 문법은 **Fairy C**의 일부 문법을 그대로 닮았기 때문에 Fairy C 코드를 조금 본 분이라면 금방 읽을 수 있습니다. 다만 네이티브 `.exe`를 만들거나 C 함수를 부르는 대신, **바깥 세계(파일·네트워크·C FFI)가 완전히 차단된 작은 가상 머신 안에서 `i32` 판단 결과만 계산해 돌려준다**는 점이 다릅니다.
+컴파일러와 가상 머신은 Fairy C로 구현했습니다. v3 규칙은 VM 안에서 Fuel 예산만큼 연산하고 타입이 지정된 결과를 호스트에 돌려줍니다. 규칙은 파일이나 네트워크에 직접 접근할 수 없습니다.

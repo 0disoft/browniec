@@ -1,6 +1,6 @@
 ---
 title: Flujo CLI de brownie
-description: Referencia de subcomandos y flujo de creación, preparación, análisis, ejecución y comparación de despliegues en Brownie C 3.14.0 (ABI 5).
+description: Referencia de subcomandos y flujo de creación, preparación, análisis, ejecución y comparación de despliegues en Brownie C 3.50.0 (ABI 5).
 ---
 
 El lanzador `./brownie` ejecuta el host CLI de confianza para ABI 5 compilado en `build/sdk5/bin/brownie`. Compílalo primero con `python3 -B tools/build-abi5.py`.
@@ -21,6 +21,12 @@ El lanzador `./brownie` ejecuta el host CLI de confianza para ABI 5 compilado en
 | `stream PROJECT --deployment ... --policy ... --run ... --input ... [--batch-size N]` | Procesa filas enmarcadas en flujo con búfer acotado |
 | `diff OLD NEW` | Compara dos directorios preparados (interfaces, layouts, cotas, permisos, revisión y generaciones) |
 | `compare OLD NEW --input FILE [--require-proof]` | Ejecuta ambos despliegues aprobados sobre una entrada y muestra resultados y diferencia de Fuel |
+| `preflight PREPARED --target typed-worker --json` | Comprobar la compatibilidad del Worker sin autorizar la ejecución |
+| `analyze PROJECT --compare-limits BEFORE AFTER` | Comparar límites de entrada, cotas y presupuestos de Fuel |
+| `compare OLD NEW --corpus FILE --format jsonl --strict-contract` | Comparar resultados y Fuel en un conjunto de entradas e indicar la compatibilidad estricta de las rutas |
+| `tick-record TICK ACTIVE --inputs FILE` | Guardar un caso con entradas explícitas |
+| `tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | Localizar la primera diferencia, incluidos los resultados intermedios |
+| `tick-replay --suite SUITE ACTIVE CANDIDATE` | Evaluar casos obligatorios y cambios permitidos sin cambiar de sesión |
 | `migrate PROJECT` | Migra manifiestos de proyecto antiguos |
 | `limits [--json]` | Muestra límites ABI 5 activos e IDs de tipo |
 

@@ -3,6 +3,8 @@ title: 数组、切片与 UTF-8
 description: 学习 Brownie C 中的定长数组 T[N]、.len、只读/可变切片视图 ref T[] / ref mut T[]、text::valid_utf8 以及字节/文本字面量。
 ---
 
+> 本页为维护现有项目介绍旧版 `browniec` CLI（0.73，ABI 2）。新项目请从[运行第一条 ABI 5 规则](../../v3/first-rule/)开始。
+
 由于 Brownie C 专注于规则求值与字节处理，数组和切片视图是日常代码中的核心数据结构。
 
 ## 1. 定长数组（`T[N]`）与 `.len`

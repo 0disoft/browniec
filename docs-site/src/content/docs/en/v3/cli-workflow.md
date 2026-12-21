@@ -1,6 +1,6 @@
 ---
 title: brownie CLI Workflow
-description: Subcommand reference and end-to-end project setup, preparation, analysis, execution, and comparison workflow for Brownie C 3.18.0 (ABI 5).
+description: Subcommand reference and end-to-end project setup, preparation, analysis, execution, and comparison workflow for Brownie C 3.50.0 (ABI 5).
 ---
 
 The `./brownie` launcher runs the ABI 5 trusted command-line host built into `build/sdk5/bin/brownie`. Build it with `python3 -B tools/build-abi5.py` first.
@@ -21,6 +21,12 @@ The `./brownie` launcher runs the ABI 5 trusted command-line host built into `bu
 | `stream PROJECT --deployment ... --policy ... --run ... --input ... [--batch-size N]` | Stream framed rows with bounded buffering |
 | `diff OLD NEW` | Compare two prepared directories (interfaces, layouts, bounds, grants, review state, generations) |
 | `compare OLD NEW --input FILE [--require-proof]` | Execute both approved deployments on one input and report results plus Fuel deltas |
+| `preflight PREPARED --target typed-worker --json` | Check Worker compatibility without granting approval |
+| `analyze PROJECT --compare-limits BEFORE AFTER` | Compare input limits, Fuel bounds and budgets |
+| `compare OLD NEW --corpus FILE --format jsonl --strict-contract` | Compare results and Fuel across a corpus and report strict route compatibility |
+| `tick-record TICK ACTIVE --inputs FILE` | Save a replay case using explicit inputs |
+| `tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | Locate the first difference, including intermediate results |
+| `tick-replay --suite SUITE ACTIVE CANDIDATE` | Evaluate required cases and allowed changes without switching sessions |
 | `migrate PROJECT` | Migrate older project manifests |
 | `limits [--json]` | Show active ABI 5 limits and type IDs |
 

@@ -5,6 +5,8 @@ description: Fairy C v3.19.0으로 Brownie C 3.50.0(ABI 5) Linux AMD64 규칙 SD
 
 Brownie C 저장소에서는 두 가지 라인을 빌드할 수 있습니다. 최신 **3.50.0 (`ABI 5`)** Linux AMD64 규칙 SDK(`./brownie`)와, Windows·Linux용 레거시 **`browniec` (`0.73`)** CLI(`fairy.toml`)입니다.
 
+> 3.50.0 SDK 소스가 포함된 체크아웃에서 빌드하세요. 먼저 `tools/abi5/fairy.toml`의 패키지 버전을 확인하세요. 공개 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)는 ABI 5 도입 이전 버전입니다.
+
 ## 1. 저장소 내려받기
 
 [browniec GitHub 저장소](https://github.com/0disoft/browniec)를 복제한 뒤 루트 폴더로 이동합니다.
@@ -34,7 +36,7 @@ python3 -B tools/build-abi5.py
 저장소 루트의 `./brownie` 런처는 `build/sdk5/bin/brownie`와 `libbrownie.so.5`를 호출합니다. 빌드한 SDK 전체를 검증하려면 아래 명령을 실행합니다.
 
 ```sh
-python3 -B tools/verify-abi5.py build/sdk5
+/usr/bin/python3 -B tools/verify-abi5.py build/sdk5
 ```
 
 ## 3. 레거시 `browniec` CLI (`0.73` / `ABI 2`)

@@ -3,6 +3,8 @@ title: Arrays, Slices, and UTF-8
 description: Learn fixed arrays T[N], .len, mutable/shared slice views ref T[] / ref mut T[], text::valid_utf8, and byte/text literals in Brownie C.
 ---
 
+> This page covers the legacy `browniec` CLI (0.73, ABI 2) for existing projects. For new integrations, start with [your first ABI 5 rule](../../v3/first-rule/).
+
 Because Brownie C focuses on rule evaluation and byte processing, arrays and slice views are central to day-to-day code.
 
 ## 1. Fixed Arrays (`T[N]`) and `.len`

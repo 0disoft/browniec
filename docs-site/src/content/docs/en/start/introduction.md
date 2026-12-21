@@ -7,7 +7,15 @@ Sometimes an application needs to evaluate a small rule or byte check without le
 
 Brownie C is a **bounded embedded rule and byte-transformation language + VM** built in Fairy C for exactly that kind of contained evaluation.
 
-## What Makes Brownie C Different
+## Current Rule SDK vs. Legacy CLI
+
+The current **Brownie C 3.50.0 (`ABI 5`)** Linux AMD64 rule SDK (`./brownie`, `libbrownie.so.5`) embeds the compiler, verifier, and bounded VM with C and Rust bindings, v3 rule syntax, packed layouts, native pipelines, resumable streams, and snapshot routes. See [First v3 Rule](../../v3/first-rule/) to start on that line.
+
+The legacy `browniec` (`0.73`) CLI remains documented here for single `.brc` files (up to `4,096` UTF-8 bytes) and projects (`16` sources by default, `32` with `--project-32`), with Windows AppContainer/Job isolation, Linux seccomp single-source byte workers, and C ABI revision 2 SDK packages.
+
+## Legacy CLI examples and limits
+
+For existing projects, the following syntax, command examples and limits apply to `browniec` 0.73 (ABI 2).
 
 - **Familiar Fairy C-like syntax**: Uses `let`/`var`, `if`/`switch`, `for`/`while`, plain `struct`s, and `Option`/`Result`.
 - **Intentionally restricted**: Raw pointers (`ptr`), arbitrary C FFI, user `resource` types, floats, threads, and GC are excluded.
@@ -22,9 +30,3 @@ While Lua and Python are also used to run embedded scripts inside a host applica
 - **No GC, no floats, and no ambient I/O**: General-purpose scripting languages include garbage collection, floating-point math, and standard OS/file modules. Brownie C leaves those out so small integer and byte checks stay deterministic.
 - **Built-in Fuel metering**: Instead of wiring custom interpreter hooks or watchdogs for infinite loops, Brownie C deducts `--fuel` on every VM operation and stops cleanly when the budget hits zero (while keeping in mind that Fuel is an operation counter, not a wall-clock timeout or OS sandbox).
 - **Scope and maturity**: Lua and Python are mature ecosystems with rich libraries and host APIs, while Brownie C is an early single-file (up to 4096-byte) rule/byte-checking language with Windows single-file scalar isolation.
-
-## Current Rule SDK vs. Legacy CLI
-
-The current **Brownie C 3.14.0 (`ABI 5`)** Linux AMD64 rule SDK (`./brownie`, `libbrownie.so.5`) embeds the compiler, verifier, and bounded VM with C and Rust bindings, v3 rule syntax, packed layouts, native pipelines, resumable streams, and snapshot routes. See [First v3 Rule](../../v3/first-rule/) to start on that line.
-
-The legacy `browniec` (`0.73`) CLI remains documented here for single `.brc` files (up to `4,096` UTF-8 bytes) and projects (`16` sources by default, `32` with `--project-32`), with Windows AppContainer/Job isolation, Linux seccomp single-source byte workers, and C ABI revision 2 SDK packages.

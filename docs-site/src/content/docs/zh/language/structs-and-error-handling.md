@@ -3,6 +3,8 @@ title: 结构体、Option/Result 与 ?
 description: 学习 Brownie C 的结构体、字段简写（.x）、嵌套记录、Option<T>、Result<T, E> 以及 ? 错误传播。
 ---
 
+> 本页为维护现有项目介绍旧版 `browniec` CLI（0.73，ABI 2）。新项目请从[运行第一条 ABI 5 规则](../../v3/first-rule/)开始。
+
 当程序需要为坐标、报文头或校验结果建模时，可以将 `struct` 记录类型与内置的 `Option<T>` 和 `Result<T, E>` 结合使用。
 
 ## 1. 结构体与字段简写

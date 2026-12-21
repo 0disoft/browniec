@@ -3,6 +3,8 @@ title: Borrows, Reborrowing, and Lifetimes
 description: Understand shared ref vs exclusive ref mut borrows, block-scoped reborrowing, return origins, and excluded memory features in Brownie C.
 ---
 
+> This page covers the legacy `browniec` CLI (0.73, ABI 2) for existing projects. For new integrations, start with [your first ABI 5 rule](../../v3/first-rule/).
+
 Brownie C has no raw pointer arithmetic (`*ptr`) or garbage collector. Instead, compile-time rules around **`ref` (shared)** and **`ref mut` (exclusive)** borrows ensure data cannot be read and mutated simultaneously by conflicting aliases.
 
 ## 1. Shared Reads vs Exclusive Writes

@@ -3,6 +3,8 @@ title: Préstamos, représtamos y tiempos de vida
 description: Comprende los préstamos compartidos ref frente a los exclusivos ref mut, représtamos por bloque, orígenes de retorno y características excluidas en Brownie C.
 ---
 
+> Esta página documenta la CLI heredada `browniec` (0.73, ABI 2) para proyectos existentes. Para nuevas integraciones, empieza con [tu primera regla ABI 5](../../v3/first-rule/).
+
 Brownie C no tiene aritmética de punteros sin procesar (`*ptr`) ni recolector de basura. En su lugar, las reglas en tiempo de compilación en torno a los préstamos **`ref`** (compartidos) y **`ref mut`** (exclusivos) garantizan que los datos no puedan ser leídos y modificados al mismo tiempo mediante alias en conflicto.
 
 ## 1. Lecturas compartidas frente a escrituras exclusivas

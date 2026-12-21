@@ -6,7 +6,7 @@
 export const supportStatus = {
 	baseline: {
 		date: '2026-12-21',
-		commit: '521d979b',
+		commit: '11f8dc08',
 		version: '3.50.0',
 		abi: '5',
 		costModel: 'brownie.fuel/4',

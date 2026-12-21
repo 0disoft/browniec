@@ -5,6 +5,8 @@ description: 使用 Fairy C v3.19.0 构建 Brownie C 3.50.0(ABI 5) Linux AMD64 �
 
 同一 `browniec` 仓库支持两条构建线：当前的 Linux AMD64 **3.50.0（`ABI 5`）**规则 SDK（`./brownie`），以及面向 Windows 与 Linux 的遗留 **`browniec`（`0.73`）**CLI（`fairy.toml`）。
 
+> 请使用包含 3.50.0 SDK 源码的版本。构建前先检查 `tools/abi5/fairy.toml` 中的软件包版本。公开标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 早于 ABI 5。
+
 ## 1. 克隆仓库
 
 克隆 [browniec GitHub 仓库](https://github.com/0disoft/browniec)并进入根目录：
@@ -34,7 +36,7 @@ python3 -B tools/build-abi5.py
 仓库根目录的 `./brownie` 启动器会调用 `build/sdk5/bin/brownie` 与 `libbrownie.so.5`。如需对构建出的 SDK 运行完整验证：
 
 ```sh
-python3 -B tools/verify-abi5.py build/sdk5
+/usr/bin/python3 -B tools/verify-abi5.py build/sdk5
 ```
 
 ## 3. 遗留 `browniec` CLI（`0.73` / `ABI 2`）

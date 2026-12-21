@@ -3,6 +3,8 @@ title: CLI 用法与常见错误
 description: 公开 browniec 命令、退出码以及常见错误的快速排查方法。
 ---
 
+> 本页为维护现有项目介绍旧版 `browniec` CLI（0.73，ABI 2）。新项目请从[运行第一条 ABI 5 规则](../../v3/first-rule/)开始。
+
 `check` 用于验证，`run` 用于执行。两者都支持 `--project FILE`。指定 `--project-32` 可将默认 16 个源文件的上限提高到 32 个，源码总大小仍为 4096 字节。`eval-i32` 调用 `evaluate(i32)`。
 
 ## 公开命令

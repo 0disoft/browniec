@@ -3,6 +3,8 @@ title: First Program
 description: Check, inspect, and execute your first .brc rule file with the browniec CLI.
 ---
 
+> This page covers the legacy `browniec` CLI (0.73, ABI 2) for existing projects. For new integrations, start with [your first ABI 5 rule](../../v3/first-rule/).
+
 Brownie C takes a single `.brc` file (up to 4096 UTF-8 bytes) directly—no package directory or manifest is needed for the public CLI.
 
 ## 1. A 5-Line Example (`examples/answer.brc`)

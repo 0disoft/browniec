@@ -3,6 +3,8 @@ title: Structs, Option/Result y ?
 description: Aprende sobre structs en Brownie C, abreviatura de campos (.x), registros anidados, Option<T>, Result<T, E> y propagación de errores con ?.
 ---
 
+> Esta página documenta la CLI heredada `browniec` (0.73, ABI 2) para proyectos existentes. Para nuevas integraciones, empieza con [tu primera regla ABI 5](../../v3/first-rule/).
+
 Cuando los programas modelan coordenadas, cabeceras o resultados de validación, combina registros `struct` con los tipos integrados `Option<T>` y `Result<T, E>`.
 
 ## 1. Structs y abreviatura de campos

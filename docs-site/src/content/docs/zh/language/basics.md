@@ -3,6 +3,8 @@ title: 变量、类型与函数
 description: 学习 Brownie C 中的 module main、let 与 var 绑定、标量与布尔类型、位运算、显式 as 类型转换以及函数定义。
 ---
 
+> 本页为维护现有项目介绍旧版 `browniec` CLI（0.73，ABI 2）。新项目请从[运行第一条 ABI 5 规则](../../v3/first-rule/)开始。
+
 Brownie C 沿用了 Fairy C 简洁的类 C 语法，同时将语言表面聚焦在确定性、可验证的虚拟机执行上。
 
 ## 1. 模块头与变量绑定（`let`、`var`）

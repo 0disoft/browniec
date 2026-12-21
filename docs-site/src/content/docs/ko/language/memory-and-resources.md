@@ -3,6 +3,8 @@ title: 빌림(ref), 재빌림과 수명
 description: Brownie C의 읽기·쓰기 빌림 규칙, 블록 스코프 기반 재빌림(reborrow), 참조 반환 origin 규칙을 배웁니다.
 ---
 
+> 기존 프로젝트를 위해 레거시 `browniec` CLI(0.73, ABI 2)를 설명하는 페이지입니다. 새로 연동할 때는 [첫 ABI 5 규칙 실행](../../v3/first-rule/)부터 시작하세요.
+
 Brownie C에는 C 스타일 포인터(`*ptr`) 연산이나 가비지 컬렉터가 없습니다. 대신 <strong><code>ref</code>(읽기 빌림)</strong>와 <strong><code>ref mut</code>(쓰기 빌림)</strong> 규칙을 컴파일 시점에 검사해, 하나의 데이터를 여러 곳이 동시에 고치다 망가뜨리는 실수를 막습니다.
 
 ## 1. 읽기는 여러 곳, 쓰기는 딱 한 곳

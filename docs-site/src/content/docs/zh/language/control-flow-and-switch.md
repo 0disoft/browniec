@@ -3,6 +3,8 @@ title: 控制流与 switch
 description: 学习 Brownie C 中的 if/else 语句和表达式、for 与 while 循环、break/continue 以及 switch 表达式。
 ---
 
+> 本页为维护现有项目介绍旧版 `browniec` CLI（0.73，ABI 2）。新项目请从[运行第一条 ABI 5 规则](../../v3/first-rule/)开始。
+
 规则引擎和字节处理器高度依赖清晰的分支结构与有界循环。在 Brownie C 中，`if` 和 `switch` 既可以作为语句使用，也可以作为产生值的表达式使用。
 
 ## 1. `if / else` 语句与表达式

@@ -1,9 +1,11 @@
 ---
 title: Integración con el host, aislamiento e incrustación
-description: Incrustación actual ABI 5 (3.14.0) en C y Rust, rutas de instantáneas, contadores opcionales, SDK ABI 3/4 anteriores y aislamiento en la CLI heredada browniec.
+description: Incrustación actual ABI 5 (3.50.0) en C y Rust, rutas de instantáneas, contadores opcionales, SDK ABI 3/4 anteriores y aislamiento en la CLI heredada browniec.
 ---
 
-## Incrustación actual: Brownie C 3.14.0 (`ABI 5`)
+## Incrustación actual: Brownie C 3.50.0 (`ABI 5`)
+
+Antes de cambiar el SDK, revisa el informe de reproducción y los manifiestos de ambos paquetes. Abre un proceso nuevo, aprueba las reglas y ejecuta un tick representativo antes de dirigir nuevas solicitudes al proceso. La reversión también requiere una sesión nueva. Consulta `docs/engineering/abi5-bundles.md` en el repositorio.
 
 El SDK de reglas para Linux AMD64 empaqueta el compilador Fairy C, el verificador estructural y la VM acotada dentro de `libbrownie.so.5`, con enlaces para C y Rust (`brownie_embed`). La compilación de reglas ocurre en memoria sin invocar un compilador del sistema.
 

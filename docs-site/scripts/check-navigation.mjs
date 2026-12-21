@@ -96,9 +96,20 @@ const markdownFilesIn = (directory) =>
 		return entry.isFile() && entry.name.endsWith(docsMarkdownExtension) ? [entryPath] : [];
 	});
 
+const sdkPage = /^(?:index|start\/(?:installation|introduction)|v3\/[^/]+|runtime\/host-isolation-embedding|support\/status-and-limits)\.md$/;
+
 const validateContentLinks = () => {
 	for (const filePath of markdownFilesIn(docsRoot)) {
-		const lines = readFileSync(filePath, 'utf8').split(/\r?\n/);
+		const content = readFileSync(filePath, 'utf8');
+		const page = relative(docsRoot, filePath).replaceAll('\\', '/').split('/').slice(1).join('/');
+		if (sdkPage.test(page)) {
+			const versions = content.match(/\b3\.\d+\.\d+\b/g) ?? [];
+			const expected = supportStatus.baseline.version;
+			if (!versions.includes(expected) || versions.some((version) => version !== expected)) {
+				failures.push(`${filePath}: expected SDK ${expected}, found ${versions.join(', ')}`);
+			}
+		}
+		const lines = content.split(/\r?\n/);
 		for (const [index, line] of lines.entries()) {
 			if (rootAbsoluteContentLinkPattern.test(line)) {
 				failures.push(

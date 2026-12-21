@@ -3,6 +3,8 @@ title: Fuel 与执行限制
 description: 了解 Fuel 的计量对象、为何数组与结构体程序需要更大的预算，以及 Fuel 耗尽时的行为。
 ---
 
+> 本页为维护现有项目介绍旧版 `browniec` CLI（0.73，ABI 2）。新项目请从[运行第一条 ABI 5 规则](../../v3/first-rule/)开始。
+
 可以把 `browniec run` 中的 <strong>Fuel</strong>（`--fuel N`）想象成预充值的代币：代码运行时，VM 每执行一条指令、一次循环步进或内存池初始化都会扣除固定数量的 Fuel。
 
 ## Fuel 是什么（以及它不是什么）

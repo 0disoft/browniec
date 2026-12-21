@@ -3,6 +3,8 @@ title: Public CLI Examples
 description: Walk through five runnable .brc examples covering branches, ? propagation, UTF-8 byte checks, structs, and mutable slices.
 ---
 
+> This page covers the legacy `browniec` CLI (0.73, ABI 2) for existing projects. For new integrations, start with [your first ABI 5 rule](../../v3/first-rule/).
+
 Reading small working programs is the fastest way to get comfortable with Brownie C. Each example below lives in `examples/` and runs directly with `./build/browniec.exe`.
 
 ## 1. Branching, Short-Circuit Logic, and Recursion (`examples/branches.brc`)

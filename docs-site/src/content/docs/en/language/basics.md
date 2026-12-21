@@ -3,6 +3,8 @@ title: Variables, Types, and Functions
 description: Learn module main, let vs var bindings, scalar and bool types, bitwise ops, explicit as casts, and functions in Brownie C.
 ---
 
+> This page covers the legacy `browniec` CLI (0.73, ABI 2) for existing projects. For new integrations, start with [your first ABI 5 rule](../../v3/first-rule/).
+
 Brownie C shares Fairy C's clean C-like syntax while keeping the language surface focused on deterministic, verifiable VM execution.
 
 ## 1. Module Header and Bindings (`let`, `var`)

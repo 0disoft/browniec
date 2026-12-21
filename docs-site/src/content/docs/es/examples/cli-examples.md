@@ -3,6 +3,8 @@ title: Ejemplos de la CLI pública
 description: Recorre cinco ejemplos ejecutables .brc sobre ramificaciones, propagación con ?, validación UTF-8, structs y slices mutables.
 ---
 
+> Esta página documenta la CLI heredada `browniec` (0.73, ABI 2) para proyectos existentes. Para nuevas integraciones, empieza con [tu primera regla ABI 5](../../v3/first-rule/).
+
 Leer programas pequeños que funcionan es la forma más rápida de sentirte cómodo con Brownie C. Cada ejemplo siguiente vive en `examples/` y se ejecuta directamente con `./build/browniec.exe`.
 
 ## 1. Ramificaciones, lógica en cortocircuito y recursión (`examples/branches.brc`)

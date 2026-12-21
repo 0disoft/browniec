@@ -3,6 +3,8 @@ title: Control Flow and Switch
 description: Learn if/else statements and expressions, for and while loops, break/continue, and switch expressions in Brownie C.
 ---
 
+> This page covers the legacy `browniec` CLI (0.73, ABI 2) for existing projects. For new integrations, start with [your first ABI 5 rule](../../v3/first-rule/).
+
 Rule engines and byte processors rely heavily on clear branching and bounded loops. In Brownie C, both `if` and `switch` can act either as statements or as value-producing expressions.
 
 ## 1. `if / else` Statements and Expressions

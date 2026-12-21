@@ -3,6 +3,8 @@ title: Uso de la CLI y errores frecuentes
 description: Comandos públicos de browniec, códigos de salida y soluciones rápidas para los errores más habituales.
 ---
 
+> Esta página documenta la CLI heredada `browniec` (0.73, ABI 2) para proyectos existentes. Para nuevas integraciones, empieza con [tu primera regla ABI 5](../../v3/first-rule/).
+
 `check` verifica y `run` ejecuta. Ambos aceptan `--project FILE`; `--project-32` eleva el límite de 16 a 32 fuentes con el mismo presupuesto de 4096 bytes. `eval-i32` llama a `evaluate(i32)`.
 
 ## Comandos públicos

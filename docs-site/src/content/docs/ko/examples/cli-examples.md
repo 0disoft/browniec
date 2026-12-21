@@ -3,6 +3,8 @@ title: 공개 CLI 실행 예제
 description: 현재 공개 browniec CLI로 바로 실행해 보며 문법을 익힐 수 있는 5가지 예제입니다.
 ---
 
+> 기존 프로젝트를 위해 레거시 `browniec` CLI(0.73, ABI 2)를 설명하는 페이지입니다. 새로 연동할 때는 [첫 ABI 5 규칙 실행](../../v3/first-rule/)부터 시작하세요.
+
 문법을 눈으로만 읽는 것보다 짧은 예제를 직접 돌려보는 게 가장 빠릅니다. 아래 예제는 모두 `browniec` 저장소의 `examples/` 폴더에 실제로 들어 있는 파일들입니다.
 
 ## 1. 조건 분기·단락 평가·재귀 (`examples/branches.brc`)

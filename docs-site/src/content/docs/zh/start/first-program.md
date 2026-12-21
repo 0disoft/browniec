@@ -3,6 +3,8 @@ title: 第一个程序
 description: 使用 browniec CLI 检查、查看 IR 并运行你的第一个 .brc 规则文件。
 ---
 
+> 本页为维护现有项目介绍旧版 `browniec` CLI（0.73，ABI 2）。新项目请从[运行第一条 ABI 5 规则](../../v3/first-rule/)开始。
+
 Brownie C 可以直接处理单个 `.brc` 文件（最大 4096 个 UTF-8 字节）——使用公开 CLI 时无需包目录或清单文件。
 
 ## 1. 一个 5 行示例（`examples/answer.brc`）

@@ -3,6 +3,8 @@ title: Control de flujo y switch
 description: Aprende sentencias y expresiones if/else, bucles for y while, break/continue y expresiones switch en Brownie C.
 ---
 
+> Esta página documenta la CLI heredada `browniec` (0.73, ABI 2) para proyectos existentes. Para nuevas integraciones, empieza con [tu primera regla ABI 5](../../v3/first-rule/).
+
 Los motores de reglas y los procesadores de bytes dependen en gran medida de ramificaciones claras y bucles acotados. En Brownie C, tanto `if` como `switch` pueden actuar como sentencias o como expresiones que producen un valor.
 
 ## 1. Sentencias y expresiones `if / else`

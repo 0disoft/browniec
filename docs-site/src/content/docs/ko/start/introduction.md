@@ -7,7 +7,15 @@ description: Brownie C를 왜 만들었는지, 문법과 실행 모델이 Fairy 
 
 Brownie C는 바로 이런 용도를 위해 **기능을 의도적으로 좁히고, 실행량을 Fuel로 제한한 미니 언어와 VM**입니다.
 
-## Brownie C의 특징
+## 최신 규칙 SDK와 레거시 CLI
+
+최신 **Brownie C 3.50.0 (`ABI 5`)** Linux AMD64 규칙 SDK(`./brownie`, `libbrownie.so.5`)는 컴파일러·검증기·제한된 VM을 C·Rust 바인딩으로 제공하며 v3 규칙 문법, 패킹 레이아웃, 네이티브 파이프라인, 재개 가능 스트림, 스냅샷 라우트를 지원합니다. 최신 라인은 [첫 v3 규칙 실행](../../v3/first-rule/)에서 시작할 수 있습니다.
+
+레거시 `browniec` (`0.73`) CLI는 단일 `.brc` 파일(최대 `4,096` UTF-8 바이트)과 프로젝트(기본 `16`개, `--project-32` 지정 시 `32`개), Windows AppContainer/Job 격리, Linux seccomp 단일 소스 바이트 워커, C ABI 리비전 2 SDK 패키지를 계속 지원합니다.
+
+## 레거시 CLI 예제와 제한
+
+기존 프로젝트를 위한 아래 문법과 명령 예시, 제한은 `browniec` 0.73(ABI 2) 기준입니다.
 
 - **Fairy C를 닮은 C 스타일 문법**: `let`/`var`, `if`/`switch`, `for`/`while`, `struct`, `Option`/`Result` 같은 익숙한 문법을 씁니다.
 - **위험한 기능은 아예 뺐습니다**: 원시 포인터(`ptr`), 임의 C 호출(`extern C`), 사용자 `resource`, 부동소수점, 가비지 컬렉터가 없습니다.
@@ -22,9 +30,3 @@ Brownie C는 바로 이런 용도를 위해 **기능을 의도적으로 좁히�
 - **가비지 컬렉터(GC)·부동소수점·기본 I/O가 없습니다**: 범용 스크립트 언어와 달리 GC나 실수(`float`), 임의의 파일·네트워크 호출 기능을 넣지 않아 규칙 계산이 단순하고 예측 가능합니다.
 - **연산 예산(Fuel)이 기본 내장되어 있습니다**: Lua/Python에서 무한 루프를 막으려면 별도 훅이나 감시 장치를 붙여야 하지만, Brownie C VM은 명령마다 `--fuel`을 차감해 예산이 끝나면 멈춥니다. (다만 Fuel은 연산 횟수 제한일 뿐 OS 시간 제한이나 보안 샌드박스가 아닙니다.)
 - **용도와 성숙도 차이**: Lua와 Python이 방대한 라이브러리와 성숙한 임베딩 API를 제공하는 범용 스크립트 언어라면, Brownie C는 현재 단일 `.brc` 파일(최대 4096바이트)로 짧은 규칙·바이트 검사를 돌리는 데 초점을 둔 초기 구현입니다.
-
-## 최신 규칙 SDK와 레거시 CLI
-
-최신 **Brownie C 3.14.0 (`ABI 5`)** Linux AMD64 규칙 SDK(`./brownie`, `libbrownie.so.5`)는 컴파일러·검증기·제한된 VM을 C·Rust 바인딩으로 제공하며 v3 규칙 문법, 패킹 레이아웃, 네이티브 파이프라인, 재개 가능 스트림, 스냅샷 라우트를 지원합니다. 최신 라인은 [첫 v3 규칙 실행](../../v3/first-rule/)에서 시작할 수 있습니다.
-
-레거시 `browniec` (`0.73`) CLI는 단일 `.brc` 파일(최대 `4,096` UTF-8 바이트)과 프로젝트(기본 `16`개, `--project-32` 지정 시 `32`개), Windows AppContainer/Job 격리, Linux seccomp 단일 소스 바이트 워커, C ABI 리비전 2 SDK 패키지를 계속 지원합니다.

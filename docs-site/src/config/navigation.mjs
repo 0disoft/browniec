@@ -1,3 +1,7 @@
+import { supportStatus } from './support-status.mjs';
+
+const sdkLabel = `Brownie C ${supportStatus.baseline.version} (ABI ${supportStatus.baseline.abi})`;
+
 /** @typedef {Record<string, string>} Translations */
 
 /**
@@ -162,10 +166,10 @@ export const sidebarSections = [
 		items: [pages.overview, pages.introduction, pages.installation, pages.firstProgram],
 	}),
 	group({
-		label: 'Brownie C 3.14 (ABI 5)',
-		en: 'Brownie C 3.14 (ABI 5)',
-		zh: 'Brownie C 3.14 (ABI 5)',
-		es: 'Brownie C 3.14 (ABI 5)',
+		label: sdkLabel,
+		en: sdkLabel,
+		zh: sdkLabel,
+		es: sdkLabel,
 		items: [
 			pages.v3FirstRule,
 			pages.v3LanguageGuide,

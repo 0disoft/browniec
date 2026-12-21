@@ -3,6 +3,8 @@ title: Variables, tipos y funciones
 description: Aprende module main, enlaces let frente a var, tipos escalares y bool, operaciones bit a bit, conversiones explícitas con as y funciones en Brownie C.
 ---
 
+> Esta página documenta la CLI heredada `browniec` (0.73, ABI 2) para proyectos existentes. Para nuevas integraciones, empieza con [tu primera regla ABI 5](../../v3/first-rule/).
+
 Brownie C comparte la sintaxis limpia de estilo C de Fairy C, manteniendo la superficie del lenguaje enfocada en una ejecución determinista y verificable en la VM.
 
 ## 1. Cabecera de módulo y variables (`let`, `var`)

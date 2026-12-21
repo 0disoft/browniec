@@ -3,6 +3,8 @@ title: CLI Usage and Common Errors
 description: Public browniec commands, exit codes, and quick fixes for common errors.
 ---
 
+> This page covers the legacy `browniec` CLI (0.73, ABI 2) for existing projects. For new integrations, start with [your first ABI 5 rule](../../v3/first-rule/).
+
 Use `check` to verify and `run` to execute. Both accept `--project FILE`; add `--project-32` to raise the source count from 16 to 32 within the same 4096-byte source budget. `eval-i32` calls `evaluate(i32)`. Inspection never runs the guest.
 
 ## Public Commands

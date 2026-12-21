@@ -1,6 +1,6 @@
 ---
 title: brownie CLI 工作流
-description: Brownie C 3.14.0(ABI 5) 子命令参考以及项目创建、准备、分析、运行与部署对比流程。
+description: Brownie C 3.50.0(ABI 5) 子命令参考以及项目创建、准备、分析、运行与部署对比流程。
 ---
 
 根目录的 `./brownie` 启动器会运行通过 `python3 -B tools/build-abi5.py` 构建的 `build/sdk5/bin/brownie`（ABI 5 可信 CLI 宿主）。
@@ -21,6 +21,12 @@ description: Brownie C 3.14.0(ABI 5) 子命令参考以及项目创建、准备�
 | `stream PROJECT --deployment ... --policy ... --run ... --input ... [--batch-size N]` | 在有界缓冲下运行分帧行流 |
 | `diff OLD NEW` | 比较两个准备目录的接口、布局、上界、授权、审核状态与世代 |
 | `compare OLD NEW --input FILE [--require-proof]` | 在同一输入上执行两个已批准部署，报告结果一致性与 Fuel 差值 |
+| `preflight PREPARED --target typed-worker --json` | 检查 Worker 兼容性，不授予执行权限 |
+| `analyze PROJECT --compare-limits BEFORE AFTER` | 比较输入限制、Fuel 上界与预算 |
+| `compare OLD NEW --corpus FILE --format jsonl --strict-contract` | 比较一组输入的执行结果与 Fuel 消耗，并报告严格的路由兼容性 |
+| `tick-record TICK ACTIVE --inputs FILE` | 使用指定输入保存回放用例 |
+| `tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | 定位首次差异，包括中间结果 |
+| `tick-replay --suite SUITE ACTIVE CANDIDATE` | 检查必选用例与允许的变更，不切换会话 |
 | `migrate PROJECT` | 迁移旧版项目清单 |
 | `limits [--json]` | 显示当前 ABI 5 上限与类型 ID |
 

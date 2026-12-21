@@ -3,6 +3,8 @@ title: 借用、重借用与生命周期
 description: 理解 Brownie C 中的共享借用 ref 与独占借用 ref mut、块作用域重借用、返回值来源规则以及被排除的内存特性。
 ---
 
+> 本页为维护现有项目介绍旧版 `browniec` CLI（0.73，ABI 2）。新项目请从[运行第一条 ABI 5 规则](../../v3/first-rule/)开始。
+
 Brownie C 没有原始指针算术（`*ptr`），也没有垃圾回收器。取而代之的是围绕 <strong>共享借用（`ref`）</strong> 与 <strong>独占借用（`ref mut`）</strong> 的编译期规则，确保同一份数据不会同时被互相冲突的别名读取和修改。
 
 ## 1. 共享读取与独占写入

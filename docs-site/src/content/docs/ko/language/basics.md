@@ -3,6 +3,8 @@ title: 변수, 타입, 연산자와 함수
 description: Brownie C의 module main, let/var, 정수·bool 타입, 비트 연산과 as 형변환, fn 함수와 void 함수 문법을 배웁니다.
 ---
 
+> 기존 프로젝트를 위해 레거시 `browniec` CLI(0.73, ABI 2)를 설명하는 페이지입니다. 새로 연동할 때는 [첫 ABI 5 규칙 실행](../../v3/first-rule/)부터 시작하세요.
+
 Brownie C는 Fairy C의 문법 감각을 그대로 가져오면서도, 가상 머신(VM) 안에서 결정적이고 안전하게 실행되는 범위로 문법을 간추린 언어입니다.
 
 ## 1. 파일 시작과 변수 선언 (`let`, `var`)

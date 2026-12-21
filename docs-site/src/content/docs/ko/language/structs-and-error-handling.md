@@ -3,6 +3,8 @@ title: 구조체, Option/Result, ?
 description: Brownie C의 struct 선언과 필드 단축 문법(.x), 중첩 구조체, Option/Result 및 ? 에러 전파 연산자를 익힙니다.
 ---
 
+> 기존 프로젝트를 위해 레거시 `browniec` CLI(0.73, ABI 2)를 설명하는 페이지입니다. 새로 연동할 때는 [첫 ABI 5 규칙 실행](../../v3/first-rule/)부터 시작하세요.
+
 숫자 몇 개가 아니라 좌표, 패킷 헤더, 검사 결과처럼 여러 값을 묶어 다루고 싶을 때는 `struct`와 `Option`/`Result`를 조합해 씁니다.
 
 ## 1. 구조체(`struct`)와 필드 단축 초기화

@@ -3,6 +3,8 @@ title: Fuel and Execution Limits
 description: What Fuel counts, why array/struct programs need bigger budgets, and how Fuel exhaustion behaves.
 ---
 
+> This page covers the legacy `browniec` CLI (0.73, ABI 2) for existing projects. For new integrations, start with [your first ABI 5 rule](../../v3/first-rule/).
+
 Think of **Fuel** (`--fuel N` on `browniec run`) as prepaid tokens spent by the VM as your code runs. Every instruction, loop step, and arena setup deducts a fixed amount of Fuel.
 
 ## What Fuel Is (and Is Not)

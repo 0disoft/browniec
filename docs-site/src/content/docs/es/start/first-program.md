@@ -3,6 +3,8 @@ title: Primer programa
 description: Verifica, inspecciona y ejecuta tu primer archivo de reglas .brc con la CLI de browniec.
 ---
 
+> Esta página documenta la CLI heredada `browniec` (0.73, ABI 2) para proyectos existentes. Para nuevas integraciones, empieza con [tu primera regla ABI 5](../../v3/first-rule/).
+
 Brownie C recibe directamente un único archivo `.brc` (de hasta 4096 bytes en UTF-8): la CLI pública no necesita ningún directorio de paquete ni archivo de manifiesto.
 
 ## 1. Un ejemplo de 5 líneas (`examples/answer.brc`)
