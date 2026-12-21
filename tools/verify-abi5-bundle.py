@@ -221,7 +221,178 @@ def transitions(candidate, previous, deployment, root):
     )
 
 
-def rehearse(candidate, previous, root):
+def upgrade_340(candidate, deployment, root, prior, sha):
+    """Replay using both packaged CLIs and pin real Workers through rollback."""
+    from select import select
+
+    seed = deployment / prior["path"]
+    old_hash = prior["sha256"]
+
+    def save(name, obj):
+        (root / name).write_text(json.dumps(obj))
+
+    def call(folder, *args):
+        return json.loads(
+            subprocess.check_output(
+                [folder / "native/bin/brownie", *args], cwd=root, timeout=20
+            )
+        )
+
+    save("ranges.json", {"x": {"min": 0, "max": 10}})
+    save("inputs.json", {"row": {"x": 10, "dx": -3}})
+    save(
+        "tick.json",
+        {
+            "schema": "brownie.tick/1",
+            "fuel": "5",
+            "steps": [{"plan": "move", "input": "row", "cap": 5, "previous": None}],
+        },
+    )
+
+    def approve(folder, name, generation):
+        dest = root / name / "move"
+        dest.parent.mkdir()
+        call(
+            folder,
+            "prepare",
+            folder / "native/examples/move_x_v1.brc",
+            "--output",
+            dest,
+            "--require-proof",
+            "--generation",
+            str(generation),
+            "--fuel",
+            "5",
+            *(["--ranges", "ranges.json"] if generation == 2 else []),
+        )
+        policy = bundle.read(dest / "policy.draft.json")["policy"]
+        assert policy["capabilities"] == [] and policy["generation"] == generation
+        assert policy.get("ranges") == (
+            bundle.read(root / "ranges.json") if generation == 2 else None
+        )
+        save(dest / "policy.json", policy)
+        return {
+            "source": (dest / "move_x_v1.brc").read_text(),
+            "policy": policy,
+            "deployment": bundle.read(dest / "deployment.json"),
+            "run": bundle.read(dest / "run.json"),
+        }
+
+    def replay(folder, active, target):
+        result = call(
+            folder,
+            "tick-replay",
+            "case.json",
+            active,
+            target,
+            "--inputs",
+            "inputs.json",
+        )
+        assert result["reproduced"] and result["classification"] == "equal", result
+        assert result["active"] == result["candidate"] == record["observed"]
+
+    original = approve(seed, "original", 1)
+    reviewed = approve(candidate, "reviewed", 2)
+    record = call(
+        seed, "tick-record", "tick.json", "original", "--inputs", "inputs.json"
+    )
+    assert record["observed"]["values"] == ["7"] and record["observed"]["spent"] == 5
+    save("case.json", record)
+    replay(candidate, "original", "reviewed")
+    print(
+        "PASS 3.40 tick-record and candidate tick-replay, value 7 and Fuel 5",
+        flush=True,
+    )
+
+    driver = bundle.ROOT / "tests/consumers/upgrade.cjs"
+    with subprocess.Popen(
+        ["node", driver],
+        cwd=deployment,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    ) as chrome:
+
+        def probe(state, action, expected, grant=None):
+            sink, source = chrome.stdin, chrome.stdout
+            assert sink is not None and source is not None
+            sink.write(
+                json.dumps({"path": state["path"], "action": action, "grant": grant})
+                + "\n"
+            )
+            sink.flush()
+            if not select([source], [], [], 30)[0]:
+                chrome.kill()
+                raise TimeoutError("browser rehearsal stalled")
+            line = source.readline()
+            assert line and json.loads(line) == expected, (line, expected)
+
+        probe(prior, "open", [1], original)
+
+        def stage(folder, state):
+            replay(folder, "original", "reviewed")
+            probe(state, "open", [1, 2], reviewed)
+
+        active = bundle.switch(deployment, sha, candidate, prepare=stage)
+        assert bundle.current(deployment) == active
+        assert active["sha256"] == sha and active["previous"]["path"] == prior["path"]
+        probe(active, "relax", [1, 2], reviewed)
+        rejected(lambda: bundle.switch(deployment, "0" * 64))
+        assert bundle.current(deployment) == active
+        probe(active, "check", [1, 2])
+        print(
+            "PASS promotion, rejected range widening, policy downgrade and wrong rollback digest",
+            flush=True,
+        )
+
+        # The older Worker has no range support. Never retry with constraints removed.
+        def incompatible(_folder, state):
+            probe(state, "unsupported", "unsupported", reviewed)
+            raise ValueError("policy/5 unavailable")
+
+        try:
+            bundle.switch(deployment, old_hash, prepare=incompatible)
+        except ValueError as exc:
+            assert str(exc) == "policy/5 unavailable"
+        else:
+            raise AssertionError("unsupported rollback published")
+        assert bundle.current(deployment) == active
+        probe(active, "check", [1, 2])
+        assert set((deployment / "releases").iterdir()) == {
+            seed,
+            deployment / active["path"],
+        }
+
+        # Separate operator decision to restore the original rule, with a new grant.
+        def restore(folder, state):
+            grant = approve(folder, "restored", 3)
+            assert grant["deployment"] == original["deployment"]
+            assert {**grant["policy"], "generation": 1} == original["policy"]
+            replay(folder, "original", "restored")
+            probe(state, "open", [1, 2, 3], grant)
+
+        restored = bundle.switch(deployment, old_hash, prepare=restore)
+        assert bundle.current(deployment) == restored
+        assert (
+            restored["sha256"] == old_hash and restored["version"] == prior["version"]
+        )
+        bundle.validate(deployment / restored["path"], old_hash, fresh=False)
+        bundle.validate(deployment / active["path"], sha, fresh=True)
+        assert (
+            restored["previous"]["path"] == active["path"]
+            and restored["path"] != prior["path"]
+        )
+        probe(restored, "check", [1, 2, 3])
+        assert chrome.stdin is not None
+        chrome.stdin.close()
+        assert chrome.wait(timeout=15) == 0
+    print(
+        "PASS unsupported rollback blocked, explicit reapproval, fresh 3.40 session and retained plans",
+        flush=True,
+    )
+
+
+def rehearse(candidate, previous, root, *, upgrade=False):
     deployment = root / "deployment"
     deployment.mkdir()
     # Seed a previously verified installation, which may predate these verifiers.
@@ -253,6 +424,7 @@ def rehearse(candidate, previous, root):
     for name in (
         "web/worker.mjs",
         "web/typed-worker.mjs",
+        *(["web/typed-batch.mjs", "web/typed-cells.mjs"] if upgrade else []),
         "web/fairyc.wasm",
         "web/scalar.wasm",
         "native/receipt.json",
@@ -272,6 +444,12 @@ def rehearse(candidate, previous, root):
     assert list((deployment / "releases").iterdir()) == [seed]
     assert bundle.current(deployment) == prior
     print("PASS mixed files, stale verification and interrupted activation", flush=True)
+
+    if upgrade:
+        if prior["version"] != "3.40.0":
+            raise ValueError("expected a verified 3.40.0 previous bundle")
+        upgrade_340(copy, deployment, root, prior, sha)
+        return
 
     state = activate()
     active = link.resolve(strict=True)
@@ -324,7 +502,16 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--previous", type=Path)
+    parser.add_argument(
+        "--upgrade-from-340",
+        action="store_true",
+        help="exercise 3.40 replay, policy constraints and rollback with live Workers",
+    )
     args = parser.parse_args()
+    if not __debug__:
+        parser.error("bundle rehearsals require Python assertions")
+    if args.upgrade_from_340 and not args.previous:
+        parser.error("--upgrade-from-340 requires --previous")
     candidate = args.candidate.resolve(strict=True)
     previous = args.previous.resolve(strict=True) if args.previous else candidate
     links = [
@@ -332,7 +519,7 @@ def main():
     ]
     before = [os.readlink(p) if p.is_symlink() else None for p in links]
     with tempfile.TemporaryDirectory() as tmp:
-        rehearse(candidate, previous, Path(tmp))
+        rehearse(candidate, previous, Path(tmp), upgrade=args.upgrade_from_340)
     assert before == [os.readlink(p) if p.is_symlink() else None for p in links]
 
 

@@ -125,6 +125,33 @@ runs Chrome against switched and restored paths, and deliberately breaks
 a Worker in a disposable copy. Its failed Chrome subprocess is expected.
 No real installation is changed.
 
+### Upgrade from the staged 3.40.0 bundle
+
+Use this separate mode with the verified 3.40.0 directory and a current
+verified candidate. Both must be trusted. Check the manifest digests against
+the reviewed copies before running the drill. Use the Chrome and Playwright
+environment from the [web guide](abi5-web.md).
+
+```sh
+python3 -B tools/verify-abi5-bundle.py "$candidate" --previous "$previous" --upgrade-from-340
+```
+
+The drill uses a temporary installation. It rejects damaged payloads,
+incorrect digests, stale verification and interrupted publication. The 3.40
+CLI records the movement tick (10 plus −3). The candidate replays it before
+publication and must reproduce the value 7 and Fuel 5. Chrome keeps the
+original Worker running and checks a second approval with x in [0, 10].
+Both widening that interval and deleting the constraint must fail at the
+same generation. A request with x = 11 must still be denied.
+
+The 3.40 Worker cannot load policy/5. Its rejection must leave the candidate
+active and remove the failed staging directory. The fixture separately
+approves the original policy at generation 3, verifies a new 3.40 Worker
+before rollback and exercises all three pinned plans afterwards. This is a
+simulated authorization for this test rule only. Never strip constraints to
+make an older SDK accept a policy. The standard 100-transition session drill
+requires newer replay APIs and remains a separate command.
+
 ## Ubuntu rehearsal, 3.40.0
 
 The staged 3.40.0 Linux AMD64 candidate passed 52 SDK checks, the

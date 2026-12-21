@@ -1,0 +1,91 @@
+// Keep real Workers alive across the host's link changes. Each module URL
+// names one immutable session, including the new session on rollback.
+const http = require("node:http");
+const fs = require("node:fs");
+const readline = require("node:readline");
+const {chromium} = require("playwright");
+
+async function exercise({path,grant,action}) {
+    const sessions = window.sessions ??= new Map();
+    if (action==="open" || action==="unsupported") {
+        if (sessions.has(path)) throw Error("reused session");
+        const {TypedWorker} = await import("/"+path+"/web/brownie.mjs");
+        const worker = new TypedWorker();
+        try {
+            const plan = await worker.prepare(grant);
+            if (action==="unsupported") throw Error("old Worker accepted policy/5");
+            if (plan.generation!==grant.run.generation ||
+                plan.deployment_digest!==grant.run.deployment_digest)
+                throw Error("approval mismatch");
+            sessions.set(path,{worker,plan});
+        } catch (err) {
+            const inactive = !worker.plan;
+            worker.close();
+            if (action==="unsupported" && inactive && err.message==="invalid approval or input")
+                return "unsupported";
+            throw err;
+        }
+    }
+    const {worker,plan} = sessions.get(path);
+    if (action==="relax") {
+        for (const mode of ["widen","remove"]) {
+            const next = structuredClone(grant);
+            if (mode==="widen") next.policy.ranges.x.max++;
+            else {
+                delete next.policy.ranges;
+                next.policy.schema = "brownie.policy/4";
+            }
+            try {
+                await worker.prepare(next);
+                throw Error("relaxed policy accepted");
+            } catch (err) {
+                if (err.message!=="relaxing ranges requires a new generation" ||
+                    err.outcome!=="denied" || err.error!==4) throw err;
+            }
+            if (worker.plan!==plan) throw Error("failed replacement lost active plan");
+        }
+    }
+    // Check every retained plan, both before publication and after rollback.
+    for (const {worker,plan} of sessions.values()) {
+        if (worker.plan!==plan) throw Error("plan replaced");
+        const good = await worker.tick(plan,[10,-3]);
+        if (good.generation!==plan.generation || good.outcome!=="return" ||
+            good.value!==7 || good.fuel_used!==5) throw Error("movement changed");
+        if (plan.generation===2) {
+            const bad = await worker.tick(plan,[11,-3]);
+            if (bad.outcome!=="denied" || bad.error!==4 ||
+                bad.value!==null || bad.fuel_used!==null) throw Error("lost range");
+        }
+    }
+    return Array.from(sessions.values(),s=>s.plan.generation);
+}
+
+async function main() {
+    const server = http.createServer((req,res)=>{
+        if (req.url==="/") return res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html>");
+        if (!/^\/releases\/session-[\w-]+\/web\/[\w-]+\.(mjs|wasm)$/.test(req.url))
+            return res.writeHead(404).end();
+        fs.readFile("."+req.url,(err,bytes)=>{
+            if (err) return res.writeHead(404).end();
+            res.writeHead(200,{"Content-Type":req.url.endsWith(".wasm")?"application/wasm":"text/javascript"});
+            res.end(bytes);
+        });
+    });
+    await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    let browser;
+    try {
+        browser = await chromium.launch({channel:"chrome",headless:true});
+        const page = await browser.newPage();
+        await page.goto("http://127.0.0.1:"+server.address().port);
+        for await (const line of readline.createInterface({input:process.stdin})) {
+            const result = await page.evaluate(exercise,JSON.parse(line));
+            console.log(JSON.stringify(result));
+        }
+        await page.evaluate(()=>{ for (const {worker} of window.sessions.values()) worker.close(); });
+    } finally {
+        server.close();
+        await browser?.close();
+    }
+}
+
+main().catch(error=>{console.error(error); process.exitCode=1;});
