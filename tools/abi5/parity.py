@@ -272,9 +272,47 @@ def verify(native, reference, web, web_dir=None):
         command = ["node", runner, "--vectors", native, "--sdk", native]
         if web_dir is not None:
             command.extend(["--web-dir", web_dir])
-        result = json.loads(subprocess.check_output(command, timeout=90))
-        for target in ("scalar", "direct", "worker"):
-            reports[target] = compare(spec, baseline, result[target], matrix[target])
+        # Supplemental probes keep the published parity IDs stable.
+        echo = next(v for v in spec["vectors"] if v["id"] == "u64")
+        values = [
+            0,
+            2**53 - 1,
+            2**53,
+            2**53 + 1,
+            2**63 - 1,
+            2**63,
+            2**63 + 1,
+            2**64 - 1,
+        ]
+        extra = [{**echo, "id": f"unsigned-{x}", "cells": [str(x)]} for x in values]
+        extra.append(
+            {
+                **echo,
+                "id": "unsigned-overflow",
+                "source": "rule echo(x: u64): u64 { return x + x }",
+            }
+        )
+        extended = {**spec, "vectors": spec["vectors"] + extra}
+        observed = library_rows(native, extended)
+        assert observed[: len(baseline)] == baseline
+        assert [e["value"] for e in observed[len(baseline) : -1]] == [
+            str(x) for x in values
+        ]
+        assert observed[-1]["outcome"] == "trap" and observed[-1]["error"] == 6
+        result = json.loads(
+            subprocess.check_output(
+                [*command, "--wide-vectors"],
+                input=json.dumps(extra).encode(),
+                timeout=90,
+            )
+        )
+        for target in ("scalar", "typed-worker", "direct", "worker"):
+            rows = result[target]
+            if target in ("scalar", "typed-worker"):
+                if rows[len(baseline) :] != observed[len(baseline) :]:
+                    raise ValueError(f"{target}: unsigned boundary mismatch")
+                rows = rows[: len(baseline)]
+            reports[target] = compare(spec, baseline, rows, matrix[target])
     print(json.dumps(reports), flush=True)
     if any(report["differences"] for report in reports.values()):
         raise SystemExit("cross-platform result mismatch")

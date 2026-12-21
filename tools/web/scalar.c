@@ -2,13 +2,13 @@
 // polling callbacks and image layout. The movement entry points stay private.
 #include "host.c"
 
-enum { I32 = 1, BOOL = 2, I64 = 9, BYTES = 7, MAX_PARAMS = 8 };
+enum { I32 = 1, BOOL = 2, I64 = 9, U64 = 6, BYTES = 7, MAX_PARAMS = 8 };
 _Static_assert(sizeof inputs == 65536, "typed input capacity");
 static uint32_t count, tags[MAX_PARAMS], output_tag, byte_limit;
 static int64_t cells[MAX_PARAMS];
 
 static int scalar_tag(uintptr_t tag) {
-    return tag == I32 || tag == BOOL || tag == I64;
+    return tag == I32 || tag == BOOL || tag == I64 || tag == U64;
 }
 // ABI 5 wire signature in the input staging buffer, before cells are written.
 static int signature(const uintptr_t *meta, uint32_t size, uint32_t limit) {
@@ -81,7 +81,7 @@ uint32_t bytes_prepare(uint32_t fuel, uint32_t size, uint32_t limit) {
 static int canonical(uint32_t tag, int64_t value) {
     if (tag == BOOL) return value == 0 || value == 1;
     if (tag == I32) return value >= INT32_MIN && value <= INT32_MAX;
-    return tag == I64;
+    return tag == I64 || tag == U64;
 }
 
 static uint32_t execute_plan(const Plan *p, const uint8_t *data, uint32_t size) {

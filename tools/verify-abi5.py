@@ -1312,7 +1312,7 @@ def check_contract_publication(work):
         elif missing == "profile":
             typed["profiles"].remove("checkout")
         elif missing == "unsupported":
-            typed["unsupported"].remove("u64")
+            declaration["interfaces"]["movement"]["unsupported"].remove("u64")
         elif missing == "type":
             typed["scalars"].remove("bool")
         else:

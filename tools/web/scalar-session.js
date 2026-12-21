@@ -14,7 +14,7 @@ async function openModule(module) {
     const byteLength = Object.getOwnPropertyDescriptor(typed,"byteLength").get;
     const backing = Object.getOwnPropertyDescriptor(typed,"buffer").get;
     const encoder = new TextEncoder();
-    const tags = new Map([["i32",1],["bool",2],["i64",9]]);
+    const tags = new Map([["i32",1],["bool",2],["i64",9],["u64",6]]);
     const bytesTag = 7, maxParams = 8;
     if (bytesCapacity !== 65536) throw Error("unexpected typed input capacity");
     let active, kinds, output, source;
@@ -66,13 +66,6 @@ async function openModule(module) {
         return active;
     }
 
-    function encode(type,value) {
-        if (type === "bool" && typeof value === "boolean") return value ? 1n : 0n;
-        if (type === "i32" && (value|0) === value) return BigInt(value);
-        if (type === "i64" && typeof value === "bigint" && BigInt.asIntN(64,value) === value) return value;
-        throw TypeError("expected "+type);
-    }
-
     function tick(plan,args) {
         if (!active || active !== plan) throw Error("stale or unapproved plan");
         if (!Array.isArray(args) || args.length !== kinds.length) throw TypeError("wrong cell count");
@@ -92,10 +85,10 @@ async function openModule(module) {
             if (status) throw Error("bytes tick rejected: "+status);
             return result(plan);
         }
-        const cells = kinds.map((kind,i)=>encode(kind,args[i]));
+        const cells = kinds.map((_,i)=>args[i]);
         if (active !== plan) throw Error("stale or unapproved plan");
         const view = new DataView(e.memory.buffer,staging,cells.length*8);
-        cells.forEach((cell,i)=>view.setBigInt64(i*8,cell,true));
+        cells.forEach((cell,i)=>writeCell(view,i*8,kinds[i],cell));
         const status = e.scalar_tick(plan.generation,cells.length);
         if (status) throw Error("scalar tick rejected: "+status);
         return result(plan);
@@ -105,8 +98,8 @@ async function openModule(module) {
         const {error,offset} = diagnostic();
         const outcome = error === 40 ? "fail" : error ? "trap" : "return";
         const reason = error === 40 ? new TextDecoder().decode(source.subarray(offset,offset+(e.fairy_event(5)>>>0))) : null;
-        const bits = (BigInt(e.fairy_event(1)) << 32n) | BigInt(e.fairy_event(0)>>>0);
-        const value = error ? null : output === "bool" ? bits === 1n : output === "i64" ? bits : Number(bits);
+        const bits = (BigInt(e.fairy_event(1)>>>0) << 32n) | BigInt(e.fairy_event(0)>>>0);
+        const value = error ? null : decodeCell(output,bits);
         return {generation:plan.generation,output,outcome,value,error,reason,offset,fuel_used:e.fairy_event(2)>>>0};
     }
     return Object.freeze({prepare,tick,bytesCapacity});

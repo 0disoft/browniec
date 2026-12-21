@@ -1,4 +1,10 @@
-# Brownie C 3.43.0 rule SDK
+# Brownie C 3.44.0 rule SDK
+
+## Web unsigned cells in 3.44
+
+The optional typed browser SDK now accepts u64 inputs and outputs as BigInt.
+ABI tag 6 and the eight-byte little-endian cell are unchanged. Typed Worker
+policy generations still require positive safe-integer Numbers.
 
 ## Typed Worker batches in 3.43
 

@@ -21,7 +21,7 @@ const web = directory("--web-dir","build/web5");
 const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
-const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","typed-batch.mjs","deadline.mjs"];
+const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","typed-batch.mjs","typed-cells.mjs","deadline.mjs"];
 const files = new Set([...runtime,"movement-replay.mjs","movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
 for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
@@ -178,7 +178,11 @@ async function verifyScalarCells(spec) {
         return e.scalar_prepare(vector.fuel,wire.length+extra);
     }
     assert.equal(prepare("add",1),1);
-    assert.equal(prepare("u64"),1);
+    assert.equal(prepare("u64"),0);
+    input.setBigUint64(0,(1n<<64n)-1n,true);
+    assert.equal(e.scalar_tick(e.fairy_generation(),1),0);
+    assert.equal(e.fairy_event(0)>>>0,0xffffffff);
+    assert.equal(e.fairy_event(1)>>>0,0xffffffff);
     assert.equal(prepare("add"),0);
     const old = e.fairy_generation();
     input.setBigInt64(0,2147483648n,true);
@@ -221,7 +225,31 @@ async function verifyScalarCells(spec) {
     return {capacity,stagingOffset:start,memoryBytes:buffer.byteLength,stackBytes:e.emscripten_stack_get_base()};
 }
 
-async function scalarParity({vectors,profiles,matrix}) {
+function workerGrants({vectors,matrix}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-parity-"));
+    const cache = new Map();
+    try {
+        return vectors.map((v,i)=>{
+            if (matrix["typed-worker"][v.id]==="unsupported") return null;
+            const key = JSON.stringify([v.source,v.fuel,v.input_bytes]);
+            if (!cache.has(key)) {
+                const src = path.join(dir,"rule.brc");
+                const folder = path.join(dir,String(i));
+                fs.writeFileSync(src,v.source);
+                execFileSync(sdk+"/bin/brownie",["prepare",src,"--output",folder,"--require-proof",
+                    "--fuel",String(v.fuel),...(v.input_bytes ? ["--input-bytes",String(v.input_bytes)] : [])]);
+                const json = name=>JSON.parse(fs.readFileSync(path.join(folder,name+".json")));
+                cache.set(key,{source:v.source,deployment:json("deployment"),run:json("run"),
+                    policy:json("policy.draft").policy});
+            }
+            const grant = structuredClone(cache.get(key));
+            grant.run.generation = grant.policy.generation = i+1;
+            return grant;
+        });
+    } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+}
+
+async function scalarParity({vectors,profiles,matrix,grants}) {
     const {loadScalar} = await import("./scalar.mjs");
     const vm = await loadScalar();
     const rows = [];
@@ -231,28 +259,59 @@ async function scalarParity({vectors,profiles,matrix}) {
         catch (err) { if (err instanceof kind && (!message || err.message===message)) return; throw err; }
         throw Error("accepted invalid scalar request");
     }
-    for (const v of vectors) {
-        if (matrix.scalar[v.id] === "unsupported") {
-            rows.push(null);
-            continue;
-        }
+    const {TypedWorker} = await import("./typed-client.mjs");
+    const worker = grants && new TypedWorker();
+    const options = {batch:true,tickTimeoutMs:1000};
+    async function rejectType(action) {
+        try { await action(); } catch (err) { if (err instanceof TypeError) return; throw err; }
+        throw Error("accepted invalid u64");
+    }
+    async function collect(v,i) {
+        if (matrix[worker ? "typed-worker" : "scalar"][v.id] === "unsupported") return null;
         const profile = profiles[v.profile];
-        const plan = vm.prepare(v.source,profile,v.fuel,v.input_bytes);
+        const plan = worker ? await worker.prepare(grants[i]) : vm.prepare(v.source,profile,v.fuel,v.input_bytes);
         if (plan.status || !plan.bound || plan.bound > v.fuel)
             throw Error("scalar approval "+v.id+" "+JSON.stringify(plan));
-        if (previous) rejects(()=>vm.tick(previous,[]),Error,"stale or unapproved plan");
+        if (previous && !worker) rejects(()=>vm.tick(previous,[]),Error,"stale or unapproved plan");
         const args = v.hex !== undefined ? [Uint8Array.fromHex(v.hex.repeat(v.repeat ?? 1))] : profile.params.map(([,kind],i)=>kind === "bool" ? v.cells[i]==="1" :
-            kind === "i64" ? BigInt(v.cells[i]) : Number(v.cells[i]));
-        const {generation,value,fuel_used,...event} = vm.tick(plan,args);
+            kind === "i64" || kind === "u64" ? BigInt(v.cells[i]) : Number(v.cells[i]));
+        if (v.id==="u64") {
+            for (const bad of [-1n,1n<<64n,0,Number.MAX_SAFE_INTEGER,"1",true]) {
+                if (!worker) rejects(()=>vm.tick(plan,[bad]),TypeError);
+                else {
+                    await rejectType(()=>worker.tick(plan,[bad]));
+                    await rejectType(()=>worker.tickMany(plan,[[0n],[bad]],options));
+                }
+            }
+            if (worker) {
+                const values = [0n,1n<<63n,(1n<<64n)-1n];
+                const batch = await worker.tickMany(plan,values.map(x=>[x]),options);
+                if (!batch.committed || values.some((x,j)=>batch.events[j].value!==x))
+                    throw Error("mixed u64 cells");
+            }
+        }
+        const result = worker ? await worker.tick(plan,args) : vm.tick(plan,args);
+        if (worker) {
+            const batch = await worker.tickMany(plan,[args],options);
+            const event = batch.committed ? batch.events[0] : batch.event;
+            if (batch.committed!==(result.outcome==="return") || (!batch.committed && batch.index!==0) ||
+                Object.keys(result).some(k=>event[k]!==result[k])) throw Error("worker batch mismatch "+v.id);
+        }
+        const {generation,value,fuel_used,...event} = result;
         if (generation !== plan.generation || (previous && generation===previous.generation))
             throw Error("scalar generation");
         if (event.outcome==="return" && typeof value !==
-            ({bool:"boolean",i32:"number",i64:"bigint"})[profile.output]) throw Error("output type");
-        rows.push({...event,value:value===null ? null : String(typeof value==="boolean" ? +value : value),
-            fuel_used:fuel_used===null ? null : String(fuel_used),completed:event.outcome==="denied" ? 0 : 1,committed:event.outcome==="return",
-            generation_change:previous ? "replaced" : "initial"});
+            ({bool:"boolean",i32:"number",i64:"bigint",u64:"bigint"})[profile.output]) throw Error("output type");
+        const generation_change = previous ? "replaced" : "initial";
         previous = plan;
+        return {...event,value:value===null ? null : String(typeof value==="boolean" ? +value : value),
+            fuel_used:fuel_used===null ? null : String(fuel_used),completed:event.outcome==="denied" ? 0 : 1,
+            committed:event.outcome==="return",generation_change};
     }
+    try {
+        for (const [i,v] of vectors.entries()) rows.push(await collect(v,i));
+    } finally { worker?.close(); }
+    if (worker) return rows;
     const src = vectors.find(v=>v.id==="below").source;
     const sig = profiles.checkout;
     const plan = vm.prepare(src,sig,1000);
@@ -418,6 +477,10 @@ function preflightFixtures() {
         fixture("ledger",["--input-bytes","65537"],"incompatible",["input_bytes","input_bytes"]);
         fixture("ledger",["--input-bytes","65537"],"incompatible",["input_bytes"],d=>d.run.limits.input_bytes--);
         fixture("ledger",[],"incompatible",["input_bytes","input_bytes"]);
+        fixture("wide",[],ok,[]);
+        fs.writeFileSync(wide,"rule mixed(a: i64, b: u64): u64 { if a < 0 { return b }\nfail Positive }");
+        fixture("wide",[],ok,[]);
+        fs.writeFileSync(wide,"rule wide(n: u32): u32 { return n }");
         fixture("wide",[],"incompatible",["output_type","input_type"]);
         fixture("dynamic",["--input-bytes","40","--fuel","500"],"unproven",["fuel_unknown"]);
         return cases;
@@ -433,6 +496,14 @@ async function verifyPreflight(cases) {
             if (!report.compatible || plan.bound!==report.fuel_upper ||
                 plan.deployment_digest!==report.deployment_digest || plan.program_digest!==report.program_digest)
                 throw Error("preflight mismatch: "+report.status);
+            if (data.deployment.rule==="mixed") {
+                const row = [-1n,(1n<<64n)-1n];
+                const one = await worker.tick(plan,row);
+                const packed = await worker.tickMany(plan,[row,row],{batch:true,tickTimeoutMs:1000});
+                if (one.value!==row[1] || !packed.committed || packed.events.length!==2 ||
+                    packed.events.some(e=>e.value!==row[1] || e.fuel_used!==one.fuel_used))
+                    throw Error("mixed signed and unsigned cells");
+            }
         } catch (err) {
             if (report.compatible || err.message!=="invalid approval or input") throw err;
         } finally { worker.close(); }
@@ -658,10 +729,18 @@ async function main() {
         assert.equal(read("checkout.brc").toString(),spec.vectors.find(v=>v.id==="below").source);
         assert.equal(read("ledger.brc").toString(),spec.vectors.find(v=>v.id==="full").source);
         const bytesProfile = await verifyScalarCells(spec);
-        const scalar = await page.evaluate(scalarParity,spec);
+        const typed = structuredClone(spec);
+        if (process.argv.includes("--wide-vectors")) {
+            for (const vector of JSON.parse(fs.readFileSync(0,"utf8"))) {
+                typed.vectors.push(vector);
+                typed.matrix.scalar[vector.id] = typed.matrix["typed-worker"][vector.id] = "supported";
+            }
+        }
+        const scalar = await page.evaluate(scalarParity,typed);
         if (process.argv[2] === "--vectors") {
             assert.equal(fs.realpathSync(process.argv[3]),sdk);
-            console.log(JSON.stringify({scalar,...await page.evaluate(parity,spec)}));
+            const events = await page.evaluate(scalarParity,{...typed,grants:workerGrants(typed)});
+            console.log(JSON.stringify({scalar,"typed-worker":events,...await page.evaluate(parity,spec)}));
             return;
         }
         const singleWorker = await page.evaluate(verifySingleWorker);

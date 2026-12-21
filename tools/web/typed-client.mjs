@@ -1,5 +1,6 @@
 const maxBytes = 65536;
 // End target constants
+import {checkedCell} from "./typed-cells.mjs";
 import {packRows} from "./typed-batch.mjs";
 import {tickDeadline} from "./deadline.mjs";
 
@@ -153,10 +154,7 @@ export class TypedWorker {
                     if (kind==="bytes" && v instanceof Uint8Array && v.buffer instanceof ArrayBuffer &&
                         !v.buffer.resizable && !v.buffer.detached && v.byteLength<=maxBytes)
                         return new Uint8Array(v);
-                    if ((kind==="i32" && typeof v==="number" && (v|0)===v) ||
-                        (kind==="i64" && typeof v==="bigint" && BigInt.asIntN(64,v)===v) ||
-                        (kind==="bool" && typeof v==="boolean")) return v;
-                    throw TypeError("expected "+kind);
+                    return checkedCell(kind,v);
                 });
             });
             const events = [];

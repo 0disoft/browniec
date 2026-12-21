@@ -121,6 +121,8 @@ def link_module(work, archive, *, scalar=False):
         if loader.count("./fairyc.wasm") != 1:
             raise ValueError("unexpected browser loader")
         loader = loader.replace("./fairyc.wasm", "./scalar.wasm")
+        # Keep scalar.mjs self-contained for direct hosts.
+        loader += "\n" + (HERE / "typed-cells.mjs").read_text()
     (work / "fairyc.mjs").write_text(
         prefix
         + loader

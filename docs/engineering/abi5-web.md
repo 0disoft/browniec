@@ -1,10 +1,22 @@
-# Brownie C 3.43.0 experimental browser SDK
+# Brownie C 3.44.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.44 · Unsigned 64-bit values
+
+Use BigInt for every u64 argument and return value, from 0n through
+18446744073709551615n. Negative values, larger values and Numbers are
+rejected before execution. The ABI tag is 6. Direct calls and both Worker
+modes keep all 64 bits in a little-endian cell. Checked arithmetic can
+still trap. For JSON, encode these values as decimal strings explicitly.
+
+Serve typed-cells.mjs alongside typed-client.mjs and typed-batch.mjs.
+The direct scalar module embeds the same codec. The movement interface
+still expects i32. Worker policy generations remain safe-integer Numbers.
 
 ## 3.43 · Ordered typed batches
 
@@ -162,7 +174,7 @@ generation in this session. close() permanently ends the session.
 ## 3.35 · Bytes and records
 
 The direct typed session also accepts **one** bytes parameter with an explicit
-positive byte limit. The returned scalar is still i32, i64 or bool. Serve
+positive byte limit. The returned scalar can be i32, i64, u64 or bool. Serve
 `ledger.brc` alongside the typed module for this example.
 
 ```js
@@ -213,7 +225,7 @@ if (event.outcome === "return") console.log(event.value); // 32000n
 ```
 
 Use up to eight ordered parameters and one return type. Pass i32 as a signed
-32-bit integer Number, i64 as a signed 64-bit BigInt and bool as a boolean.
+32-bit integer Number, i64 and u64 as BigInt, and bool as a boolean.
 Each input occupies one little-endian 64-bit cell. No implicit conversions.
 The host checks the compiled descriptor and requires a proven bound within
 1–16,000,000 Fuel. Source is limited to 65,536 UTF-8 bytes.

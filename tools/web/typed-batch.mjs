@@ -1,3 +1,5 @@
+import {writeCell,decodeCell} from "./typed-cells.mjs";
+
 // Both endpoints use the approved signature. Only the staging buffer transfers.
 const maxPayload = 1 << 20;
 const typed = Object.getPrototypeOf(Uint8Array.prototype);
@@ -44,11 +46,7 @@ export function packRows(params,rows,maxBytes) {
             const row = rows[i];
             if (!Array.isArray(row) || row.length!==params.length) throw TypeError("invalid row");
             for (let j=0;j<params.length;j++) {
-                const kind = params[j][1], v = row[j];
-                if (!((kind==="i32" && typeof v==="number" && (v|0)===v) ||
-                    (kind==="i64" && typeof v==="bigint" && BigInt.asIntN(64,v)===v) ||
-                    (kind==="bool" && typeof v==="boolean"))) throw TypeError("expected "+kind);
-                view.setBigInt64(pos,BigInt(v),true);
+                writeCell(view,pos,params[j][1],row[j]);
                 pos += 8;
             }
         }
@@ -76,10 +74,9 @@ export function executeRows({buffer,count},params,generation,execute,maxBytes) {
             pos += size;
         } else {
             args = params.map(([,kind])=>{
-                const v = view.getBigInt64(pos,true);
+                const bits = view.getBigUint64(pos,true);
                 pos += 8;
-                if (kind==="bool" && v!==0n && v!==1n) throw TypeError("invalid bool");
-                return kind==="bool" ? v===1n : kind==="i32" ? Number(v) : v;
+                return decodeCell(kind,bits);
             });
         }
         const event = execute(args);

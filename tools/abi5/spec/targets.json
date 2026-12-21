@@ -9,10 +9,10 @@
       "unsupported": []
     },
     "typed": {
-      "scalars": ["i32", "bool", "i64"],
+      "scalars": ["i32", "bool", "i64", "u64"],
       "parameters": 8, "bytes_capacity": 65536,
-      "profiles": ["move_x", "checkout", "i64", "bool", "ledger", "probe"],
-      "unsupported": ["u64"]
+      "profiles": ["move_x", "checkout", "i64", "u64", "bool", "ledger", "probe"],
+      "unsupported": []
     },
     "movement": {
       "scalars": ["i32"], "parameters": 2, "bytes_capacity": 0,
