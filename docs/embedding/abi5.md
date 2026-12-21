@@ -1,4 +1,4 @@
-# Brownie C 3.50.0 rule SDK
+# Brownie C 3.51.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 

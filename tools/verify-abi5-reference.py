@@ -9,6 +9,7 @@ import tempfile
 from pathlib import Path
 
 from abi5 import parity
+from verify_tick_fuel import fuel_baseline
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,6 +69,8 @@ def main():
     native, ref = args.native.resolve(), args.reference.resolve()
     assert receipt(native, "native") == receipt(ref, "scalar-reference")
     parity.verify(native, ref, args.web or args.web_dir is not None, args.web_dir)
+    assert fuel_baseline(native) == fuel_baseline(ref)
+    print("PASS native/reference tick Fuel boundaries and failure reports")
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         tests = ROOT / "tests/embed"

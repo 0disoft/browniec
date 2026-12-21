@@ -1,0 +1,57 @@
+{
+  "rowBudgets": {
+    "move_x_v1": {
+      "bound": 5,
+      "used": [
+        5,
+        5
+      ],
+      "values": [
+        "7",
+        "22"
+      ],
+      "failure": "trap",
+      "failureFuel": 4
+    },
+    "checkout": {
+      "bound": 29,
+      "used": [
+        18,
+        21
+      ],
+      "values": [
+        "30000",
+        "31000"
+      ],
+      "failure": "fail",
+      "failureFuel": 8
+    }
+  },
+  "movement": {
+    "sum": {
+      "stop": "complete",
+      "index": 2,
+      "spent": 10
+    },
+    "sumMinusOne": {
+      "stop": "deferred",
+      "index": 1,
+      "spent": 5
+    },
+    "firstOnly": {
+      "stop": "deferred",
+      "index": 1,
+      "spent": 5
+    },
+    "zero": {
+      "stop": "deferred",
+      "index": 0,
+      "spent": 0
+    },
+    "guest": {
+      "stop": "trap",
+      "index": 1,
+      "spent": 9
+    }
+  }
+}

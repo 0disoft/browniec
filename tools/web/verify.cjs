@@ -1,4 +1,5 @@
 // Ubuntu integration runner. Serve only the generated module and test assets.
+const {captureFuel,compareFuel} = require("./verify-fuel.cjs");
 const {verifySingleWorker,measureSingleWorker} = require("./verify-single-worker.cjs");
 const {verifyTypedBatch,measureTypedBatch} = require("./verify-typed-batch.cjs");
 const {rangeFixture,verifyRanges} = require("./verify-ranges.cjs");
@@ -767,6 +768,14 @@ async function main() {
                 }
             } finally { host.close(); }
         });
+        const native = JSON.parse(execFileSync("/usr/bin/python3",
+            ["-B",path.join(root,"tools/verify_tick_fuel.py"),sdk],{encoding:"utf8"}));
+        const fuelInputs = {native,grants:{move_x_v1:approvalFixture("move_x_v1",1),
+            checkout:approvalFixture("checkout",1)}};
+        const tickFuelBaseline = compareFuel(fuelInputs,await page.evaluate(captureFuel,fuelInputs));
+        const {rowBudgets,movement} = tickFuelBaseline;
+        assert.deepEqual({rowBudgets,movement},JSON.parse(fs.readFileSync(
+            path.join(root,"tests/embed/abi5_fuel_350.json"),"utf8")));
         const singleWorker = await page.evaluate(verifySingleWorker);
         replayMovementCases(await page.evaluate(captureMovementCases));
         const typedBatch = await page.evaluate(verifyTypedBatch,{move:approvalFixture("move_x_v1",5),
@@ -781,7 +790,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {tickFuelBaseline,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

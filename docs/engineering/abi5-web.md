@@ -1,10 +1,46 @@
-# Brownie C 3.50.0 experimental browser SDK
+# Brownie C 3.51.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## Tick Fuel baseline in 3.51
+
+The typed Worker still applies a fresh grant to each row in both modes
+of `tickMany`. The whole-tick timeout limits elapsed time. The movement
+session already shares Fuel across its ordered operations.
+
+The browser verifier compares both typed modes against independent
+native calls with the same source, signatures, inputs and limits.
+It compares the single-Worker movement session against native two-row
+ticks. A rejected zero-Fuel approval leaves the previous plan usable.
+A zero tick budget on an approved plan defers the first row.
+
+| Rule | Proven bound per call | Measured costs | Minimum total for both rows | Second-row guest stop |
+|---|---:|---:|---:|---|
+| move_x | 5 | 5 + 5 | 10 | overflow trap, 9 spent |
+| checkout | 29 | 18 + 21 | 47 | InvalidSubtotal, 26 spent |
+
+For checkout, a total of 39 admits the first row. It leaves 21 units,
+below the proven bound of 29 for row two. With 47 units the tick
+commits, spends 39 and leaves 8. These numbers apply to the fixed inputs
+in `tools/verify_tick_fuel.py`. A failed host call with unknown cost stops
+the tick. Only the confirmed prefix is reported and no output is published.
+
+Run these checks from the source checkout against a matching staged bundle.
+
+```sh
+python3 -B tools/verify_tick_fuel.py "$candidate/native"
+node tools/web/verify.cjs --sdk "$candidate/native" --web-dir "$candidate/web"
+```
+
+The Chrome report contains `tickFuelBaseline`. Bundle verification stores
+it in `checks.chrome.tick_fuel_baseline`. The expected row and movement
+observations in `tests/embed/abi5_fuel_350.json` came from the 3.50.0
+bundle on Ubuntu AMD64 with Chrome 159.0.8154.112. The comparison does
+not establish typed Worker support for shared Fuel.
 
 ## Inclusive integer range policies
 

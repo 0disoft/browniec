@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import jsonschema
 from referencing import Registry, Resource
+from verify_tick_fuel import fuel_baseline
 from verify_tick_replay import verify_tick_replay
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1415,6 +1416,8 @@ def main():
         check_contract_publication(work)
         sdk = work / "sdk"
         shutil.copytree(args.sdk, sdk, symlinks=True)
+        fuel_baseline(sdk)
+        print("PASS native tick Fuel admission, measured spend and atomic stops")
         for source in (
             "abi5.c",
             "abi5_cells.c",

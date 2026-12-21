@@ -115,6 +115,8 @@ def fingerprint():
         *sorted((ROOT / "schemas").glob("v[45]/*.json")),
         TOOLS / "verify-abi5.py",
         TOOLS / "verify_tick_replay.py",
+        TOOLS / "verify_tick_fuel.py",
+        ROOT / "tests/embed/abi5_fuel_350.json",
         TOOLS / "verify-abi5-reference.py",
         TOOLS / "web/target.json",
         TOOLS / "web/build.py",
@@ -259,6 +261,7 @@ def verify(folder):
             if name == "chrome":
                 report = json.loads(output)
                 results[name]["browser"] = report["chrome"]
+                results[name]["tick_fuel_baseline"] = report["tickFuelBaseline"]
                 require(
                     report["singleWorker"]["requests"] == 1,
                     "single Worker check failed",

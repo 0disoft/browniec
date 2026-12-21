@@ -272,3 +272,30 @@ sed -e 's/change=%.2f%%/p99_ns=%lu\/%lu/' \
 gcc $flags -DPAIR_SDK "$out/tail.c" -L"$LD_LIBRARY_PATH" -lbrownie -ldl -o "$out/pair"
 for run in 1 2 3 4 5; do taskset -c 2 "$out/pair" > "$out/run$run.txt"; done
 ```
+
+## 3.51.0 Fuel verification baseline
+
+The [Fuel comparison](abi5-web.md#tick-fuel-baseline-in-351) adds verification
+only. The 3.50.0 and 3.51.0 Linux AMD64 native libraries shared SHA-256
+`3dda70e8d4bff8f13191385b0d36eda07093cea6f911ebcb44a0875d2036740c`.
+The reference libraries and both Wasm modules also matched their respective
+3.50.0 builds byte for byte. The engine review classified the source
+snapshot as version-only.
+
+On Ubuntu AMD64, Intel Core i5-12450H, Fairy C 3.30.0, the paired
+benchmark ran five times on CPU 2 during the browser build. Median paired
+p95 changes across the twelve conditions ranged from −0.88% to +1.22%.
+For 1,000 rows they were +0.04% (same), −0.44% (alternate) and +0.28%
+(stop). Identical binaries and concurrent compilation make these timing
+differences useful only as a noise control. No optimization was selected.
+
+Use absolute paths to the old and new bundle directories for this check.
+
+```sh
+gcc -O2 -std=gnu11 -Wall -Wextra -Werror -DPAIR_SDK -Iinclude \
+    tests/embed/abi5_tick_bench.c -L"$candidate/native/lib" -lbrownie -ldl -o build/pair351
+for run in 1 2 3 4 5; do
+    BC5_BASELINE="$base/native/lib/libbrownie.so.5" LD_LIBRARY_PATH="$candidate/native/lib" \
+        taskset -c 2 build/pair351 >"build/pair351-$run.txt"
+done
+```

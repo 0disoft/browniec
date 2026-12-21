@@ -1,9 +1,9 @@
 ---
 title: First v3 Rule
-description: Build the Brownie C 3.50.0 (ABI 5) SDK and inspect a v3 rule with check, analyze, and limits.
+description: Build the Brownie C 3.51.0 (ABI 5) SDK and inspect a v3 rule with check, analyze, and limits.
 ---
 
-Brownie C 3.50.0 (`ABI 5`) uses the v3 rule syntax (`rule name(...): T { ... }`) without semicolons or `module main;`. Build the Linux AMD64 SDK first by following [Installation and Setup](../../start/installation/).
+Brownie C 3.51.0 (`ABI 5`) uses the v3 rule syntax (`rule name(...): T { ... }`) without semicolons or `module main;`. Build the Linux AMD64 SDK first by following [Installation and Setup](../../start/installation/).
 
 ## 1. Check a Scalar Rule (`examples/v3/checkout.brc`)
 
