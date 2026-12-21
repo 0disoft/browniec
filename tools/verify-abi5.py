@@ -477,6 +477,27 @@ def exercise(sdk, work):
     assert custom("rule f(x: i32): i32 { return (min\n(x, 1))\n}", {"x": 2})["value"] == 1
     assert custom("rule f(x: bytes): u8 { return x[\n0\n]\n}", b"ab")["value"] == 97
 
+    for source in (
+        b"rule f(b: bytes): i32 { if b\n.len > 0 { return 1 }\nreturn 0 }",
+        b"rule f(): i32 { if\ntrue { return 1 }\nreturn 0 }",
+        b"rule f(): i32 { for i in 0..\n2 {}\nreturn 0 }",
+        b"rule f(): i32 { for i\nin 0..2 {}\nreturn 0 }",
+        b"rule f(): i32 { while false limit // stop\r\n1 {}\nreturn 0 }",
+        b"rule f(): i32 { while false\nlimit 1 {}\nreturn 0 }",
+        b"fn g(): maybe[i32] { return some(1) }\n"
+        b"rule f(): i32 { match g\n() { some(y) { return y } none { return 0 } } }",
+    ):
+        diag = issue(source)
+        assert diag["code"] == "E0002"
+        assert diag["offset"] == source.index(b"\n", source.index(b"rule f")) + 1
+    grouped_control = (
+        "fn g(x: i32): maybe[i32] { return some(x) }\n"
+        "rule f(): i32 {\nvar n := 0\nfor i in 0..(\n2) {\n"
+        "if (i ==\n1) { while (n <\n3) limit 3 { n += 1 } }\n}\n"
+        "match g(\nn) { some(y) { return y } none { return 0 } }\n}"
+    )
+    assert custom(grouped_control, {})["value"] == 3
+
     for binding in [
         "var\nx := 1",
         "x\n:= 1",

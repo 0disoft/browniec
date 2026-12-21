@@ -102,6 +102,7 @@ fn Result<usize,errors::Error> local(ref u8[] src,ref mut syntax::Parser s,ref m
 fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut syntax::Parser s,ref mut ir::Workspace p,usize depth){
     let bool bounded=syntax::word(src,s,b"while");
     let usize at=syntax::take(src,s,2)?;
+    s.line_bound=true;
     let usize scope=s.count;
     var usize cursor=0;
     var usize head=0;
@@ -180,6 +181,7 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut syntax::Parser s,r
         if(bytes){item=emitter::add(p,31,10,cursor,0,at,0)?;}
         discard syntax::bind(src,s,n,item,false)?;
     }
+    s.line_bound=false;
     discard block(src,s,p,depth+1)?;
     let usize step=emitter::add(p,1,12,0,0,at,stride)?;
     let usize increment=emitter::add(p,2,12,cursor,step,at,0)?;
@@ -192,11 +194,13 @@ fn Result<usize,errors::Error> loop_body(ref u8[] src,ref mut syntax::Parser s,r
 
 fn Result<bool,errors::Error> match_block(ref u8[] src,ref mut syntax::Parser s,ref mut ir::Workspace p,usize depth){
     let usize at=syntax::take(src,s,2)?;
+    s.line_bound=true;
     let usize x=expressions::expression(src,s,p,0,1,0)?;
     let u8 t=p.code[x].tag;
     if(t<16){return .err(errors::make(3,at));}
     let u8 bad=p.failure[t as usize];
     let u8 good=p.success[t as usize];
+    s.line_bound=false;
     discard syntax::take(src,s,123)?;
     let usize test=emitter::add(p,36,2,x,0,at,0)?;
     let usize jump=emitter::add(p,20,0,test,0,at,0)?;
@@ -259,7 +263,9 @@ fn Result<bool,errors::Error> block(ref u8[] src,ref mut syntax::Parser s,ref mu
             terminal=match_block(src,s,p,depth)?;
         }else if(syntax::word(src,s,b"if")){
             discard syntax::take(src,s,2)?;
+            s.line_bound=true;
             let usize condition=expressions::expression(src,s,p,2,1,0)?;
+            s.line_bound=false;
             if(p.code[condition].tag!=2){return .err(errors::make(3,at));}
             let usize jump=emitter::add(p,20,0,condition,0,at,0)?;
             let bool yes=block(src,s,p,depth+1)?;
