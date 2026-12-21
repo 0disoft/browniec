@@ -1,10 +1,10 @@
-"""Check release notice validation with synthetic source files."""
+"""Check synthetic notice failures and both checked-in platform declarations."""
 
 import json
 import unittest
+from pathlib import Path
 
-from cli_package import release_identity_from_files
-
+from cli_package import release_identity_from_files, require_fairy_notice
 
 REVISION = "1" * 40
 SDK_DIGEST = "fysrc1-sha256-" + "2" * 64
@@ -56,6 +56,9 @@ class ReleaseNotices(unittest.TestCase):
         self.files[name] = json.dumps(transport).encode()
         windows = NOTICE.replace("native Brownie", "native Windows Brownie")
         linux = windows.replace("Windows", "Linux").replace(REVISION, revision).replace("v1.2.3", "v2.0.0")
+        linux = linux.replace("incorporate Fairy C runtime and SDK code from", "use Fairy C").replace(
+            "and\nSDK `1.0.0`.", "with bundled SDK `2.0.0`. The project locks standard-library SDK `1.0.0`."
+        )
         self.files["THIRD_PARTY_NOTICES.md"] = (windows + linux).encode()
         self.assertEqual(self.identity()["compiler"]["revision"], REVISION)
         selected = release_identity_from_files(self.files.__getitem__, "4" * 40, "linux/amd64")
@@ -64,6 +67,34 @@ class ReleaseNotices(unittest.TestCase):
         self.files["THIRD_PARTY_NOTICES.md"] = windows.encode()
         with self.assertRaisesRegex(ValueError, "THIRD_PARTY_NOTICES.md"):
             release_identity_from_files(self.files.__getitem__, "4" * 40, "linux/amd64")
+
+    def test_distinct_compiler_and_lock_versions(self):
+        pin = json.loads(self.files["toolchain.json"])
+        pin["compiler"]["bundledSdkVersion"] = "0.9.0"
+        self.files["toolchain.json"] = json.dumps(pin).encode()
+        notice = NOTICE.replace("incorporate Fairy C runtime and SDK code from", "use Fairy C").replace(
+            "and\nSDK `1.0.0`.", "with bundled SDK `0.9.0`. The project locks standard-library SDK `1.0.0`."
+        )
+        self.files["THIRD_PARTY_NOTICES.md"] = notice.encode()
+        identity = self.identity()
+        self.assertEqual(identity["compiler"]["bundledSdkVersion"], "0.9.0")
+        self.assertEqual(identity["sdk"]["version"], "1.0.0")
+        for version in ("0.9.0", "1.0.0"):
+            with self.subTest(version=version):
+                self.files["THIRD_PARTY_NOTICES.md"] = notice.replace(version, "old").encode()
+                with self.assertRaisesRegex(ValueError, "THIRD_PARTY_NOTICES.md"):
+                    self.identity()
+
+    def test_repository_platform_notices(self):
+        root = Path(__file__).resolve().parents[1]
+        for target in ("linux/amd64", "windows/amd64"):
+            with self.subTest(target=target):
+                require_fairy_notice(
+                    lambda name: (root / name).read_bytes(),
+                    json.loads((root / "toolchain.json").read_bytes()),
+                    (root / "fairy.lock").read_bytes(),
+                    target,
+                )
 
     def test_stale_attribution_fields(self):
         for field in ("`v1.2.3`", f"`{REVISION}`", "SDK `1.0.0`", f"/{REVISION}/LICENSING.md"):

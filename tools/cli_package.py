@@ -1,19 +1,18 @@
 """Archive and process helpers shared by the native CLI packaging tools."""
 
-from collections.abc import Callable
 import ctypes
 import errno
 import hashlib
 import json
 import os
-from pathlib import Path
 import re
 import struct
 import subprocess
-from tempfile import TemporaryDirectory
 import tomllib
+from collections.abc import Callable
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
-
 
 CHECKSUMS = "SHA256SUMS.txt"
 LEGAL_FILES = {"LICENSE", "THIRD_PARTY_NOTICES.md"}
@@ -102,6 +101,11 @@ def require_fairy_notice(read, pin, lock_data, target):
     system = target.split("/")[0].capitalize() + " " if "linuxCompilerRevision" in transport else ""
     declaration = (f"The native {system}Brownie C CLI and C SDK incorporate Fairy C runtime and SDK code from "
                    f'`{compiler["version"]}`, revision `{revision}`, and SDK `{sdk["version"]}`.')
+    bundled = compiler.get("bundledSdkVersion", sdk["version"])
+    if bundled != sdk["version"]:
+        declaration = (f"The native {system}Brownie C CLI and C SDK use Fairy C "
+                       f'`{compiler["version"]}`, revision `{revision}`, with bundled SDK `{bundled}`. '
+                       f'The project locks standard-library SDK `{sdk["version"]}`.')
     repository = pin["source"]["repository"].removesuffix(".git")
     license_link = f"[Fairy C licensing declaration]({repository}/blob/{revision}/LICENSING.md)"
     if declaration not in notice or license_link not in notice:
