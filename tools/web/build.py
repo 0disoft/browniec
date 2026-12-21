@@ -1,11 +1,14 @@
 """Build the experimental move_x archive and browser bundle from pinned inputs."""
 
+import argparse
 import hashlib
 import json
-import os
 import shutil
 import subprocess
+import sys
 import tempfile
+import tomllib
+from importlib import import_module
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -18,14 +21,162 @@ def run(*args, cwd, **kwargs):
     subprocess.run(args, cwd=cwd, check=True, timeout=300, **kwargs)
 
 
-def replace_once(path, old, new):
-    text = path.read_text()
-    if text.count(old) != 1:
-        raise ValueError(f"review upstream adapter change in {path.name}")
-    path.write_text(text.replace(old, new))
+def snapshot(engine):
+    """Match Fairy's ordered checksum list. Normalize only the package version for review."""
+    manifest = engine / "fairy.toml"
+    data = manifest.read_bytes()
+    version = tomllib.loads(data.decode())["package"]["version"]
+    marker = f'version = "{version}"'.encode()
+    if data.splitlines().count(marker) != 1:
+        raise ValueError("expected one canonical package version")
+    full = hashlib.sha256()
+    source = hashlib.sha256()
+    for path in [manifest, *sorted((engine / "src").glob("*.fy"))]:
+        raw = path.read_bytes()
+        name = path.relative_to(engine).as_posix()
+        for digest in (full, source):
+            content = raw
+            if digest is source and path == manifest:
+                content = raw.replace(marker, b'version = ""', 1)
+            digest.update(f"{hashlib.sha256(content).hexdigest()}  {name}\n".encode())
+    return {
+        "version": version,
+        "engineSHA256": full.hexdigest(),
+        "versionIndependentSHA256": source.hexdigest(),
+    }
+
+
+def review(actual, target):
+    if actual["versionIndependentSHA256"] != target["versionIndependentSHA256"]:
+        return "engine-source-or-manifest-changed"
+    if actual["engineSHA256"] != target["engineSHA256"]:
+        return "version-only"
+    return "matched"
+
+
+def stage_current(engine):
+    # Use exactly the same shared-source transformations as the native builder.
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import_module("build-abi5").stage_engine(engine)
+    finally:
+        sys.path.pop(0)
+    return snapshot(engine)
+
+
+def patch_adapter(root, target):
+    adapter = root / "tools/dev/fairyc-brownie/main.go"
+    if hashlib.sha256(adapter.read_bytes()).hexdigest() != target["adapterSHA256"]:
+        raise ValueError("unreviewed Fairy adapter")
+    patch = HERE / (target["fairyRevision"] + ".patch")
+    run(
+        "patch",
+        "--silent",
+        "--batch",
+        "--forward",
+        "--fuzz=0",
+        "-p1",
+        "-i",
+        patch,
+        cwd=root,
+    )
+    if (
+        hashlib.sha256(adapter.read_bytes()).hexdigest()
+        != target["patchedAdapterSHA256"]
+    ):
+        raise ValueError("unexpected patched Fairy adapter")
+
+
+def link_module(work, archive):
+    memory, stack = TARGET["memoryBytes"], TARGET["stackBytes"]
+    if not (65536 <= stack < memory <= 2**31 and stack % 65536 == memory % 65536 == 0):
+        raise ValueError("invalid fixed memory or stack")
+    exports = TARGET["exports"]
+    args = [
+        *TARGET["compileFlags"],
+        archive,
+        *TARGET["linkFlags"],
+        f"-sINITIAL_MEMORY={memory}",
+        f"-sSTACK_SIZE={stack}",
+        "-sEXPORTED_FUNCTIONS=_" + ",_".join(exports),
+        "-o",
+        "fairyc.wasm",
+    ]
+    run("emcc", *args, cwd=work)
+    api = exports + [
+        "emscripten_stack_init",
+        "emscripten_stack_get_free",
+        "emscripten_stack_get_base",
+        "emscripten_stack_get_end",
+        "emscripten_stack_get_current",
+        "__set_stack_limits",
+    ]
+    pages = memory // 65536
+    prefix = (
+        f"const api={json.dumps(api, separators=(',', ':'))}, pages={pages}, "
+        f"maxPages={pages}, stackBytes={stack};\n"
+    )
+    (work / "fairyc.mjs").write_text(
+        prefix
+        + (work / "inspect.mjs").read_text()
+        + "\n"
+        + (work / "session.mjs").read_text()
+    )
+    run(
+        "node",
+        "--input-type=module",
+        "-e",
+        """
+        import {readFileSync,writeFileSync} from "node:fs";
+        import {inspect} from "./fairyc.mjs";
+        const m = await inspect(readFileSync("fairyc.wasm"));
+        writeFileSync("module.json", JSON.stringify({
+            imports: WebAssembly.Module.imports(m), exports: WebAssembly.Module.exports(m)
+        }));
+    """,
+        cwd=work,
+    )
+    module = json.loads((work / "module.json").read_bytes())
+    if module["imports"]:
+        raise ValueError("unexpected Wasm imports")
+    record = {
+        key: TARGET[key]
+        for key in (
+            "target",
+            "emcc",
+            "engineSHA256",
+            "versionIndependentSHA256",
+            "language",
+            "sdk",
+            "memoryBytes",
+            "stackBytes",
+            "adapterSHA256",
+            "patchedAdapterSHA256",
+        )
+    }
+    hashes = {
+        name: hashlib.sha256((work / name).read_bytes()).hexdigest()
+        for name in [
+            "engine.c",
+            *TARGET["sources"],
+            "fairyc.wasm",
+            "fairyc.mjs",
+            "worker.mjs",
+            "client.mjs",
+            "movement.mjs",
+        ]
+    }
+    record.update(module, args=args, sha256=hashes)
+    (work / "build.json").write_text(json.dumps(record, indent=2) + "\n")
+    return record
 
 
 def build():
+    with tempfile.TemporaryDirectory() as temp:
+        actual = stage_current(Path(temp) / "engine")
+    change = review(actual, TARGET)
+    if change != "matched":
+        raise ValueError(f"unreviewed snapshot ({change}). Run build.py --review")
     sdk = (BUILD / "sdk5").resolve(strict=True)
     engine = sdk.parent / "engine"
     receipt = json.loads((sdk / "receipt.json").read_bytes())
@@ -39,7 +190,10 @@ def build():
     if (
         config["platforms"]["linux/amd64"]["compiler"]["revision"] != revision
         or receipt["compilerRevision"] != revision
-        or receipt["version"] != "3.30.0"
+        or receipt["version"] != actual["version"]
+        or snapshot(engine) != actual
+        or config["language"] != f"fairyc-language/{TARGET['language']}"
+        or config["sdk"]["version"] != TARGET["sdk"]
         or receipt["profile"] != "native"
     ):
         raise ValueError("rebuild the matching Linux SDK first")
@@ -53,19 +207,15 @@ def build():
         source = ROOT / config["source"]["localRepository"]
         run("git", "archive", revision, "-o", root / "src.tar", cwd=source)
         run("tar", "xf", "src.tar", cwd=root)
-        adapter = root / "tools/dev/fairyc-brownie/main.go"
-        # Replace the old snapshot in the isolated adapter, not the installed compiler.
-        replace_once(
-            adapter,
-            "38975a95985b379b489edbe7e68e4c362192150d861417d70e348af1a00e93e8",
-            TARGET["engineSHA256"],
-        )
+        patch_adapter(root, TARGET)
         work = root / "work"
         work.mkdir()
         run(
             "go",
             "run",
             "-mod=readonly",
+            "-ldflags",
+            "-X main.reviewed=" + TARGET["engineSHA256"],
             "./tools/dev/fairyc-brownie",
             engine,
             work,
@@ -77,12 +227,12 @@ def build():
         for path in [
             example / "host.c",
             root / "internal/cstdlib/stage0_text_view.c",
-            *example.glob("*.mjs"),
+            *(p for p in example.glob("*.mjs") if p.name != "build.mjs"),
         ]:
             shutil.copy(path, work)
         shutil.copy(root / "internal/cdriver/browser_loader.mjs", work / "inspect.mjs")
         archive = "libbrownie_move.a"
-        flags = ["-O1", "-fno-inline", "-std=gnu11"]
+        flags = TARGET["compileFlags"]
         shutil.copy(HERE / "brownie_move.h", work)
         run(
             "emcc",
@@ -100,36 +250,7 @@ def build():
             *(Path(s).with_suffix(".o") for s in TARGET["sources"]),
             cwd=work,
         )
-        source_list = ",".join(map(json.dumps, TARGET["sources"]))
-        replace_once(
-            work / "build.mjs",
-            source_list + ',\n    "--no-entry"',
-            json.dumps(archive) + ',\n    "--no-entry"',
-        )
-        run(
-            "node",
-            "build.mjs",
-            cwd=work,
-            env=dict(
-                os.environ,
-                FAIRYC_WASM_MEMORY=str(TARGET["memoryBytes"]),
-                FAIRYC_WASM_STACK=str(TARGET["stackBytes"]),
-            ),
-        )
-        record = json.loads((work / "build.json").read_bytes())
-        if record["imports"] or any(
-            record[k] != TARGET[k]
-            for k in (
-                "target",
-                "emcc",
-                "engineSHA256",
-                "language",
-                "sdk",
-                "memoryBytes",
-                "stackBytes",
-            )
-        ):
-            raise ValueError("unexpected browser module contract")
+        record = link_module(work, archive)
         run("sh", example / "compare.sh", sdk, work, cwd=root)
         out = root / "bundle"
         out.mkdir()
@@ -170,7 +291,7 @@ def build():
             compileFlags=flags,
             nativeSHA256=receipt["librarySha256"],
         )
-        for path in out.iterdir():
+        for path in sorted(out.iterdir()):
             record["sha256"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         (out / "build.json").write_text(json.dumps(record, indent=2) + "\n")
         dest = Path(tempfile.mkdtemp(prefix="web5-", dir=BUILD))
@@ -182,4 +303,15 @@ def build():
 
 
 if __name__ == "__main__":
-    build()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--review",
+        action="store_true",
+        help="print engine hashes without building or changing pins",
+    )
+    if parser.parse_args().review:
+        with tempfile.TemporaryDirectory() as temp:
+            current = stage_current(Path(temp) / "engine")
+        print(json.dumps(dict(current, change=review(current, TARGET)), indent=2))
+    else:
+        build()

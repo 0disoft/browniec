@@ -4,15 +4,15 @@
 
 Brownie C (`.brc`) Fairy C में कार्यान्वित एक सीमित बाइटकोड VM के साथ एम्बेडेड नियम और बाइट-रूपांतरण भाषा है। प्रोग्राम निष्पादन से पहले स्टैटिक जाँच से गुजरते हैं और गार्बेज कलेक्शन, फ़्लोटिंग-पॉइंट गणित या डिफ़ॉल्ट फ़ाइल/नेटवर्क एक्सेस के बिना स्पष्ट Fuel ऑपरेशन बजट के अंतर्गत चलते हैं।
 
-[3.30.0 SDK गाइड (ABI 5)](docs/embedding/abi5.md) ·
+[3.31.0 SDK गाइड (ABI 5)](docs/embedding/abi5.md) ·
 [भाषा गाइड](tools/abi5/spec/language.md) ·
 [व्याकरण](tools/abi5/grammar.ebnf) ·
 [दस्तावेज़ (EN)](docs-site/src/content/docs/en/index.md) ·
 [रिलीज़](https://github.com/0disoft/browniec/releases)
 
-## वर्तमान संस्करण: Brownie C 3.30.0 (ABI 5)
+## वर्तमान संस्करण: Brownie C 3.31.0 (ABI 5)
 
-वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.30.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
+वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.31.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
 
 - [प्रायोगिक ब्राउज़र SDK (3.28–3.30), Worker पुनर्प्राप्ति और क्रमबद्ध बैच](docs/engineering/abi5-web.md)
 - **नियम रूट और परिनियोजन तुलना (3.14)**: नियम स्नैपशॉट को स्टेज, प्रकाशित और पुनः अनुमोदित रोलबैक करें, तथा तैयार परिनियोजन पर `diff` / `compare` चलाएँ ([विवरण](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).
@@ -85,7 +85,7 @@ python3 -B tools/build-abi5.py
 ## लेगेसी CLI और भाषा (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> रूट `fairy.toml` मेनिफ़ेस्ट, पुराने उदाहरण (`examples/*.brc`) और `browniec` CLI अलग लेगेसी `brownie.safe/0.3` / `0.73` लाइन पर रहते हैं (`brownie` 3.30.0 / ABI 5 से अलग)। [दस्तावेज़ साइट (EN)](docs-site/src/content/docs/en/index.md) में अब v3 (ABI 5) और लेगेसी दोनों भाग शामिल हैं।
+> रूट `fairy.toml` मेनिफ़ेस्ट, पुराने उदाहरण (`examples/*.brc`) और `browniec` CLI अलग लेगेसी `brownie.safe/0.3` / `0.73` लाइन पर रहते हैं (`brownie` 3.31.0 / ABI 5 से अलग)। [दस्तावेज़ साइट (EN)](docs-site/src/content/docs/en/index.md) में अब v3 (ABI 5) और लेगेसी दोनों भाग शामिल हैं।
 
 ### एक नज़र में
 
@@ -170,7 +170,7 @@ C प्रोग्राम में Brownie C जोड़ने के ल�
 
 | विषय | दस्तावेज़ |
 | --- | --- |
-| वर्तमान 3.30.0 SDK और भाषा | [ABI 5 गाइड](docs/embedding/abi5.md) · [भाषा गाइड](tools/abi5/spec/language.md) · [व्याकरण](tools/abi5/grammar.ebnf) · [v3 उदाहरण](examples/v3) |
+| वर्तमान 3.31.0 SDK और भाषा | [ABI 5 गाइड](docs/embedding/abi5.md) · [भाषा गाइड](tools/abi5/spec/language.md) · [व्याकरण](tools/abi5/grammar.ebnf) · [v3 उदाहरण](examples/v3) |
 | पिछले SDK | [ABI 4 गाइड](docs/embedding/abi4.md) · [ABI 3 गाइड](docs/embedding/abi3.md) |
 | दस्तावेज़ साइट (EN) | [docs-site](docs-site/src/content/docs/en/index.md) · [v0.39.0 नोट्स](docs/ops/releases/v0.39.0.md) |
 | आर्किटेक्चर और ट्रस्ट सीमाएँ | [ARCHITECTURE.md](ARCHITECTURE.md) · [उत्पाद विनिर्देश](docs/product/02-spec.md) · [डिज़ाइन बेसलाइन](docs/design-baseline.md) |

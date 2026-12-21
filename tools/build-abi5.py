@@ -64,6 +64,24 @@ def shared_source(module):
     return source
 
 
+def stage_engine(engine):
+    """Stage identical manifest and sources for native emission and web review."""
+    src = ROOT / "tools/abi5"
+    (engine / "src").mkdir(parents=True)
+    for module in (
+        "errors",
+        "catalog_digest",
+        "arithmetic",
+        "literal_source",
+        "source_snapshot",
+        "lexer",
+    ):
+        write(engine / f"src/{module}.fy", shared_source(module))
+    for path in src.glob("*.fy"):
+        shutil.copyfile(path, engine / "src" / path.name)
+    shutil.copyfile(src / "fairy.toml", engine / "fairy.toml")
+
+
 def build(reference=False):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Linux AMD64 required")
@@ -78,19 +96,7 @@ def build(reference=False):
     print(out, flush=True)
     src = ROOT / "tools/abi5"
     engine = out / "engine"
-    (engine / "src").mkdir(parents=True)
-    for module in (
-        "errors",
-        "catalog_digest",
-        "arithmetic",
-        "literal_source",
-        "source_snapshot",
-        "lexer",
-    ):
-        write(engine / f"src/{module}.fy", shared_source(module))
-    for path in src.glob("*.fy"):
-        shutil.copyfile(path, engine / "src" / path.name)
-    shutil.copyfile(src / "fairy.toml", engine / "fairy.toml")
+    stage_engine(engine)
     source = emit(compiler, engine, out / "generated.c", LINUX_TARGET)
     write(out / "bindings.h", preview_bindings(source, "bc5_marker", "V", 10))
     contract = json.loads((ROOT / "native/runtime-engine/transport.json").read_bytes())

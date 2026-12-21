@@ -1,11 +1,13 @@
-# Brownie C 3.30.0 rule SDK
+# Brownie C 3.31.0 rule SDK
 
 The experimental web companion is built separately on Ubuntu with
 `python3 -B tools/web/build.py` after the native SDK. It supports trusted
 move_x source only. See docs/engineering/abi5-web.md in the repository for
 the static archive, Worker recovery and opt-in ordered movement batches.
 The Linux ABI and deployment formats are unchanged.
-
+The 3.31 web builder checks the staged engine, reviewed adapter and native
+receipt together. Use `python3 -B tools/web/build.py --review` to inspect
+source and version changes without publishing a bundle.
 
 The Linux AMD64 SDK includes the native rule compiler and VM in
 libbrownie.so.5, a Python command line host, C and Rust interfaces, the

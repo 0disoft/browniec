@@ -1,8 +1,9 @@
-- Latest development checkpoint (2026-12-21): [Brownie C 3.30.0 rules, ABI 5](docs/embedding/abi5.md).
+- Latest development checkpoint (2026-12-21): [Brownie C 3.31.0 rules, ABI 5](docs/embedding/abi5.md).
   Build the new rule host with `python3 -B tools/build-abi5.py`. Run
   `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5` and use `./brownie`.
   Build the optional [web companion](docs/engineering/abi5-web.md) separately with
-  `python3 -B tools/web/build.py` and verify with `node tools/web/verify.cjs`.
+  `python3 -B tools/web/build.py`. Verify the build contract with
+  `python3 -B tools/web/verify-build.py` and run `node tools/web/verify.cjs`.
   Keep the [2.5 ABI 4 SDK](docs/embedding/abi4.md), ABI 3 and the historical
   root Fairy manifest separate. Preserve old deployments for rollback.
   Keep [the earlier performance baseline](docs/engineering/03-performance-budget.md#ordered-scalar-batches-on-ubuntu)

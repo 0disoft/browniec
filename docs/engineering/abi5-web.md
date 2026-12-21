@@ -1,4 +1,4 @@
-# Brownie C 3.30.0 experimental browser SDK
+# Brownie C 3.31.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 source in a browser. The compiler, verifier, Fuel analysis and VM share one
@@ -11,27 +11,49 @@ This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
 Use the Brownie repository with the adjacent Fairy C Git repository at
 the path in toolchain.json. Its object database must contain the Linux
 v3.19.0 release commit eb1c8ad86204201e0d34cfa7b3fdfc27e534012d.
-Use the normal native SDK prerequisites, Git, tar, Go 1.27.1, emcc and
+Use the normal native SDK prerequisites, Git, tar, Python 3.11+, GNU patch, Go 1.27.1, emcc and
 emar 3.1.69, Node.js 26, Chrome and Playwright (resolvable by Node).
 Run from the Brownie root.
 
 ```sh
 python3 -B tools/build-abi5.py
 /usr/bin/python3 -B tools/verify-abi5.py build/sdk5
+python3 -B tools/web/build.py --review
+python3 -B tools/web/verify-build.py
 python3 -B tools/web/build.py
 node tools/web/verify.cjs
 node tools/web/verify.cjs --bench
 ```
 
-tools/web/target.json pins the target and source digest. The builder
-extracts the exact Fairy tree with git archive. In this private copy it
-updates the adapter's reviewed snapshot for Brownie's line-bound control
-headers, proof trace layout and new version. Both the adapter and builder
-check the input digest. Review changes before updating it. The private
-Go command `go run -mod=readonly ./tools/dev/fairyc-brownie ENGINE OUT`
-uses language 21 and SDK 2.0.0. Its wasm32 specialization removes an unused
-native vector import and the unreachable LP64 usize guard. Normal Fairy
-browser CLI admission is unchanged.
+## 3.31 · Review the build inputs
+
+Run `python3 -B tools/web/build.py --review` before rebuilding. This
+read-only command stages the current engine using the native builder and
+prints two SHA-256 digests. It needs neither a built SDK nor Emscripten.
+The full digest covers fairy.toml and the ordered src/*.fy files, including
+adapted shared modules. The second digest normalizes only the canonical
+package version. Review the following results against tools/web/target.json.
+
+- `matched` means both digests match. The build also checks the Linux
+  receipt, library and staged native snapshot against the current inputs.
+- `version-only` requires reviewing the manifest delta and updating the
+  full engineSHA256 pin. The compiler adapter patch stays unchanged.
+- `engine-source-or-manifest-changed` requires reviewing the actual source
+  or manifest changes and updating both pins after approval.
+
+The builder never rewrites the pins. It extracts the exact Fairy commit,
+checks the original adapter digest, applies tools/web/<revision>.patch
+without fuzz and checks the patched digest. The patch lets the isolated
+Go adapter receive one reviewed full hash via `-ldflags "-X main.reviewed=…"`.
+The adapter independently hashes the input before compilation. When changing
+Fairy revisions, review the adapter and its patch together. The private
+adapter uses language 21 and SDK 2.0.0. Its wasm32 specialization removes
+an unused native vector import and the unreachable LP64 usize guard.
+Normal Fairy browser CLI admission is unchanged.
+
+Brownie owns the compile flags, link flags, exports and memory settings in
+tools/web/target.json. The upstream build.mjs is neither modified nor run.
+The pinned loader inspects the linked module before native comparison.
 
 The adapter emits engine.c and abi5_runtime.c. Emscripten compiles host.c
 (including engine.c), abi5_runtime.c and stage0_text_view.c into
@@ -108,7 +130,7 @@ six words per row (low, high, Fuel, offset, error, detail). It returns
 a completed prefix including a failing row. Never publish that prefix as
 a complete tick.
 
-## Ubuntu measurements
+## Ubuntu measurements (3.30.0 baseline)
 
 Chrome 159.0.8154.112 headless, Core i5-12450H. Median of three run-level
 p50 / p95 values, microseconds per set of rows. Each run alternated four
