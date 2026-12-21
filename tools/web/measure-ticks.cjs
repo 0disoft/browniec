@@ -4,21 +4,26 @@ const {execFileSync} = require("node:child_process");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const http = require("node:http");
 
-async function measure({mode,count,scenario,grants,memoryBytes,samples}) {
+async function measure({mode,count,scenario,grants,memoryBytes,samples,probe=false}) {
     const check = ok=>{ if (!ok) throw Error("invalid benchmark result"); };
     const {TypedWorker,TypedPlanSession} = await import("./typed-client.mjs");
     const {inspect} = await import("./scalar.mjs");
     const stop = scenario==="stop" ? Math.floor(count/2) : -1;
-    const keys = Array.from({length:count},(_,i)=>scenario==="alternate" && i%2 ? "damage" : "move");
-    const rows = keys.map((_,i)=>i===stop ? [2147483647,1] : [10,3]);
-    const steps = rows.map((args,i)=>({key:keys[i],args,cap:5}));
-    const shared = {tickTimeoutMs:60000,tickFuel:BigInt(count*5)};
+    const binary = scenario==="bytes";
+    const bound = binary ? 99 : 5;
+    const used = binary ? 98 : 5;
+    const keys = Array.from({length:count},(_,i)=>binary ? "ledger" : scenario==="alternate" && i%2 ? "damage" : "move");
+    const rows = keys.map((_,i)=>binary ? [Uint8Array.of(70,66,1,1,1,2,0,3,144)] : i===stop ? [2147483647,1] : [10,3]);
+    const steps = rows.map((args,i)=>({key:keys[i],args,cap:bound}));
+    const shared = {tickTimeoutMs:60000,tickFuel:BigInt(count*bound)};
     const packed = {batch:true,tickTimeoutMs:60000};
     const options = mode==="rows" ? {tickTimeoutMs:60000} : mode==="batch" ? packed : {...packed,...shared};
     const Native = window.Worker;
+    let active;
     let messages = 0, transferred = 0, prepares = 0, peak = 0;
     window.Worker = class extends Native {
         postMessage(m,...rest) {
+            active = this;
             if (m.op==="prepare" || m.op==="prepareSession") prepares++;
             else { messages++; transferred+=m.args.buffer?.byteLength ?? 0; }
             super.postMessage(m,...rest);
@@ -71,24 +76,26 @@ async function measure({mode,count,scenario,grants,memoryBytes,samples}) {
             validate = r=>check(stop<0 ? r===expected : r[0]===stop && r[1]===6 && r[2]===4);
         } else {
             const plan = session ? await worker.prepare({generation:1,plans:Object.entries(grants).map(
-                ([key,bundle])=>({key,bundle}))}) : await worker.prepare(grants.move);
+                ([key,bundle])=>({key,bundle}))}) : await worker.prepare(grants[keys[0]]);
             instances = session ? plan.plans.length : 1;
             run = session ? ()=>worker.tick(plan,steps,shared) : ()=>worker.tickMany(plan,rows,options);
             validate = r=>{
                 if (stop<0) check(r.committed && r.events.length===count &&
-                    r.events.every((e,i)=>e.value===(keys[i]==="damage"?7:13) && e.fuel_used===5));
-                else check(!r.committed && !r.events && r.index===stop && r.event.error===6 && r.event.fuel_used===4);
-                if (session || mode==="fuelBatch") check(r.spent===BigInt(stop<0?5*count:5*stop+4));
+                    r.events.every((e,i)=>e.outcome==="return" && e.value===(binary?1536n:keys[i]==="damage"?7:13) && e.fuel_used===used));
+                else check(!r.committed && !r.events && r.event.outcome==="trap" && r.index===stop && r.event.error===6 && r.event.fuel_used===4);
+                if (session || mode==="fuelBatch") check(r.spent===BigInt(stop<0?used*count:5*stop+4));
             };
         }
         const prepareMs = now()-start;
         const counts = [];
-        const times = [];
+        const times = [], host = [];
         for (let i=0;i<=samples;i++) {
             messages=transferred=0;
             const begin = now();
             const result = raw ? run() : await run();
-            times.push(now()-begin);
+            const end = now();
+            times.push(end-begin);
+            if (probe) host.push({pack:globalThis.packMs,check:end-globalThis.receivedAt});
             validate(result);
             counts.push([messages,transferred]);
             peak = Math.max(peak,performance.memory?.usedJSHeapSize ?? 0);
@@ -96,9 +103,32 @@ async function measure({mode,count,scenario,grants,memoryBytes,samples}) {
         check(counts.every(([n,b])=>n===counts[0][0] && b===counts[0][1]));
         check(prepares===(raw?0:1));
         const firstMs = times.shift();
+        const mean = values=>values.reduce((a,b)=>a+b,0)/values.length;
+        const meanMs = mean(times);
+        let phases;
+        if (probe) {
+            const trace = await new Promise((resolve,reject)=>{
+                const timer = setTimeout(()=>reject(Error("missing Worker profile")),5000);
+                active.onmessage = ({data})=>{ clearTimeout(timer); resolve(data); };
+                Native.prototype.postMessage.call(active,{op:"profileRead"});
+            });
+            check(trace.linear.length===instances && trace.linear.every(n=>n===memoryBytes));
+            check(trace.samples.length===samples+1);
+            const totals = {pack:0,decode:0,write:0,wasm:0,read:0,assemble:0,post:0,check:0};
+            for (let i=1;i<=samples;i++) {
+                const row = {...host[i],...trace.samples[i]};
+                check(row.calls===(stop<0 ? count : stop+1));
+                for (const key of Object.keys(totals)) {
+                    check(Number.isFinite(row[key]) && row[key]>=-1e-6);
+                    totals[key]+=row[key];
+                }
+            }
+            phases = Object.fromEntries(Object.entries(totals).map(([k,v])=>[k,v/samples]));
+            phases.residual = meanMs-Object.values(phases).reduce((a,b)=>a+b,0);
+        }
         times.sort((a,b)=>a-b);
         const percentile = q=>times[Math.ceil(q*times.length)-1];
-        return {mode,count,scenario,prepareMs,firstMs,p50:percentile(.5),p95:percentile(.95),p99:percentile(.99),
+        return {mode,count,scenario,...(probe?{phases}:{}),meanMs,prepareMs,firstMs,p50:percentile(.5),p95:percentile(.95),p99:percentile(.99),
             messages:counts[0][0],transferBytes:counts[0][1],prepareMessages:prepares,instances,
             wasmBytes:instances*memoryBytes,mainHeapPeak:peak || null};
     } finally { worker?.close(); window.Worker=Native; }
@@ -109,12 +139,16 @@ async function main() {
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-measure-"));
     const json = file=>JSON.parse(fs.readFileSync(file));
     const record = json(path.join(web,"build.json"));
+    const profile = process.argv.includes("--profile");
+    const assets = profile ? require("./profile-ticks.cjs").probes(web,record) : null;
     const server = http.createServer(({url},res)=>{
+        const diagnostic = profile && url.startsWith("/probe/");
+        if (diagnostic) url = url.slice(6);
         if (url==="/") return res.writeHead(200,{"Content-Type":"text/html","Cross-Origin-Opener-Policy":"same-origin",
             "Cross-Origin-Embedder-Policy":"require-corp"}).end("<!doctype html>");
         if (!/^\/[a-z-]+\.(mjs|wasm)$/.test(url)) return res.writeHead(404).end();
         res.writeHead(200,{"Content-Type":url.endsWith(".wasm")?"application/wasm":"text/javascript",
-            "Cross-Origin-Embedder-Policy":"require-corp"}).end(fs.readFileSync(path.join(web,url)));
+            "Cross-Origin-Embedder-Policy":"require-corp"}).end((diagnostic && assets.get(url.slice(1))) || fs.readFileSync(path.join(web,url)));
     });
     let browser;
     try {
@@ -125,11 +159,44 @@ async function main() {
             grants[key]={source:fs.readFileSync(src,"utf8"),deployment:json(dir+"/deployment.json"),
                 policy:json(dir+"/policy.draft.json").policy,run:json(dir+"/run.json")};
         }
+        if (profile) {
+            const src=path.join(web,"ledger.brc"), dir=path.join(tmp,"ledger");
+            execFileSync(path.join(root,"native/bin/brownie"),["prepare",src,"--output",dir,"--require-proof","--input-bytes","9"]);
+            grants.ledger={source:fs.readFileSync(src,"utf8"),deployment:json(dir+"/deployment.json"),
+                policy:json(dir+"/policy.draft.json").policy,run:json(dir+"/run.json")};
+        }
         await new Promise(r=>server.listen(0,"127.0.0.1",r));
         browser=await chromium.launch({channel:"chrome",headless:true,args:["--enable-precise-memory-info"]});
         const page=await browser.newPage();
         await page.goto("http://127.0.0.1:"+server.address().port);
         const samples=100;
+        if (profile) {
+            const diagnostic=await browser.newPage();
+            await diagnostic.goto(page.url()+"probe/");
+            if (!await page.evaluate(()=>crossOriginIsolated) || !await diagnostic.evaluate(()=>crossOriginIsolated))
+                throw Error("profiling needs isolated clocks");
+            const meta={version:record.brownie,cpu:os.cpus()[0].model,chrome:browser.version(),
+                samples,rounds:5,unit:"ms",isolated:true};
+            console.log(JSON.stringify(meta));
+            for (let round=1;round<=meta.rounds;round++) for (const count of [1,100,1000,4096])
+                for (const scenario of ["same","alternate","stop","bytes"]) {
+                    const pair = scenario==="bytes" ? {ledger:grants.ledger,damage:grants.damage} :
+                        {move:grants.move,damage:grants.damage};
+                    const modes = scenario==="alternate" ? ["session"] : ["session","fuelBatch"];
+                    for (const mode of round%2 ? modes : modes.reverse()) {
+                        let baseline;
+                        for (const probe of round%2 ? [false,true] : [true,false]) {
+                            const result=await (probe?diagnostic:page).evaluate(measure,
+                                {mode,count,scenario,grants:pair,memoryBytes:record.memoryBytes,samples,probe});
+                            if (result.messages!==1 || (baseline && baseline.transferBytes!==result.transferBytes))
+                                throw Error("unexpected request size");
+                            baseline=result;
+                            console.log(JSON.stringify({round,probe,...result}));
+                        }
+                    }
+                }
+            return;
+        }
         console.log(JSON.stringify({version:record.brownie,cpu:os.cpus()[0].model,chrome:browser.version(),
             samples,rounds:5,unit:"ms",isolated:await page.evaluate(()=>crossOriginIsolated)}));
         for(let round=0;round<5;round++) for (const count of [1,100,1000,4096])

@@ -5,13 +5,13 @@ description: 一个使用 Fairy C 实现的嵌入式规则与字节转换语言�
 
 Brownie C 是一门小巧的<strong>嵌入式规则与字节转换语言及受限虚拟机（VM）</strong>，使用 Fairy C 实现。
 
-Linux AMD64 上的 **3.63.0 开发版 SDK（ABI 5）** 使用 `./brownie`。公开标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 有独立的命令行工具和文档。
+Linux AMD64 上的 **3.64.0 开发版 SDK（ABI 5）** 使用 `./brownie`。公开标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 有独立的命令行工具和文档。
 
 > <strong>警告</strong>：在 `v7.7.0` 发布之前，不建议将 Brownie C 用于重要项目。`v7.0.0` 发布后，之前的所有版本及其下游依赖将被移除。
 
 ## 从哪里开始
 
-- <strong>Brownie C 3.63.0（ABI 5，推荐）</strong>：[第一个 v3 规则](./v3/first-rule/) · [v3 语言指南](./v3/language-guide/) · [brownie CLI 工作流](./v3/cli-workflow/) · [路由、流水线与遥测](./v3/routes-and-telemetry/)
+- <strong>Brownie C 3.64.0（ABI 5，推荐）</strong>：[第一个 v3 规则](./v3/first-rule/) · [v3 语言指南](./v3/language-guide/) · [brownie CLI 工作流](./v3/cli-workflow/) · [路由、流水线与遥测](./v3/routes-and-telemetry/)
 - <strong>快速入门</strong>：[简介](./start/introduction/) · [安装与环境配置](./start/installation/) · [第一个程序（遗留）](./start/first-program/)
 - <strong>学习语言（遗留 `browniec`）</strong>：[变量、类型与函数](./language/basics/) · [控制流与 switch](./language/control-flow-and-switch/) · [结构体、Option/Result 与 ?](./language/structs-and-error-handling/) · [数组、切片与 UTF-8](./language/arrays-slices-and-utf8/) · [借用、重借用与生命周期](./language/memory-and-resources/)
 - <strong>示例（遗留）</strong>：[公开 CLI 示例](./examples/cli-examples/)

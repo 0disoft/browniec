@@ -1,10 +1,31 @@
-# Brownie C 3.63.0 experimental browser SDK
+# Brownie C 3.64.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## Single Worker profiling
+
+For a staged 3.64 SDK, run the following command from the repository root
+with Playwright and Chrome installed. Keep both SDK directories immutable.
+
+```sh
+taskset -c 0,2,4,6 node tools/web/measure-ticks.cjs build/v364-stage4 --profile > ticks.jsonl
+```
+
+The local server serves normal assets and a separate in-memory diagnostic
+variant. Five paired rounds alternate their order. Each uses fresh approvals,
+one first tick, then 100 measured requests. The profile covers fuelBatch and
+session with same, alternating (session only), middle trap and 9-byte ledger
+inputs at 1, 100, 1000 and 4096 steps. The default benchmark remains separate.
+
+Compare p95 with probes disabled. Phase means cover host packing, Worker
+decode, cell staging, Wasm call, event reads, shared budget and result
+assembly, synchronous reply posting, and host checks. The signed remainder
+includes transport, scheduling and unassigned overhead. Each clock is local.
+See [the measured results](abi5-364-profile.md) for limitations.
 
 ## Shared Fuel forecast
 

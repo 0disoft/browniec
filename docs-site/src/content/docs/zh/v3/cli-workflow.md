@@ -1,6 +1,6 @@
 ---
 title: brownie CLI 工作流
-description: Brownie C 3.63.0(ABI 5) 子命令参考以及项目创建、准备、分析、运行与部署对比流程。
+description: Brownie C 3.64.0(ABI 5) 子命令参考以及项目创建、准备、分析、运行与部署对比流程。
 ---
 
 根目录的 `./brownie` 启动器会运行通过 `python3 -B tools/build-abi5.py` 构建的 `build/sdk5/bin/brownie`（ABI 5 可信 CLI 宿主）。
