@@ -15,7 +15,7 @@ def decimal(value, signed):
     return n if low <= n < (1 << (63 if signed else 64)) else None
 
 
-def check_row(meta, args, limits, interface):
+def check_row(meta, args, limits, interface, cell_bytes):
     inputs = meta["inputs"]
     if not isinstance(args, list) or len(args) != len(inputs):
         return "argument_count", 0
@@ -52,11 +52,11 @@ def check_row(meta, args, limits, interface):
         bound = meta["ranges"].get(field["name"])
         if bound and not bound["min"] <= value <= bound["max"]:
             return "range_denied", 0
-        size += 8
+        size += cell_bytes
     return None, size
 
 
-def inspect_snapshot(doc, spec, resolve):
+def inspect_snapshot(doc, spec, resolve, cell_bytes):
     mode = doc.get("mode")
     generation = doc.get("generation")
     limits = (
@@ -198,7 +198,7 @@ def inspect_snapshot(doc, spec, resolve):
         ):
             return stop("step_cap", i, key)
         error, size = check_row(
-            meta, step.get("args"), limits, spec["interfaces"]["typed"]
+            meta, step.get("args"), limits, spec["interfaces"]["typed"], cell_bytes
         )
         if error:
             return stop(error, i, key)

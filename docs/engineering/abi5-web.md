@@ -1,10 +1,31 @@
-# Brownie C 3.60.0 experimental browser SDK
+# Brownie C 3.61.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.61 · Shared typed Worker limits
+
+The CLI reads execution_modes from spec/targets.json. The same declarations
+generate immutable JavaScript limits in worker-compat.mjs for the client,
+Worker decoder and replay recorder. Scalar width comes from contract.json.
+Ship worker-compat.mjs alongside the typed modules, and keep the host's
+own guard pinned across switches. A declared mode must match the host's
+limits, budget and packet layout. Legacy targets without mode declarations
+retain only the rows and batch fallback described below.
+
+| Mode | Plans | Budget | Step header | Additional packet header |
+|---|---:|---|---:|---:|
+| rows | 1 | row | 0 | 0 |
+| batch | 1 | row | 0 | 8 |
+| fuelBatch | 1 | tick | 8 | 8 |
+| session | 2 | tick | 8 | 4 |
+
+Sizes are in bytes. Each scalar occupies eight bytes. Packed requests
+include all headers in the 1 MiB limit. All modes accept 1–4096 steps.
+Preflight remains advisory. Both endpoints validate packed requests.
 
 ## 3.60 · Verify a handoff before changing Worker versions
 

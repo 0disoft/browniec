@@ -1,5 +1,4 @@
-const maxBytes = 65536;
-// End target constants
+import {maxBytes,modes} from "./worker-compat.mjs";
 import {checkedCell} from "./typed-cells.mjs";
 export {cellFromJSON,cellToJSON,tickDiagnostics} from "./typed-cells.mjs";
 import {packRows,packSteps} from "./typed-batch.mjs";
@@ -248,7 +247,8 @@ export class TypedWorker {
         const cap = plan.limits.deadline_ms;
         if (timeoutMs!==undefined && (!Number.isInteger(timeoutMs) || timeoutMs<1 || timeoutMs>cap))
             throw RangeError("timeout exceeds grant");
-        if (!Array.isArray(rows) || !rows.length || rows.length>4096) throw RangeError("invalid row count");
+        const limits = shared ? modes.fuelBatch : batch ? modes.batch : modes.rows;
+        if (!Array.isArray(rows) || !rows.length || rows.length>limits.steps) throw RangeError("invalid row count");
         const op = this.#begin(signal);
         const live = this.#live;
         try {

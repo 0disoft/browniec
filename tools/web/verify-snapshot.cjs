@@ -75,6 +75,8 @@ function snapshotCases(sdk) {
             [{tickFuel:"18446744073709551616"},"tick_fuel"],
             [{generation:2**53},"snapshot_generation"],
             [{mode:"batch"},"budget_mode"],
+            [{steps:[]},"step_count"],
+            [{plans:Array(3).fill(cases[3].request.plans[0])},"plan_count"],
             [{steps:Array(4097).fill(move)},"step_count"],
             [{plans:[]},"plan_count"]
         ]) {
@@ -84,12 +86,78 @@ function snapshotCases(sdk) {
             assert.equal(res.status,3);
             assert.deepEqual(JSON.parse(res.stdout).diagnostics,[{code,index:null,plan:null}]);
         }
+        // Exercise the real CLI with the same payload sizes as the browser codecs.
+        for (const [mode,overhead] of [["batch",8],["fuelBatch",16],["session",12]]) {
+            const plan = {key:"ledger",generation:7,deployment_digest:bundles.ledger.run.deployment_digest};
+            for (const delta of [-1,0,1]) {
+                const packet = n=>({key:"ledger",args:[{hex:"00".repeat(n)}]});
+                const steps = Array(4096).fill(packet(256-overhead));
+                steps[4095] = packet(256-overhead+delta);
+                const request = {...cases[3].request,mode,plans:[plan],steps};
+                if (mode==="batch") delete request.tickFuel;
+                fs.writeFileSync(pathToRequest,JSON.stringify(request));
+                const res = spawnSync(cli,["preflight",dir,"--target","typed-worker",
+                    "--snapshot",pathToRequest,"--json"],{encoding:"utf8"});
+                assert.equal(res.status,delta>0 ? 3 : 0,res.stderr+res.stdout);
+                const report = JSON.parse(res.stdout);
+                assert.equal(report.payload_bytes,1048576+delta);
+                assert.equal(report.compatible,delta<=0);
+                if (delta>0) assert.deepEqual(report.diagnostics,
+                    [{code:"payload_limit",index:4095,plan:"ledger"}]);
+            }
+        }
         return {cases,bundles};
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
 
 async function compareSnapshots({cases,bundles,modes}) {
     const {TypedPlanSession,TypedWorker} = await import("./typed-client.mjs");
+    const {modes:generated,requireWorkerMode} = await import("./worker-compat.mjs");
+    const {packRows,packSteps,executeRows,executeSteps} = await import("./typed-batch.mjs");
+    const legacy = {schema:"brownie.targets/1",web_features:["typed-worker"],
+        targets:{"typed-worker":{interface:"typed"}}};
+    function reject(fn,kind) {
+        try { fn(); } catch (e) { if (e instanceof kind) return; throw e; }
+        throw Error("unexpected Worker mode acceptance");
+    }
+    for (const [mode,limits] of Object.entries(modes)) {
+        if (JSON.stringify(generated[mode])!==JSON.stringify(limits)) throw Error("generated limits drift");
+        const target = value=>({...legacy,execution_modes:{"typed-worker":{[mode]:value}}});
+        requireWorkerMode(target(limits),mode);
+        reject(()=>requireWorkerMode(target({...limits,header:99}),mode),RangeError);
+        if (limits.budget==="tick") reject(()=>requireWorkerMode(legacy,mode),RangeError);
+        else requireWorkerMode(legacy,mode);
+    }
+    const params = [["packet","bytes"]];
+    const snapshot = {generation:1,plans:[{generation:7,key:"ledger",signature:{params}}]};
+    for (const [mode,overhead] of [["batch",8],["fuelBatch",16],["session",12]]) {
+        const multi = mode==="session", shared = mode==="fuelBatch";
+        const pack = rows=>multi ?
+            packSteps(snapshot,rows.map(args=>({key:"ledger",args})),4096n,261).request :
+            packRows(params,rows,261,shared ? 4096n : undefined);
+        const entered = ()=>{ throw Error("oversized buffer entered VM"); };
+        const decode = (req,execute)=>multi ? executeSteps(snapshot,req,[{capped:execute}],261) :
+            executeRows(req,params,7,execute,261,shared);
+        const row = delta=>[new Uint8Array(256-overhead+delta)];
+        reject(()=>pack([]),RangeError);
+        reject(()=>pack(Array(4097).fill(row(0))),RangeError);
+        if (pack([row(0)]).buffer.byteLength!==256) throw Error("single packet");
+        const rows = Array(4096).fill(row(0));
+        for (const delta of [-1,0]) {
+            rows[4095] = row(delta);
+            const req = pack(rows);
+            if (req.buffer.byteLength!==1048576+delta) throw Error("packet boundary");
+            let index = 0;
+            const result = decode(req,([packet])=>{
+                if (packet.length!==rows[index++][0].length) throw Error("packet length drift");
+                return {outcome:"return",fuel_used:1};
+            });
+            if (!result.committed || index!==4096) throw Error("incomplete boundary decode");
+            reject(()=>decode({...req,buffer:new ArrayBuffer(1048577)},entered),TypeError);
+        }
+        rows[4095] = row(1);
+        reject(()=>pack(rows),RangeError);
+    }
     const {runExample} = await import("./worker-example.mjs");
     const example = new TypedPlanSession();
     try {

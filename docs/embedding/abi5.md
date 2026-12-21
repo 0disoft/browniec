@@ -1,4 +1,4 @@
-# Brownie C 3.60.0 rule SDK
+# Brownie C 3.61.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1953,6 +1953,13 @@ trace.first_difference and trace.changes. Only --trace --show-values
 includes values in the trace. A deferred step has no guest event, and
 a terminated Worker has no deterministic replay. Preserve its diagnostics
 separately. Never rerun a live tick to obtain a recording.
+
+## 3.61 · Worker request limits
+
+The [typed Worker contract](../engineering/abi5-web.md#361--shared-typed-worker-limits)
+now drives preflight, packing, decoding and recording. Regenerate with
+`python3 -B tools/abi5/contracts.py --write` after editing the source
+contracts. The ABI, Fuel model and packet layouts are unchanged.
 
 ## 3.60 · SDK handoff
 

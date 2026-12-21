@@ -1,3 +1,4 @@
+import {cellBytes,maxBytes,modes} from "./worker-compat.mjs";
 // Explicit opt-in for a new tick. Never retry a settled or interrupted request.
 import {fixedPacket} from "./typed-batch.mjs";
 import {TypedPlanSession,TypedWorker,cellToJSON,tickDiagnostics} from "./typed-client.mjs";
@@ -35,9 +36,10 @@ function observation(report) {
 
 export async function recordWorkerTick(worker,handle,steps,{tickFuel,tickTimeoutMs,signal,includeInputs=false}) {
     const multi = worker instanceof TypedPlanSession;
+    const limits = multi ? modes.session : modes.fuelBatch;
     const current = multi ? worker.snapshot : worker instanceof TypedWorker && worker.plan;
     if (!current || current!==handle) throw Error("stale or unsupported Worker");
-    if (typeof includeInputs!=="boolean" || !Array.isArray(steps) || !steps.length || steps.length>4096)
+    if (typeof includeInputs!=="boolean" || !Array.isArray(steps) || !steps.length || steps.length>limits.steps)
         throw TypeError("invalid recording request");
     const tick = {schema:"brownie.tick/1",fuel:cellToJSON("u64",tickFuel),steps:[]};
     const bindings = Object.create(null), inputs = Object.create(null), refs = new Set();
@@ -60,9 +62,9 @@ export async function recordWorkerTick(worker,handle,steps,{tickFuel,tickTimeout
         if (!Array.isArray(args) || args.length!==params.length) throw TypeError("invalid arguments");
         const row = params.map((_,i)=>args[i]);
         const binary = params[0]?.[1]==="bytes";
-        const packet = binary ? fixedPacket(row[0],65536) : null;
-        size += 8+(packet ? (multi ? 4 : 8)+packet.byteLength : row.length*8);
-        if (size>1048576) throw RangeError("recording exceeds tick payload limit");
+        const packet = binary ? fixedPacket(row[0],maxBytes) : null;
+        size += limits.header + (packet ? limits.packet_header+packet.byteLength : row.length*cellBytes);
+        if (size>limits.payload) throw RangeError("recording exceeds tick payload limit");
         if (packet) row[0] = new Uint8Array(packet);
         refs.add(input);
         bindings[key] ??= binding(plan);

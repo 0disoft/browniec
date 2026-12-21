@@ -1,3 +1,4 @@
+import {cellBytes,maxBytes,modes} from "./worker-compat.mjs";
 import {checkedCell,cellFromJSON} from "./typed-cells.mjs";
 import {executeRows,executeSteps} from "./typed-batch.mjs";
 import {loadScalar} from "./scalar.mjs";
@@ -53,7 +54,7 @@ function endpoint(kind,value) {
 }
 
 const policySchemas = ["brownie.policy/4", "brownie.policy/5"], rangeTypes = ["i32", "i64", "u64"];
-const maxParams = 8, maxBytes = 65536;
+const maxParams = 8;
 async function validateApproval({source,deployment:d,policy,run}) {
     fields(d,"cost_model inputs output program_digest project rule schema");
     fields(d.project,"requires schema source");
@@ -103,7 +104,7 @@ async function validateApproval({source,deployment:d,policy,run}) {
         requireValid(Number.isInteger(fuel) && fuel>=1 && fuel<=16000000 &&
             Number.isInteger(deadline_ms) && deadline_ms>=1 && deadline_ms<=60000 &&
             Number.isInteger(input_bytes) && (binary ? input_bytes>=1 && input_bytes<=maxBytes :
-                input_bytes===params.length*8));
+                input_bytes===params.length*cellBytes));
     }
     for (const k of Object.keys(run.limits)) requireValid(run.limits[k]<=policy.limits[k]);
     const signature = {rule:d.rule,params,output:d.output};
@@ -123,7 +124,7 @@ async function instantiate({source,signature,run,binary,ranges,program,identity}
 
 async function approveSession({generation,plans}) {
     requireValid(Number.isSafeInteger(generation) && generation>0 &&
-        Array.isArray(plans) && plans.length>=1 && plans.length<=2);
+        Array.isArray(plans) && plans.length>=1 && plans.length<=modes.session.plans);
     const keys = new Set();
     const checked = [];
     for (const {key,bundle} of plans) {

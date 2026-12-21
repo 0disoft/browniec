@@ -417,12 +417,20 @@ def target_matrix(spec, parity, contract):
         != spec["targets"]["single-worker"]["fixed_sources"]
     ):
         raise ValueError("invalid execution modes")
+    # Wire v1 stores offsets, slots, lengths and caps as little-endian u32.
+    word = 4
+    if contract["input"]["scalar_cell_bytes"] != 2 * word:
+        raise ValueError("expected 64-bit Worker cells")
     for mode, limits in typed_modes.items():
+        shared = mode in ("fuelBatch", "session")
+        packet_words = {"rows": 0, "batch": 2, "fuelBatch": 2, "session": 1}[mode]
         if (
             limits["steps"] != contract["batch_rows"]
             or limits["plans"] != (2 if mode == "session" else 1)
-            or limits["budget"] != ("tick" if mode in ("fuelBatch", "session") else "row")
-            or limits["payload"] != (None if mode == "rows" else 1 << 20)
+            or limits["budget"] != ("tick" if shared else "row")
+            or limits["header"] != (2 * word if shared else 0)
+            or limits["packet_header"] != packet_words * word
+            or limits["payload"] != (None if mode == "rows" else contract["execution"]["input_bytes"])
             or limits["previous"] or limits["replay"] != (limits["budget"] == "tick")
         ):
             raise ValueError(f"inconsistent typed mode {mode}")
@@ -496,13 +504,20 @@ static int scalar_tag(uintptr_t tag) {{
         "const policySchemas =",
         "async function validateApproval(",
         f"""const policySchemas = {json.dumps(policies)}, rangeTypes = {json.dumps(worker["range_types"])};
-const maxParams = {count}, maxBytes = {capacity};""",
+const maxParams = {count};""",
     )
+    modes = targets["execution_modes"]["typed-worker"]
+    entries = [
+        f"    {name}: Object.freeze({json.dumps(limits)}),"
+        for name, limits in modes.items()
+    ]
     block(
-        "../web/typed-client.mjs",
-        "const maxBytes =",
-        "// End target",
-        f"const maxBytes = {capacity};",
+        "../web/worker-compat.mjs",
+        "// Generated Worker contract",
+        "// End Worker contract",
+        "// Generated Worker contract by tools/abi5/contracts.py\n"
+        f"export const cellBytes = {contract['input']['scalar_cell_bytes']}, maxBytes = {capacity};\n"
+        "export const modes = Object.freeze({\n" + "\n".join(entries) + "\n});",
     )
 
     def update_json(path, change):

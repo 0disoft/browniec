@@ -28,7 +28,7 @@ const web = directory("--web-dir","build/web5");
 const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
-const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","typed-batch.mjs","typed-cells.mjs","deadline.mjs"];
+const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","worker-compat.mjs","typed-batch.mjs","typed-cells.mjs","deadline.mjs"];
 const files = new Set([...runtime,"typed-replay.mjs","worker-example.mjs","movement-replay.mjs","movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
 for (const name of [...files,"move_x_v1.brc","damage_v1.brc","libbrownie_move.a"]) {

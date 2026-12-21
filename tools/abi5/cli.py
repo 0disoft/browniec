@@ -1294,7 +1294,9 @@ def preflight(lib, api, stack, args):
             check = worker_preflight(meta, target, spec["interfaces"][target["interface"]])
             return meta, check
 
-        return inspect_snapshot(document(args.snapshot), spec, resolve)
+        return inspect_snapshot(
+            document(args.snapshot), spec, resolve, CONTRACT["input"]["scalar_cell_bytes"]
+        )
     try:
         meta, _, _ = prepared(lib, api, stack, args.project, False, False)
     except StaleDeployment as exc:
