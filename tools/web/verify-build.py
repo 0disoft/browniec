@@ -1,5 +1,6 @@
 """Exercise review and rejection against disposable inputs, including the real adapter."""
 
+import argparse
 import json
 import shutil
 import subprocess
@@ -10,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def verify(root):
+def verify(root, candidate=None):
     config = json.loads((ROOT / "toolchain.json").read_bytes())
     config["source"]["localRepository"] = str(
         (ROOT / config["source"]["localRepository"]).resolve()
@@ -25,10 +26,15 @@ def verify(root):
     build = root / "build"
     sdk = build / "sdk5"
     (sdk / "lib").mkdir(parents=True)
-    native = (ROOT / "build/sdk5").resolve(strict=True)
+    if candidate is None:
+        native = (ROOT / "build/sdk5").resolve(strict=True)
+        engine = native.parent / "engine"
+    else:
+        native = candidate / "native"
+        engine = candidate / ".build/native/engine"
     shutil.copy(native / "receipt.json", sdk)
     shutil.copy(native / "lib/libbrownie.so.5", sdk / "lib")
-    shutil.copytree(native.parent / "engine", build / "engine")
+    shutil.copytree(engine, build / "engine")
     previous = build / "previous"
     previous.mkdir()
     (previous / "marker").write_bytes(b"previous")
@@ -78,7 +84,7 @@ def verify(root):
     stale = build / "engine/src/vm.fy"
     stale.write_bytes(stale.read_bytes() + b"\n")
     reject("rebuild the matching Linux SDK")
-    shutil.copy(native.parent / "engine/src/vm.fy", stale)
+    shutil.copy(engine / "src/vm.fy", stale)
     spec = tools / "web/target.json"
     target = json.loads(spec.read_bytes())
     for field, error in [
@@ -94,4 +100,6 @@ def verify(root):
 
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
-        verify(Path(tmp))
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--candidate", type=Path)
+        verify(Path(tmp), parser.parse_args().candidate)

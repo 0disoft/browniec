@@ -9,8 +9,14 @@ const http = require("node:http");
 const os = require("node:os");
 const path = require("node:path");
 const root = path.resolve(__dirname, "../..");
-const sdk = fs.realpathSync(path.join(root, "build/sdk5"));
-const web = fs.realpathSync(path.join(root, "build/web5"));
+function directory(flag,fallback) {
+    const i = process.argv.indexOf(flag);
+    if (i < 0) return fs.realpathSync(path.join(root,fallback));
+    if (!process.argv[i+1] || process.argv[i+1].startsWith("--")) throw Error("missing "+flag);
+    return fs.realpathSync(process.argv[i+1]);
+}
+const sdk = directory("--sdk","build/sdk5");
+const web = directory("--web-dir","build/web5");
 const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
@@ -20,6 +26,11 @@ const files = new Set([...runtime,"movement-replay.mjs","movement-client.mjs","m
 for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
     if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
 }
+const receipt = JSON.parse(fs.readFileSync(sdk+"/receipt.json"));
+assert.equal(receipt.profile,"native");
+assert.equal(receipt.version,record.brownie);
+assert.equal(receipt.compilerRevision,record.fairyRevision);
+assert.equal(receipt.librarySha256,record.nativeSHA256);
 assert.equal(digest(fs.readFileSync(sdk+"/lib/libbrownie.so.5")),record.nativeSHA256);
 assert.deepEqual(record.imports,[]);
 const source = read("move_x_v1.brc").toString();

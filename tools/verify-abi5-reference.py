@@ -63,10 +63,11 @@ def main():
         action="store_true",
         help="also compare Chrome direct and Worker events",
     )
+    parser.add_argument("--web-dir", type=Path, help="compare this browser bundle")
     args = parser.parse_args()
     native, ref = args.native.resolve(), args.reference.resolve()
     assert receipt(native, "native") == receipt(ref, "scalar-reference")
-    parity.verify(native, ref, args.web)
+    parity.verify(native, ref, args.web or args.web_dir is not None, args.web_dir)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         tests = ROOT / "tests/embed"

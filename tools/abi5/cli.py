@@ -1379,6 +1379,7 @@ def compare_corpus(api, left, right, args, encode):
 
 
 def replay_command(lib, api, stack, args):
+    sys.dont_write_bytecode = True
     import tick_replay
 
     def document(path):

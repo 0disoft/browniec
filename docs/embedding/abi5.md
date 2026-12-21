@@ -1,4 +1,4 @@
-# Brownie C 3.39.0 rule SDK
+# Brownie C 3.40.0 rule SDK
 
 The experimental web companion is built separately on Ubuntu with
 `python3 -B tools/web/build.py` after the native SDK. It supports trusted
@@ -1654,6 +1654,13 @@ Strict comparison adds Fuel, source byte offset, completed count, commit decisio
 and generation transition. Local handle numbers can differ. Each replacement must
 invalidate the old plan. Unsupported profiles are listed separately.
 The verifier fails on strict differences. CLI compare and shadow decisions are unchanged.
+
+## Verified local bundles in 3.40
+
+Use tools/abi5-bundle.py in the source repository to build and verify
+a candidate before local activation. See docs/engineering/abi5-bundles.md.
+Resolve the current link once per session. Never reuse plans across
+activation or rollback. The development SDK links remain independent.
 
 ## Offline tick replay in 3.39
 

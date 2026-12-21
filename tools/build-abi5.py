@@ -82,7 +82,7 @@ def stage_engine(engine):
     shutil.copyfile(src / "fairy.toml", engine / "fairy.toml")
 
 
-def build(reference=False):
+def build(reference=False, candidate=None):
     if platform.system() != "Linux" or platform.machine() != "x86_64":
         raise RuntimeError("Linux AMD64 required")
     import_module("abi5.contracts").generate()
@@ -92,7 +92,13 @@ def build(reference=False):
     ]
     if hashlib.sha256(compiler.read_bytes()).hexdigest() != target["sha256"]:
         raise RuntimeError("Unexpected Fairy C compiler")
-    out = Path(tempfile.mkdtemp(prefix="abi5-", dir=ROOT / "build"))
+    profile = "reference" if reference else "native"
+    if candidate is None:
+        out = Path(tempfile.mkdtemp(prefix="abi5-", dir=ROOT / "build"))
+    else:
+        candidate = candidate.resolve()
+        out = candidate / ".build" / profile
+        out.mkdir(parents=True)
     print(out, flush=True)
     src = ROOT / "tools/abi5"
     engine = out / "engine"
@@ -110,7 +116,7 @@ def build(reference=False):
             contract["runtimeInputs"],
         ),
     )
-    sdk = out / "sdk"
+    sdk = out / "sdk" if candidate is None else candidate / profile
     (sdk / "lib").mkdir(parents=True)
     lib = sdk / "lib/libbrownie.so.5"
     linux_stage(
@@ -166,6 +172,9 @@ def build(reference=False):
     from abi5.package import package
 
     package(sdk)
+    if candidate is not None:
+        print(sdk)
+        return
     current = out / "current"
     current.symlink_to(sdk)
     current.replace(ROOT / "build" / ("sdk5-reference" if reference else "sdk5"))
@@ -179,4 +188,10 @@ if __name__ == "__main__":
         action="store_true",
         help="build the single-owner scalar SDK into build/sdk5-reference",
     )
-    build(parser.parse_args().reference)
+    parser.add_argument(
+        "--candidate",
+        type=Path,
+        help="stage in DIR without switching development links",
+    )
+    args = parser.parse_args()
+    build(args.reference, args.candidate)

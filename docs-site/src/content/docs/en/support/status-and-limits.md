@@ -1,13 +1,13 @@
 ---
 title: Current Support and Limitations
-description: Verified ABI 5 (3.39.0) rule SDK limits, legacy browniec CLI caps, platform status, and features outside Brownie C's scope.
+description: Verified ABI 5 (3.40.0) rule SDK limits, legacy browniec CLI caps, platform status, and features outside Brownie C's scope.
 ---
 
-Brownie C keeps strict compile and runtime boundaries on purpose so guest evaluation stays small and predictable. This page lists the limits for the current **Brownie C 3.39.0 (`ABI 5`)** rule SDK and the separate legacy `browniec` (`0.73`) CLI.
+Brownie C keeps strict compile and runtime boundaries on purpose so guest evaluation stays small and predictable. This page lists the limits for the current **Brownie C 3.40.0 (`ABI 5`)** rule SDK and the separate legacy `browniec` (`0.73`) CLI.
 
 > **Verified snapshot**: `2026-12-21` · commit [`521d979b`](https://github.com/0disoft/browniec/commit/521d979b)
 
-## Current Line: Brownie C 3.39.0 (`ABI 5`)
+## Current Line: Brownie C 3.40.0 (`ABI 5`)
 
 The Linux AMD64 rule SDK ships `./brownie`, `libbrownie.so.5`, C and Rust bindings, six JSON schemas, and the `brownie.fuel/4` cost model. It is built with the pinned Linux Fairy C `v3.19.0` toolchain (`toolchain.json`). Query live limits with `./brownie limits --json`.
 
@@ -40,7 +40,7 @@ The root `fairy.toml` manifest, older examples (`examples/*.brc`), and `browniec
 
 ## Platform & Feature Status
 
-- **Linux AMD64**: Primary target for the `3.39.0` (`ABI 5`) rule SDK (`libbrownie.so.5`, C and Rust bindings, Fairy C `v3.19.0`). Legacy `browniec` also supports single-source byte rules under seccomp worker isolation (`--isolated`).
+- **Linux AMD64**: Primary target for the `3.40.0` (`ABI 5`) rule SDK (`libbrownie.so.5`, C and Rust bindings, Fairy C `v3.19.0`). Legacy `browniec` also supports single-source byte rules under seccomp worker isolation (`--isolated`).
 - **Windows 11 x64 (`MSVC`)**: Supported by the legacy `browniec` CLI (including AppContainer/Job `--isolated` workers) and C ABI revision 2 SDK packages.
 - **Previous Linux SDKs**: `ABI 4` (`2.5.0`) and `ABI 3` (`1.59.0`) remain documented for rollback and existing deployments.
 - **Out of scope**: JIT, GC, floating point (`f32`/`f64`), raw pointers (`ptr`), arbitrary C FFI, and guest threads.

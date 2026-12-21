@@ -186,14 +186,19 @@ def link_module(work, archive, *, scalar=False):
     return record
 
 
-def build():
+def build(candidate=None):
     with tempfile.TemporaryDirectory() as temp:
         actual = stage_current(Path(temp) / "engine")
     change = review(actual, TARGET)
     if change != "matched":
         raise ValueError(f"unreviewed snapshot ({change}). Run build.py --review")
-    sdk = (BUILD / "sdk5").resolve(strict=True)
-    engine = sdk.parent / "engine"
+    if candidate is None:
+        sdk = (BUILD / "sdk5").resolve(strict=True)
+        engine = sdk.parent / "engine"
+    else:
+        candidate = candidate.resolve(strict=True)
+        sdk = candidate / "native"
+        engine = candidate / ".build/native/engine"
     receipt = json.loads((sdk / "receipt.json").read_bytes())
     config = json.loads((ROOT / "toolchain.json").read_bytes())
     revision = TARGET["fairyRevision"]
@@ -332,6 +337,10 @@ def build():
         for path in sorted(out.iterdir()):
             record["sha256"][path.name] = hashlib.sha256(path.read_bytes()).hexdigest()
         (out / "build.json").write_text(json.dumps(record, indent=2) + "\n")
+        if candidate is not None:
+            shutil.copytree(out, candidate / "web")
+            print(candidate / "web")
+            return
         dest = Path(tempfile.mkdtemp(prefix="web5-", dir=BUILD))
         out.rename(dest / "sdk")
         link = dest / "current"
@@ -347,9 +356,13 @@ if __name__ == "__main__":
         action="store_true",
         help="print engine hashes without building or changing pins",
     )
-    if parser.parse_args().review:
+    parser.add_argument(
+        "--candidate", type=Path, help="use staged native SDK and leave web5 untouched"
+    )
+    args = parser.parse_args()
+    if args.review:
         with tempfile.TemporaryDirectory() as temp:
             current = stage_current(Path(temp) / "engine")
         print(json.dumps(dict(current, change=review(current, TARGET)), indent=2))
     else:
-        build()
+        build(args.candidate)

@@ -230,7 +230,7 @@ def check_comparison(spec, baseline):
         raise AssertionError("missing supported row")
 
 
-def verify(native, reference, web):
+def verify(native, reference, web, web_dir=None):
     path = Path("spec/parity.json")
     content = (native / path).read_bytes()
     assert (
@@ -248,9 +248,10 @@ def verify(native, reference, web):
     }
     if web:
         runner = Path(__file__).resolve().parents[1] / "web/verify.cjs"
-        result = json.loads(
-            subprocess.check_output(["node", runner, "--vectors", native], timeout=90)
-        )
+        command = ["node", runner, "--vectors", native, "--sdk", native]
+        if web_dir is not None:
+            command.extend(["--web-dir", web_dir])
+        result = json.loads(subprocess.check_output(command, timeout=90))
         reports["scalar"] = compare(
             spec,
             baseline,
