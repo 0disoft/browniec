@@ -1,4 +1,4 @@
-# Brownie C 3.59.0 rule SDK
+# Brownie C 3.60.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1953,3 +1953,14 @@ trace.first_difference and trace.changes. Only --trace --show-values
 includes values in the trace. A deferred step has no guest event, and
 a terminated Worker has no deterministic replay. Preserve its diagnostics
 separately. Never rerun a live tick to obtain a recording.
+
+## 3.60 · SDK handoff
+
+The native and reference SDKs include the shared sprite_batch_v2.json in
+examples, Worker types and the snapshot, binding and diagnostic schemas
+in schemas/v5. The matching browser archive includes the same schemas
+at its root. These schemas describe document shape. Preflight and the
+runtime enforce the reviewed signature, limits, reference identity and
+exact integer bounds. For an older SDK require explicit support for the
+selected budget mode before issuing any request. Rollback requires fresh
+approval and must never resume or downgrade an interrupted shared tick.

@@ -128,6 +128,9 @@ def fingerprint():
         ROOT / "tests/embed/abi5_fuel_350.json",
         ROOT / "tests/fixtures/sprite_batch_v2.json",
         TOOLS / "verify-abi5-reference.py",
+        TOOLS / "verify-abi5-consumers.py",
+        ROOT / "tests/consumers/browser.cjs",
+        ROOT / "tests/consumers/main.rs",
         TOOLS / "web/target.json",
         TOOLS / "web/build.py",
         TOOLS / "web/verify-build.py",
@@ -166,6 +169,26 @@ def describe(folder):
             ),
             f"stale schema: {name}",
         )
+    for path in (ROOT / "schemas/v5").glob("*.schema.json"):
+        require(
+            files["web/" + path.name]["sha256"] == digest(path),
+            f"stale web schema: {path.name}",
+        )
+    examples = {
+        "sprite_batch_v2.json": ROOT / "tests/fixtures/sprite_batch_v2.json",
+        "worker-example.mjs": TOOLS / "web/worker-example.mjs",
+        **{
+            f"{name}.d.{suffix}": TOOLS / f"web/{name}.d.ts"
+            for name in ("typed-client", "typed-replay")
+            for suffix in ("ts", "mts")
+        },
+    }
+    for name, src in examples.items():
+        for part in ("native/examples", "reference/examples", "web"):
+            require(
+                files[f"{part}/{name}"]["sha256"] == digest(src),
+                f"stale SDK example: {name}",
+            )
     web = read(folder / "web/build.json")
     target = read(TOOLS / "web/target.json")
     require(
@@ -297,6 +320,12 @@ def verify(folder):
                     line.startswith("PASS ") for line in output.splitlines()
                 )
                 require(results[name]["passed_checks"], f"empty check: {name}")
+        print("Checking unpacked consumers", file=sys.stderr, flush=True)
+        external = run(
+            "/usr/bin/python3", "-B", TOOLS / "verify-abi5-consumers.py", folder
+        )
+        require("PASS extracted Worker" in external, "missing consumer evidence")
+        results["sdk"]["unpacked"] = external.strip()
         require(describe(folder) == info, "candidate changed during verification")
         declarations = read(folder / "native/spec/targets.json")
         matrix = read(folder / "native/spec/target-matrix.json")

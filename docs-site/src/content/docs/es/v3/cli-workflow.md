@@ -1,6 +1,6 @@
 ---
 title: Flujo CLI de brownie
-description: Referencia de subcomandos y flujo de creación, preparación, análisis, ejecución y comparación de despliegues en Brownie C 3.59.0 (ABI 5).
+description: Referencia de subcomandos y flujo de creación, preparación, análisis, ejecución y comparación de despliegues en Brownie C 3.60.0 (ABI 5).
 ---
 
 El lanzador `./brownie` ejecuta el host CLI de confianza para ABI 5 compilado en `build/sdk5/bin/brownie`. Compílalo primero con `python3 -B tools/build-abi5.py`.

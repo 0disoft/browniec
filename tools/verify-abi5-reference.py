@@ -10,6 +10,7 @@ from pathlib import Path
 
 from abi5 import parity
 from verify_tick_fuel import fuel_baseline
+from verify_tick_session import session_cases
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -69,6 +70,21 @@ def main():
     native, ref = args.native.resolve(), args.reference.resolve()
     assert receipt(native, "native") == receipt(ref, "scalar-reference")
     parity.verify(native, ref, args.web or args.web_dir is not None, args.web_dir)
+    for pattern in (
+        "schemas/v5/*.json",
+        "examples/typed-*.d.*",
+        "examples/worker-example.mjs",
+        "examples/sprite_batch_v2.json",
+        "spec/diagnostics.json",
+    ):
+        paths = list(native.glob(pattern))
+        assert paths
+        for path in paths:
+            assert path.read_bytes() == (ref / path.relative_to(native)).read_bytes()
+    fixture = json.loads((native / "examples/sprite_batch_v2.json").read_bytes())
+    for inputs in (None, fixture):
+        assert session_cases(native, inputs) == session_cases(ref, inputs)
+    print("PASS packaged schema, example, ordered session and sprite parity")
     assert fuel_baseline(native) == fuel_baseline(ref)
     print("PASS native/reference tick Fuel boundaries and failure reports")
     with tempfile.TemporaryDirectory() as tmp:
@@ -92,7 +108,16 @@ def main():
         for name in ("abi5", "abi5_bulk", "abi5_engine", "abi5_tick", "abi5_proof"):
             print(run(ref, work, tests / f"{name}.c").decode(), end="")
         subprocess.run(
-            ["cargo", "test", "--offline", "--locked", "--test", "tick", "--", "--test-threads=1"],
+            [
+                "cargo",
+                "test",
+                "--offline",
+                "--locked",
+                "--test",
+                "tick",
+                "--",
+                "--test-threads=1",
+            ],
             cwd=ref / "bindings/rust-v5",
             env=dict(
                 os.environ,

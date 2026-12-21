@@ -22,6 +22,26 @@ WEB_NOTICES = (
 MODULES = (
     "brownie.mjs",
     "typed-client.mjs",
+    "worker-example.mjs",
+    "worker-compat.mjs",
+    "typed-replay.mjs",
+    "typed-client.d.ts",
+    "typed-client.d.mts",
+    "typed-replay.d.ts",
+    "typed-replay.d.mts",
+    "sprite_batch_v2.json",
+    "damage_v1.brc",
+    "ledger.brc",
+    "checkout.brc",
+    "targets.json",
+    "target-matrix.json",
+    "parity.json",
+    "diagnostics.json",
+    "worker-snapshot.schema.json",
+    "worker-bindings.schema.json",
+    "tick-diagnostic.schema.json",
+    "tick-replay.schema.json",
+    "policy.schema.json",
     "typed-worker.mjs",
     "typed-batch.mjs",
     "typed-cells.mjs",
@@ -56,6 +76,20 @@ def check_payload(root):
                 raise ValueError(f"missing or empty {folder.name}/{name}")
     for name in (*NOTICES, "move_x_v1.brc"):
         src = native / "examples" if name.endswith(".brc") else native
+        if digest(src / name) != digest(web / name):
+            raise ValueError(f"mismatched {name}")
+    for name in MODULES:
+        if name.endswith(".schema.json"):
+            src = native / "schemas/v5"
+        elif name.endswith((".brc", ".d.ts", ".d.mts")) or name in (
+            "worker-example.mjs",
+            "sprite_batch_v2.json",
+        ):
+            src = native / "examples"
+        elif name.endswith(".json"):
+            src = native / "spec"
+        else:
+            continue
         if digest(src / name) != digest(web / name):
             raise ValueError(f"mismatched {name}")
     receipt = json.loads((native / "receipt.json").read_bytes())
@@ -140,7 +174,92 @@ def consume(root):
         "--output",
         "grant",
     )
+    run(
+        "native/bin/brownie",
+        "prepare",
+        "native/examples/damage_v1.brc",
+        "--require-proof",
+        "--fuel",
+        "5",
+        "--output",
+        "damage",
+    )
+    run(
+        "tsc",
+        "--strict",
+        "--noEmit",
+        "--target",
+        "es2022",
+        "--module",
+        "nodenext",
+        "--allowJs",
+        "--checkJs",
+        "web/worker-example.mjs",
+        "web/typed-replay.d.mts",
+    )
     print(run("node", "browser.cjs"), end="", flush=True)
+    for name in ("grant", "damage"):
+        folder = root / name
+        policy = json.loads((folder / "policy.draft.json").read_bytes())["policy"]
+        if policy["capabilities"]:
+            raise ValueError("unexpected example capabilities")
+        (folder / "policy.json").write_text(json.dumps(policy))
+    run(
+        "/usr/bin/python3",
+        "-B",
+        "-c",
+        """
+import json, jsonschema
+from pathlib import Path
+for name,doc in [("tick-diagnostic","diagnostic"),("worker-snapshot","request"),("worker-bindings","bindings")]:
+    schema=json.loads(Path("web/"+name+".schema.json").read_bytes())
+    jsonschema.validate(json.loads(Path(doc+".json").read_bytes()),schema)
+""",
+    )
+    run(
+        "native/bin/brownie",
+        "preflight",
+        ".",
+        "--target",
+        "typed-worker",
+        "--snapshot",
+        "request.json",
+        "--json",
+    )
+    case = run(
+        "native/bin/brownie",
+        "tick-record",
+        "tick.json",
+        ".",
+        "--observed",
+        "observed.json",
+        "--bindings",
+        "bindings.json",
+        "--inputs",
+        "inputs.json",
+    )
+    (root / "case.json").write_text(case)
+    replay = json.loads(
+        run(
+            "native/bin/brownie",
+            "tick-replay",
+            "case.json",
+            ".",
+            ".",
+            "--inputs",
+            "inputs.json",
+            "--trace",
+        )
+    )
+    if (
+        not replay["reproduced"]
+        or replay["classification"] != "equal"
+        or replay["trace"]["first_difference"]
+    ):
+        raise ValueError("external Worker replay failed")
+    print(
+        "PASS extracted Worker declarations, schemas, preflight and replay", flush=True
+    )
 
 
 def main():

@@ -293,3 +293,23 @@ use move_x_v1. The Worker test also cancels a batch, recovers the approval,
 rejects the stale plan, commits 1,000 rows and checks that an overflow
 publishes no partial results. No development link or active session changes.
 The smoke test executes SDK code. Verify the archive's provenance separately.
+
+### Upgrade from 3.50.0 to 3.60.0
+
+Use a verified 3.50.0 bundle for previous. The 3.60 verification also
+needs tsc on PATH and jsonschema for /usr/bin/python3. The consumer check
+creates a native + web tarball, extracts it to a separate directory and
+runs the packaged CLIs, declarations, browser example and replay there.
+
+```sh
+python3 -B tools/verify-abi5-bundle.py "$candidate" --previous "$previous" --upgrade-from-350
+taskset -c 0,2,4,6 node tools/web/measure-ticks.cjs "$candidate" > ticks.jsonl
+```
+
+Choose CPU IDs available on the measurement host. Keep unrelated builds
+out of the timing interval. The upgrade drill requires the host guard
+from the new SDK to refuse both shared modes on the old declaration.
+A separate decision to restore the compatible row policy creates a new
+Worker with its own approved generation. The retained candidate still
+defers the second call with five total Fuel. See the
+[3.60 handoff](abi5-360-handoff.md) for scope, timings and limitations.

@@ -1,0 +1,22 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"Brownie typed tick diagnostic",
+  "type":"object","additionalProperties":false,
+  "required":["schema","cost_model","rule_id","plan","index","input_ref","generation","snapshot_generation","stop","code","status","reason","offset","fuel_used","spent","unknown"],
+  "properties":{
+    "schema":{"const":"brownie.tick-diagnostic/1"},"cost_model":{"const":"brownie.fuel/4"},
+    "rule_id":{"type":["string","null"]},"plan":{"type":["string","null"]},
+    "index":{"type":["integer","null"],"minimum":0,"maximum":4095},
+    "input_ref":{"type":["string","null"],"pattern":"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,95}$"},
+    "generation":{"$ref":"#/$defs/generation"},"snapshot_generation":{"$ref":"#/$defs/generation"},
+    "stop":{"enum":["return","denied","deferred","fail","trap","timeout","closed","revoked","cancelled","worker_error"]},
+    "code":{"type":["string","null"],"pattern":"^E910[1-7]$"},
+    "status":{"type":["integer","null"],"minimum":0},"reason":{"type":["string","null"]},
+    "offset":{"type":["integer","null"],"minimum":0,"maximum":65536},
+    "fuel_used":{"type":["integer","null"],"minimum":0,"maximum":16000000},
+    "spent":{"type":["string","null"],"pattern":"^(0|[1-9][0-9]{0,19})$"},"unknown":{"type":"boolean"}
+  },
+  "if":{"properties":{"unknown":{"const":true}}},
+  "then":{"properties":{"spent":{"type":"null"}}},"else":{"properties":{"spent":{"type":"string"}}},
+  "$defs":{"generation":{"type":["integer","null"],"minimum":1,"maximum":9007199254740991}}
+}

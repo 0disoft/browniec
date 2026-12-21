@@ -1,6 +1,6 @@
 ---
 title: Rutas, pipelines y telemetría
-description: Cambio atómico de instantáneas, reversión re-aprobada, pipelines nativos de 2–8 etapas, flujos reanudables y contadores opcionales en ABI 5 (3.59.0).
+description: Cambio atómico de instantáneas, reversión re-aprobada, pipelines nativos de 2–8 etapas, flujos reanudables y contadores opcionales en ABI 5 (3.60.0).
 ---
 
 En hosts nativos que incrustan `libbrownie.so.5` (C o Rust `brownie_embed`), las reglas se gestionan mediante aprobaciones explícitas, generaciones y extensiones opcionales de ABI 5.

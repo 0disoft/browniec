@@ -1,10 +1,27 @@
-# Brownie C 3.59.0 experimental browser SDK
+# Brownie C 3.60.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.60 · Verify a handoff before changing Worker versions
+
+Keep worker-compat.mjs in the host. After verifying the selected bundle,
+load targets.json from the same immutable directory as the client.
+Call `requireWorkerMode(targets, mode)` before dispatch. In particular,
+3.50 accepts rows and batch but lacks shared Fuel. Older JavaScript
+clients can ignore unknown options. Refuse fuelBatch or session before
+calling an older client. Do not retry as an ordinary batch. On rollback
+prepare compatible rules with a new reviewed generation in a fresh Worker
+and discard outstanding requests. Retain prior directories until their
+pinned sessions close.
+
+The browser root contains the v5 JSON schemas, sprite_batch_v2.json,
+typed-client and typed-replay declarations and worker-example.mjs.
+Use [the local bundle procedure](abi5-bundles.md) to test extracted files
+and rehearse changes without touching the development links.
 
 ## 3.59 · Selected Worker recordings
 

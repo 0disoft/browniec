@@ -402,6 +402,8 @@ def build(candidate=None, *, verify_fuel=False):
         shutil.copy(sdk / "examples/move_x_v1.brc", out)
         shutil.copy(sdk / "examples/damage_v1.brc", out)
         shutil.copy(ROOT / "tests/fixtures/sprite_batch_v2.json", out)
+        for schema in sorted((sdk / "schemas/v5").glob("*.schema.json")):
+            shutil.copy(schema, out)
         for suffix in ("ts", "mts"):
             for module in ("typed-client", "typed-replay"):
                 shutil.copy(HERE / f"{module}.d.ts", out / f"{module}.d.{suffix}")

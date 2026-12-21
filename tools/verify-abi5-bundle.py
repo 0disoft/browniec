@@ -221,10 +221,11 @@ def transitions(candidate, previous, deployment, root):
     )
 
 
-def upgrade_340(candidate, deployment, root, prior, sha):
+def upgrade_workers(candidate, deployment, root, prior, sha):
     """Replay using both packaged CLIs and pin real Workers through rollback."""
     from select import select
 
+    shared = prior["version"] == "3.50.0"
     seed = deployment / prior["path"]
     old_hash = prior["sha256"]
 
@@ -300,7 +301,7 @@ def upgrade_340(candidate, deployment, root, prior, sha):
     save("case.json", record)
     replay(candidate, "original", "reviewed")
     print(
-        "PASS 3.40 tick-record and candidate tick-replay, value 7 and Fuel 5",
+        f"PASS {prior['version']} tick-record and candidate tick-replay, value 7 and Fuel 5",
         flush=True,
     )
 
@@ -332,6 +333,8 @@ def upgrade_340(candidate, deployment, root, prior, sha):
         def stage(folder, state):
             replay(folder, "original", "reviewed")
             probe(state, "open", [1, 2], reviewed)
+            if shared:
+                probe(state, "shared", "deferred")
 
         active = bundle.switch(deployment, sha, candidate, prepare=stage)
         assert bundle.current(deployment) == active
@@ -345,15 +348,19 @@ def upgrade_340(candidate, deployment, root, prior, sha):
             flush=True,
         )
 
-        # The older Worker has no range support. Never retry with constraints removed.
+        unavailable = "shared Fuel unavailable" if shared else "policy/5 unavailable"
+
         def incompatible(_folder, state):
-            probe(state, "unsupported", "unsupported", reviewed)
-            raise ValueError("policy/5 unavailable")
+            if shared:
+                probe(state, "no_shared", "unsupported")
+            else:
+                probe(state, "unsupported", "unsupported", reviewed)
+            raise ValueError(unavailable)
 
         try:
             bundle.switch(deployment, old_hash, prepare=incompatible)
         except ValueError as exc:
-            assert str(exc) == "policy/5 unavailable"
+            assert str(exc) == unavailable
         else:
             raise AssertionError("unsupported rollback published")
         assert bundle.current(deployment) == active
@@ -383,11 +390,14 @@ def upgrade_340(candidate, deployment, root, prior, sha):
             and restored["path"] != prior["path"]
         )
         probe(restored, "check", [1, 2, 3])
+        if shared:
+            probe(restored, "no_shared", "unsupported")
+            probe(active, "shared", "deferred")
         assert chrome.stdin is not None
         chrome.stdin.close()
         assert chrome.wait(timeout=15) == 0
     print(
-        "PASS unsupported rollback blocked, explicit reapproval, fresh 3.40 session and retained plans",
+        f"PASS unsupported rollback blocked, explicit reapproval, fresh {prior['version']} session and retained plans",
         flush=True,
     )
 
@@ -425,6 +435,11 @@ def rehearse(candidate, previous, root, *, upgrade=False):
         "web/worker.mjs",
         "web/typed-worker.mjs",
         *(["web/typed-batch.mjs", "web/typed-cells.mjs"] if upgrade else []),
+        "web/worker-compat.mjs",
+        "web/typed-replay.mjs",
+        "web/typed-client.d.mts",
+        "web/sprite_batch_v2.json",
+        "native/schemas/v5/worker-snapshot.schema.json",
         "web/fairyc.wasm",
         "web/scalar.wasm",
         "native/receipt.json",
@@ -446,9 +461,9 @@ def rehearse(candidate, previous, root, *, upgrade=False):
     print("PASS mixed files, stale verification and interrupted activation", flush=True)
 
     if upgrade:
-        if prior["version"] != "3.40.0":
-            raise ValueError("expected a verified 3.40.0 previous bundle")
-        upgrade_340(copy, deployment, root, prior, sha)
+        if prior["version"] != upgrade:
+            raise ValueError(f"expected a verified {upgrade} previous bundle")
+        upgrade_workers(copy, deployment, root, prior, sha)
         return
 
     state = activate()
@@ -502,16 +517,26 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--previous", type=Path)
-    parser.add_argument(
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--upgrade-from-350",
+        dest="upgrade",
+        action="store_const",
+        const="3.50.0",
+        help="test shared Fuel and rollback to a fresh compatible Worker",
+    )
+    group.add_argument(
         "--upgrade-from-340",
-        action="store_true",
+        dest="upgrade",
+        action="store_const",
+        const="3.40.0",
         help="exercise 3.40 replay, policy constraints and rollback with live Workers",
     )
     args = parser.parse_args()
     if not __debug__:
         parser.error("bundle rehearsals require Python assertions")
-    if args.upgrade_from_340 and not args.previous:
-        parser.error("--upgrade-from-340 requires --previous")
+    if args.upgrade and not args.previous:
+        parser.error("upgrade requires --previous")
     candidate = args.candidate.resolve(strict=True)
     previous = args.previous.resolve(strict=True) if args.previous else candidate
     links = [
@@ -519,7 +544,7 @@ def main():
     ]
     before = [os.readlink(p) if p.is_symlink() else None for p in links]
     with tempfile.TemporaryDirectory() as tmp:
-        rehearse(candidate, previous, Path(tmp), upgrade=args.upgrade_from_340)
+        rehearse(candidate, previous, Path(tmp), upgrade=args.upgrade)
     assert before == [os.readlink(p) if p.is_symlink() else None for p in links]
 
 

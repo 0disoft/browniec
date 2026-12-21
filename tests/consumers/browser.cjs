@@ -44,6 +44,29 @@ async function exercise(bundle) {
     } finally { session.close(); }
 }
 
+async function handoff({move,damage,targets}) {
+    const {TypedPlanSession} = await import("./typed-client.mjs");
+    const {runExample} = await import("./worker-example.mjs");
+    const {recordWorkerTick} = await import("./typed-replay.mjs");
+    const {requireWorkerMode} = await import("./worker-compat.mjs");
+    requireWorkerMode(targets,"session");
+    const session = new TypedPlanSession();
+    try {
+        const result = await runExample(session,move,damage);
+        if (!result.committed || result.events.map(e=>e.value).join()!=="7,68,34") throw Error("example failed");
+        const plans = [{key:"grant",bundle:move},{key:"damage",bundle:damage}];
+        const snapshot = await session.prepare({generation:2,plans});
+        const steps = [{key:"grant",args:[10,-3]},{key:"damage",args:[80,12]}];
+        const request = {schema:"brownie.worker-snapshot/1",mode:"session",generation:2,steps,
+            plans:plans.map(({key,bundle})=>({key,generation:bundle.run.generation,
+                deployment_digest:bundle.run.deployment_digest})),tickTimeoutMs:1000,tickFuel:"10"};
+        const capture = await recordWorkerTick(session,snapshot,steps.map((s,i)=>({...s,input:"r"+i})),
+            {tickTimeoutMs:1000,tickFuel:10n,includeInputs:true});
+        if (capture.observed?.values.join()!=="7,68") throw Error("recording failed");
+        return {...capture,request,diagnostic:capture.diagnostics[0]};
+    } finally { session.close(); }
+}
+
 async function main() {
     const read = name=>fs.readFileSync("web/"+name);
     const grant = name=>JSON.parse(fs.readFileSync("grant/"+name+".json"));
@@ -69,6 +92,12 @@ async function main() {
         const page = await browser.newPage();
         await page.goto("http://127.0.0.1:"+server.address().port);
         assert.equal(await page.evaluate(exercise,bundle),1000);
+        const damageFile = name=>JSON.parse(fs.readFileSync("damage/"+name+".json"));
+        const damage = {source:read("damage_v1.brc").toString(),policy:damageFile("policy.draft").policy,
+            run:damageFile("run"),deployment:damageFile("deployment")};
+        const capture = await page.evaluate(handoff,{move:bundle,damage,targets:JSON.parse(read("targets.json"))});
+        for (const name of ["request","diagnostic","bindings","tick","observed","inputs"])
+            fs.writeFileSync(name+".json",JSON.stringify(capture[name]));
         for (const name of ["typed-client.mjs","typed-worker.mjs","typed-batch.mjs",
             "typed-cells.mjs","scalar.mjs","scalar.wasm"]) assert.ok(served.has(name),name);
         console.log("PASS external Chrome",browser.version(),"cancel, recover, 1000 rows and atomic stop");

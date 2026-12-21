@@ -14,6 +14,7 @@ def package(sdk):
     shutil.copy(ROOT / "tools/abi5/tick_suite.py", sdk / "bin")
     shutil.copy(ROOT / "tools/abi5/worker_snapshot.py", sdk / "bin")
     shutil.copytree(ROOT / "examples/v3", sdk / "examples")
+    shutil.copy(ROOT / "tests/fixtures/sprite_batch_v2.json", sdk / "examples")
     shutil.copy(ROOT / "tools/web/worker-example.mjs", sdk / "examples")
     for suffix in ("ts", "mts"):
         for module in ("typed-client", "typed-replay"):

@@ -7,6 +7,27 @@ const {chromium} = require("playwright");
 
 async function exercise({path,grant,action}) {
     const sessions = window.sessions ??= new Map();
+    if (action==="shared" || action==="no_shared") {
+        const base = "/"+path+"/web/";
+        if (action==="shared") window.guard = (await import(base+"worker-compat.mjs")).requireWorkerMode;
+        const targets = await (await fetch(base+"targets.json")).json();
+        if (action==="no_shared") {
+            for (const mode of ["fuelBatch","session"]) {
+                try { window.guard(targets,mode); }
+                catch (err) { if (err instanceof RangeError) continue; throw err; }
+                throw Error("silent downgrade");
+            }
+            window.guard(targets,"batch");
+            return "unsupported";
+        }
+        window.guard(targets,"fuelBatch");
+        const {worker,plan} = sessions.get(path);
+        const report = await worker.tickMany(plan,[[10,-3],[10,-3]],
+            {batch:true,tickTimeoutMs:1000,tickFuel:5n});
+        if (report.committed || report.index!==1 || report.spent!==5n || report.events)
+            throw Error("shared budget lost");
+        return report.event.outcome;
+    }
     if (action==="open" || action==="unsupported") {
         if (sessions.has(path)) throw Error("reused session");
         const {TypedWorker} = await import("/"+path+"/web/brownie.mjs");
@@ -63,7 +84,7 @@ async function exercise({path,grant,action}) {
 async function main() {
     const server = http.createServer((req,res)=>{
         if (req.url==="/") return res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html>");
-        if (!/^\/releases\/session-[\w-]+\/web\/[\w-]+\.(mjs|wasm)$/.test(req.url))
+        if (!/^\/releases\/session-[\w-]+\/web\/[\w-]+\.(mjs|wasm|json)$/.test(req.url))
             return res.writeHead(404).end();
         fs.readFile("."+req.url,(err,bytes)=>{
             if (err) return res.writeHead(404).end();
