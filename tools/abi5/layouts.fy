@@ -104,7 +104,7 @@ pub fn syntax::Parser parser(){
     let syntax::Local unused=syntax::Local{.name=ir::blank(),.reg=0,.writable=false,.live=false};
     let syntax::Layout empty_layout=syntax::Layout{.name=ir::blank(),.first=0,.end=0,.width=0};
     let syntax::Field empty_field=syntax::Field{.name=ir::blank(),.offset=0,.tag=0,.big=false};
-    return syntax::Parser{.layouts=[empty_layout;64],.types=0,.fields=[empty_field;512],.fields_used=0,.token=lex::empty(),.newline=false,.in_local=false,.nesting=0,.locals=[unused;512],.count=0,.function=0,.rule=false};
+    return syntax::Parser{.layouts=[empty_layout;64],.types=0,.fields=[empty_field;512],.fields_used=0,.token=lex::empty(),.newline=false,.line_bound=false,.nesting=0,.locals=[unused;512],.count=0,.function=0,.rule=false};
 }
 pub fn Result<usize,errors::Error> prefix(ref u8[] src,ref mut syntax::Parser s){
     discard syntax::take(src,s,0)?;

@@ -464,6 +464,19 @@ def exercise(sdk, work):
     assert custom("rule f(): i32 { return (1 +\n2) }", {})["value"] == 3
     assert custom("rule f(x: bytes): u8 { return x[0 +\n1] }", b"ab")["value"] == 98
 
+    for source in (
+        b"rule f(x: i32): i32 { return min\n(x, 1) }",
+        b"fn g(x: i32): i32 { return x }\nrule f(): i32 { return g\n(2) }",
+        b"rule f(x: i32): i64 { return i64\n(x) }",
+        b"rule f(x: bytes): u8 { return x\n[0] }",
+        b"rule f(x: bytes): index { return x // stop\r\n.len }",
+        b"rule f(x: bytes): u8 { return read.\nu8(x, 0) }",
+    ):
+        diag = issue(source)
+        assert diag["code"] == "E0002" and diag["offset"] == source.rindex(b"\n") + 1
+    assert custom("rule f(x: i32): i32 { return (min\n(x, 1))\n}", {"x": 2})["value"] == 1
+    assert custom("rule f(x: bytes): u8 { return x[\n0\n]\n}", b"ab")["value"] == 97
+
     for binding in [
         "var\nx := 1",
         "x\n:= 1",

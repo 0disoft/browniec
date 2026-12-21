@@ -243,7 +243,9 @@ fn Result<bool,errors::Error> block(ref u8[] src,ref mut syntax::Parser s,ref mu
             discard syntax::take(src,s,2)?;
             if(s.newline){return .err(errors::make(2,at));}
             let u8 t=p.fnlist[s.function].result;
+            s.line_bound=true;
             let usize x=expressions::expression(src,s,p,t,1,0)?;
+            s.line_bound=false;
             if(p.code[x].tag!=t){return .err(errors::make(3,at));}
             discard emitter::add(p,8,t,x,0,at,0)?;
             terminal=true;
@@ -275,9 +277,9 @@ fn Result<bool,errors::Error> block(ref u8[] src,ref mut syntax::Parser s,ref mu
             // The first token starts a new statement. A later ungrouped
             // newline may be observed as lookahead but never consumed.
             s.newline=false;
-            s.in_local=true;
+            s.line_bound=true;
             discard local(src,s,p)?;
-            s.in_local=false;
+            s.line_bound=false;
         }
         if(s.token.kind!=125 && !s.newline){return .err(errors::make(2,s.token.begin));}
     }
