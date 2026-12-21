@@ -476,7 +476,7 @@ static int scalar_tag(uintptr_t tag) {{
     block(
         "../web/typed-worker.mjs",
         "const policySchemas =",
-        "async function approve",
+        "async function validateApproval(",
         f"""const policySchemas = {json.dumps(policies)}, rangeTypes = {json.dumps(worker["range_types"])};
 const maxParams = {count}, maxBytes = {capacity};""",
     )

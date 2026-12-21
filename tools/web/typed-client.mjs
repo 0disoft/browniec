@@ -1,7 +1,7 @@
 const maxBytes = 65536;
 // End target constants
 import {checkedCell} from "./typed-cells.mjs";
-import {packRows} from "./typed-batch.mjs";
+import {packRows,packSteps} from "./typed-batch.mjs";
 import {tickDeadline} from "./deadline.mjs";
 
 function freeze(obj) {
@@ -16,7 +16,12 @@ function abort() { return new DOMException("session cancelled","AbortError"); }
 
 // One active approval. Every candidate gets its own Wasm instance so rejection
 // cannot overwrite the live plan. Recovery never stores or resends tick inputs.
+const multi = Symbol();
+const asText = (_,value)=>typeof value==="bigint" ? String(value) : value;
 export class TypedWorker {
+    #multi;
+    #floor = 0;
+    constructor(mode) { this.#multi = mode===multi; }
     #live;
     #trusted;
     #operation;
@@ -52,7 +57,11 @@ export class TypedWorker {
     }
     revoke() {
         const plan = this.#trusted?.plan;
-        if (plan) this.#revoked.set(plan.deployment_digest,plan.generation);
+        if (plan) {
+            if (this.#multi) this.#floor = plan.generation;
+            for (const item of plan.plans ?? [plan])
+                this.#revoked.set(item.deployment_digest,Math.max(item.generation,this.#revoked.get(item.deployment_digest) ?? 0));
+        }
         this.#trusted = undefined;
         this.cancel();
         this.#live?.worker.terminate();
@@ -81,7 +90,7 @@ export class TypedWorker {
                 if (performance.now()>=end) return finish(timeout());
                 if (!data.result || data.failure) {
                     const error = Error(data.failure || "invalid response");
-                    if (action==="prepare" && data.failure==="invalid approval or input")
+                    if ((action==="prepare" || action==="prepareSession") && data.failure==="invalid approval or input")
                         Object.assign(error,{outcome:"denied",error:4});
                     return finish(error);
                 }
@@ -89,7 +98,7 @@ export class TypedWorker {
             };
             try {
                 const message = {id,op:action,args};
-                if (action==="batch" || action==="fuelBatch") worker.postMessage(message,[args.buffer]);
+                if (action==="batch" || action==="fuelBatch" || action==="steps") worker.postMessage(message,[args.buffer]);
                 else worker.postMessage(message);
             }
             catch (err) { finish(err); }
@@ -104,20 +113,19 @@ export class TypedWorker {
             const snapshot = structuredClone(bundle);
             this.#check(op);
             worker = new Worker(new URL("./typed-worker.mjs",import.meta.url),{type:"module"});
-            const plan = freeze(await this.#request(op,worker,"prepare",snapshot,left()));
+            const action = this.#multi ? "prepareSession" : "prepare";
+            const plan = freeze(await this.#request(op,worker,action,snapshot,left()));
             this.#check(op);
-            const digest = plan.deployment_digest;
             const current = this.#trusted?.plan;
-            if (plan.generation <= (this.#revoked.get(digest) ?? 0) ||
-                (current?.deployment_digest===digest && plan.generation<current.generation))
-                throw Error("revoked or stale generation");
-            if (current?.deployment_digest===digest && current.generation===plan.generation && current.ranges) {
-                for (const [key,{min,max}] of Object.entries(current.ranges)) {
-                    const next = plan.ranges?.[key];
-                    if (!next || next.min<min || next.max>max)
-                        throw Object.assign(Error("relaxing ranges requires a new generation"),{outcome:"denied",error:4});
+            if (this.#multi) {
+                if (plan.generation<=this.#floor || (current && (plan.generation<current.generation ||
+                    (plan.generation===current.generation && JSON.stringify(plan,asText)!==JSON.stringify(current,asText)))))
+                    throw Error("revoked or stale snapshot");
+                for (const item of plan.plans) {
+                    this.#validate(item);
+                    for (const prior of current?.plans ?? []) this.#validate(item,prior);
                 }
-            }
+            } else this.#validate(plan,current);
             left();
             this.#live?.worker.terminate();
             this.#trusted = {snapshot,plan};
@@ -125,6 +133,43 @@ export class TypedWorker {
             return plan;
         } catch (err) {
             worker?.terminate();
+            throw err;
+        } finally { this.#end(op); }
+    }
+
+    #validate(plan,current) {
+        const digest = plan.deployment_digest;
+        if (plan.generation <= (this.#revoked.get(digest) ?? 0) ||
+            (current?.deployment_digest===digest && plan.generation<current.generation))
+            throw Error("revoked or stale generation");
+        if (current?.deployment_digest===digest && current.generation===plan.generation && current.ranges) {
+            for (const [key,{min,max}] of Object.entries(current.ranges)) {
+                const next = plan.ranges?.[key];
+                if (!next || next.min<min || next.max>max)
+                    throw Object.assign(Error("relaxing ranges requires a new generation"),{outcome:"denied",error:4});
+            }
+        }
+    }
+
+    async [multi](snapshot,steps,{tickFuel,tickTimeoutMs,signal}={}) {
+        if (tickTimeoutMs===undefined) throw TypeError("missing tickTimeoutMs");
+        const remaining = tickDeadline(tickTimeoutMs);
+        const live = this.#live;
+        if (!this.#multi || !live || live.plan!==snapshot) throw Error("stale snapshot");
+        const op = this.#begin(signal);
+        try {
+            const packed = packSteps(snapshot,steps,tickFuel,maxBytes);
+            const ms = Math.min(...snapshot.plans.map(p=>p.limits.deadline_ms),remaining());
+            const result = await this.#request(op,live.worker,"steps",packed,ms);
+            this.#check(op);
+            remaining();
+            if (result.generation!==snapshot.generation || live!==this.#live) throw Error("stale result");
+            return result;
+        } catch (err) {
+            if (op.worker && this.#live===live) {
+                live.worker.terminate();
+                this.#live = undefined;
+            }
             throw err;
         } finally { this.#end(op); }
     }
@@ -193,4 +238,15 @@ export class TypedWorker {
             throw err;
         } finally { this.#end(op); }
     }
+}
+
+export class TypedPlanSession {
+    #host = new TypedWorker(multi);
+    get snapshot() { return this.#host.plan; }
+    prepare(approval,options) { return this.#host.prepare(approval,options); }
+    tick(snapshot,steps,options) { return this.#host[multi](snapshot,steps,options); }
+    recover(options) { return this.#host.recover(options); }
+    cancel() { this.#host.cancel(); }
+    revoke() { this.#host.revoke(); }
+    close() { this.#host.close(); }
 }

@@ -1,0 +1,3 @@
+rule damage(hp: i32, hit: i32): i32 {
+    return hp - hit
+}

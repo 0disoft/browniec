@@ -1,4 +1,5 @@
 // Ubuntu integration runner. Serve only the generated module and test assets.
+const {verifyPlanSession} = require("./verify-plan-session.cjs");
 const {captureFuel,compareFuel} = require("./verify-fuel.cjs");
 const {verifySingleWorker,measureSingleWorker} = require("./verify-single-worker.cjs");
 const {verifyTypedBatch,measureTypedBatch} = require("./verify-typed-batch.cjs");
@@ -26,7 +27,7 @@ const digest = data => createHash("sha256").update(data).digest("hex");
 const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","typed-batch.mjs","typed-cells.mjs","deadline.mjs"];
 const files = new Set([...runtime,"movement-replay.mjs","movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
-for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
+for (const name of [...files,"move_x_v1.brc","damage_v1.brc","libbrownie_move.a"]) {
     if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
 }
 if (record.sha256["session.mjs"]) {
@@ -567,7 +568,7 @@ function approvalFixture(name, generation, ...limits) {
         const policy = json("policy.draft").policy;
         assert.equal(policy.generation,generation);
         assert.deepEqual(policy.capabilities,[]);
-        assert.equal(policy.limits.input_bytes,name==="ledger" ? 261 : name==="move_x_v1" ? 16 : 24);
+        assert.equal(policy.limits.input_bytes,name==="ledger" ? 261 : name==="checkout" ? 24 : 16);
         assert.equal(policy.limits.deadline_ms,1000);
         return {source:read(name+".brc").toString(),deployment,policy,run};
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
@@ -814,6 +815,19 @@ async function main() {
         const {rowBudgets,movement} = tickFuelBaseline;
         assert.deepEqual({rowBudgets,movement},JSON.parse(fs.readFileSync(
             path.join(root,"tests/embed/abi5_fuel_350.json"),"utf8")));
+        const multi = {move:approvalFixture("move_x_v1",5),damage:approvalFixture("damage_v1",7),
+            ledger:approvalFixture("ledger",9,"--input-bytes","261"),
+            cases:JSON.parse(execFileSync("/usr/bin/python3",
+                ["-B",path.join(root,"tools/verify_tick_session.py"),sdk],{encoding:"utf8"}))};
+        const planSession = await page.evaluate(verifyPlanSession,multi);
+        // Instrument only the second run, leaving the packaged module unchanged.
+        const marker = "function prepare(text, signature, fuel, inputBytes, ranges) {";
+        const scalarSource = read("scalar.mjs").toString();
+        assert.ok(scalarSource.includes(marker));
+        baseline.set("scalar.mjs",scalarSource.replace(marker,marker+" self.postMessage({probe:true});"));
+        try {
+            planSession.preparations = await page.evaluate(verifyPlanSession,{...multi,probe:true});
+        } finally { baseline.delete("scalar.mjs"); }
         const singleWorker = await page.evaluate(verifySingleWorker);
         replayMovementCases(await page.evaluate(captureMovementCases));
         const typedBatch = await page.evaluate(verifyTypedBatch,{move:approvalFixture("move_x_v1",5),
@@ -828,7 +842,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {tickFuelBaseline,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

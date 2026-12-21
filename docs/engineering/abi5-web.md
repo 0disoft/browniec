@@ -1,10 +1,50 @@
-# Brownie C 3.53.0 experimental browser SDK
+# Brownie C 3.54.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.54 · Ordered ticks across one or two plans
+
+Create one Worker with a private scalar Wasm instance per approved key.
+Prepare the move_x_v1.brc and damage_v1.brc examples with the CLI and
+supply their reviewed source, deployment, policy and run bundles.
+
+```js
+import {TypedPlanSession} from "./brownie.mjs";
+const session = new TypedPlanSession();
+try {
+    const snapshot = await session.prepare({generation:1, plans:[
+        {key:"move", bundle:moveBundle}, {key:"damage", bundle:damageBundle}
+    ]});
+    const result = await session.tick(snapshot, [
+        {key:"move", args:[10,-3]}, {key:"damage", args:[80,12], cap:5},
+        {key:"move", args:[30,4], previous:null}
+    ], {tickTimeoutMs:500, tickFuel:15n});
+    if (result.committed) console.log(result.events.map(e=>e.value)); // [7,68,34]
+    else console.log(result.key, result.index, result.event.outcome, result.spent);
+} finally { session.close(); }
+```
+
+Reuse the frozen snapshot handle across ticks. Its positive safe-integer
+generation identifies the entire ordered mapping. Increase it when replacing
+the mapping. Each plan retains its own deployment digest and generation.
+A step may specify generation to check that plan. Keys are unique ASCII
+identifiers up to 64 characters. Steps may repeat keys. Inputs are
+independent and previous must be omitted or null. Failed preparation
+leaves the current snapshot active. After interruption use recover() to
+obtain a new handle for future inputs. Never retry a partially executed tick.
+
+One transferred buffer holds 1–4096 steps in order, at most 1 MiB total.
+Each step has an 8-byte slot and cap header followed by 8-byte cells or
+one u32 length and a packet of at most 65536 bytes. The shared Fuel rules
+below apply. The earliest session plan deadline also caps the request.
+Reports carry the snapshot generation. Events carry the plan key and
+generation. Only complete success publishes the event array.
+Two instances reserve 32 MiB of linear memory. Replacement can overlap
+two full snapshots (64 MiB), excluding browser and JS allocations.
 
 ## 3.53 · Shared Fuel for one typed Worker plan
 
@@ -70,7 +110,7 @@ The raw exports `scalar_tick_capped(generation, count, cap)` and
 `bytes_tick_capped(generation, size, cap)` accept u32 arguments. Status 8
 means deferred and clears all six event words. This host status is separate
 from the guest error field. The original two-argument exports remain
-available. No shared tick budget is applied by TypedWorker in this version.
+available. Shared Worker budgets require version 3.53 or later.
 
 To count VM entries, pass `--verify-fuel` to tools/web/build.py when
 building a fresh candidate. The build runs tools/web/verify-fuel-entry.cjs

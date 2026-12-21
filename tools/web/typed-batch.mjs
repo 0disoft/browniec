@@ -29,11 +29,7 @@ export function packRows(params,rows,maxBytes,tickFuel,caps) {
             const row = rows[i];
             if (!Array.isArray(row) || row.length!==1) throw TypeError("invalid row");
             const value = row[0];
-            const storage = backing.call(value);
-            if (!(value instanceof Uint8Array) || !(storage instanceof ArrayBuffer) ||
-                storage.resizable || storage.detached || length.call(value)>maxBytes)
-                throw TypeError("expected fixed Uint8Array");
-            const packet = new Uint8Array(storage,offset.call(value),length.call(value));
+            const packet = fixedPacket(value,maxBytes);
             size += packet.byteLength;
             if (size>maxPayload) throw RangeError("batch exceeds 1 MiB");
             packets.push(packet);
@@ -100,23 +96,117 @@ export function executeRows({buffer,count,tickFuel},params,generation,execute,ma
     // denials and guest errors are still evaluated in execution order.
     const rows = shared ? Array.from({length:count},(_,i)=>decode(i)) : null;
     if (shared && pos!==buffer.byteLength) throw TypeError("unexpected trailing bytes");
+    if (shared) return runShared(count,tickFuel,i=>({
+        args:rows[i],cap:view.getUint32(i*8+4,true),generation,execute
+    }));
     const events = [];
-    let spent = 0n;
     for (let i=0;i<count;i++) {
-        let event;
-        if (shared) {
-            const cap = view.getUint32(i*8+4,true);
-            const left = tickFuel-spent;
-            event = execute(rows[i],left<BigInt(cap) ? Number(left) : cap);
-            spent += BigInt(event.fuel_used ?? 0);
-        } else event = execute(decode(i));
+        const event = execute(decode(i));
         event.generation = generation;
-        if (event.outcome!=="return") {
-            const stop = {committed:false,index:i,event};
-            return shared ? {...stop,spent,unknown:false} : stop;
-        }
+        if (event.outcome!=="return") return {committed:false,index:i,event};
         events.push(event);
     }
     if (pos!==buffer.byteLength) throw TypeError("unexpected trailing bytes");
-    return shared ? {committed:true,events,spent,unknown:false} : {committed:true,events};
+    return {committed:true,events};
+}
+
+function fixedPacket(value,maxBytes) {
+    const storage = backing.call(value);
+    if (!(value instanceof Uint8Array) || !(storage instanceof ArrayBuffer) ||
+        storage.resizable || storage.detached || length.call(value)>maxBytes)
+        throw TypeError("expected fixed Uint8Array");
+    return new Uint8Array(storage,offset.call(value),length.call(value));
+}
+
+function runShared(count,tickFuel,stepAt) {
+    const events = [];
+    let spent = 0n;
+    for (let i=0;i<count;i++) {
+        const {args,cap,generation,execute,key} = stepAt(i);
+        const left = tickFuel-spent;
+        const event = execute(args,left<BigInt(cap) ? Number(left) : cap);
+        spent += BigInt(event.fuel_used ?? 0);
+        event.generation = generation;
+        if (key!==undefined) event.key = key;
+        if (event.outcome!=="return") return {committed:false,index:i,event,spent,unknown:false};
+        events.push(event);
+    }
+    return {committed:true,events,spent,unknown:false};
+}
+
+// Per step: snapshot slot and cap (u32 LE), then fixed cells or a
+// length-prefixed packet. The approved signature determines the layout.
+export function packSteps(snapshot,steps,tickFuel,maxBytes) {
+    checkFuel(tickFuel);
+    const count = steps?.length;
+    if (!Array.isArray(steps) || !Number.isInteger(count) || count<1 || count>4096)
+        throw RangeError("invalid step count");
+    let size = 0;
+    const staged = [];
+    for (let i=0;i<count;i++) {
+        const {key,args,cap=0xffffffff,previous,generation} = steps[i];
+        const slot = snapshot.plans.findIndex(plan=>plan.key===key);
+        const plan = snapshot.plans[slot];
+        if (!plan || (generation!==undefined && generation!==plan.generation) ||
+            (previous!==undefined && previous!==null)) throw TypeError("invalid independent step");
+        if (!Number.isInteger(cap) || cap<0 || cap>0xffffffff) throw RangeError("expected u32 cap");
+        const {params} = plan.signature;
+        if (!Array.isArray(args) || args.length!==params.length) throw TypeError("invalid row");
+        const packet = params[0]?.[1]==="bytes" ? fixedPacket(args[0],maxBytes) : null;
+        size += 8+(packet ? 4+packet.byteLength : params.length*8);
+        if (size>maxPayload) throw RangeError("tick exceeds 1 MiB");
+        staged.push({slot,cap,packet,params,args});
+    }
+    const buffer = new ArrayBuffer(size);
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+    let pos = 0;
+    for (const {slot,cap,packet,params,args} of staged) {
+        view.setUint32(pos,slot,true);
+        view.setUint32(pos+4,cap,true);
+        pos += 8;
+        if (packet) {
+            view.setUint32(pos,packet.byteLength,true);
+            bytes.set(packet,pos+4);
+            pos += 4+packet.byteLength;
+        } else for (let j=0;j<params.length;j++) {
+            writeCell(view,pos,params[j][1],args[j]);
+            pos += 8;
+        }
+    }
+    return {generation:snapshot.generation,buffer,count,tickFuel};
+}
+
+export function executeSteps(snapshot,{generation,buffer,count,tickFuel},engines,maxBytes) {
+    checkFuel(tickFuel);
+    if (generation!==snapshot.generation || !(buffer instanceof ArrayBuffer) ||
+        buffer.resizable || buffer.byteLength>maxPayload ||
+        !Number.isInteger(count) || count<1 || count>4096 || count*8>buffer.byteLength)
+        throw TypeError("invalid tick");
+    const view = new DataView(buffer);
+    let pos = 0;
+    const steps = [];
+    for (let i=0;i<count;i++) {
+        const slot = view.getUint32(pos,true);
+        const cap = view.getUint32(pos+4,true);
+        pos += 8;
+        const plan = snapshot.plans[slot];
+        if (!plan) throw TypeError("unknown plan");
+        const args = plan.signature.params.map(([,kind])=>{
+            if (kind==="bytes") {
+                const size = view.getUint32(pos,true);
+                if (size>maxBytes) throw TypeError("invalid packet");
+                const packet = new Uint8Array(buffer,pos+4,size);
+                pos += 4+size;
+                return packet;
+            }
+            const value = decodeCell(kind,view.getBigUint64(pos,true));
+            pos += 8;
+            return value;
+        });
+        steps.push({key:plan.key,generation:plan.generation,cap,args,execute:engines[slot].capped});
+    }
+    if (pos!==buffer.byteLength) throw TypeError("unexpected trailing bytes");
+    const report = runShared(count,tickFuel,i=>steps[i]);
+    return {generation,...report,...(report.committed ? {} : {key:report.event.key})};
 }

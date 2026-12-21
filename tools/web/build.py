@@ -400,6 +400,7 @@ def build(candidate=None, *, verify_fuel=False):
         ):
             shutil.copy(root / name, out / ("FAIRYC-" + name))
         shutil.copy(sdk / "examples/move_x_v1.brc", out)
+        shutil.copy(sdk / "examples/damage_v1.brc", out)
         for name in ("parity.json", "targets.json", "target-matrix.json"):
             shutil.copy(sdk / "spec" / name, out)
         shutil.copy(ROOT / "docs/engineering/abi5-web.md", out / "README.md")

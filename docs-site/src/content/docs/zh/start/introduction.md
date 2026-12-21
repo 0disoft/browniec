@@ -9,7 +9,7 @@ Brownie C 正是为这类受控求值场景而生的，它是一门用 Fairy C �
 
 ## 当前规则 SDK 与遗留 CLI
 
-当前 **Brownie C 3.53.0（`ABI 5`）** Linux AMD64 规则 SDK（`./brownie`、`libbrownie.so.5`）通过 C 与 Rust 绑定封装编译器、验证器与受限 VM，支持 v3 规则语法、紧凑布局、原生流水线、可恢复流与快照路由。请从[第一个 v3 规则](../../v3/first-rule/)开始使用。
+当前 **Brownie C 3.54.0（`ABI 5`）** Linux AMD64 规则 SDK（`./brownie`、`libbrownie.so.5`）通过 C 与 Rust 绑定封装编译器、验证器与受限 VM，支持 v3 规则语法、紧凑布局、原生流水线、可恢复流与快照路由。请从[第一个 v3 规则](../../v3/first-rule/)开始使用。
 
 遗留 `browniec`（`0.73`）CLI 仍用于单文件（最大 `4,096` 个 UTF-8 字节）与项目（默认 `16` 个源文件，`--project-32` 为 `32` 个），支持 Windows AppContainer/Job 隔离、Linux seccomp 单文件字节工作进程及第 2 版 C ABI SDK 包。
 

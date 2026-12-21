@@ -1,5 +1,5 @@
 import {checkedCell} from "./typed-cells.mjs";
-import {executeRows} from "./typed-batch.mjs";
+import {executeRows,executeSteps} from "./typed-batch.mjs";
 import {loadScalar} from "./scalar.mjs";
 
 const encoder = new TextEncoder();
@@ -56,7 +56,7 @@ function endpoint(kind,value) {
 
 const policySchemas = ["brownie.policy/4", "brownie.policy/5"], rangeTypes = ["i32", "i64", "u64"];
 const maxParams = 8, maxBytes = 65536;
-async function approve({source,deployment:d,policy,run}) {
+async function validateApproval({source,deployment:d,policy,run}) {
     fields(d,"cost_model inputs output program_digest project rule schema");
     fields(d.project,"requires schema source");
     requireValid(d.schema==="brownie.deployment/4" && d.cost_model==="brownie.fuel/4" &&
@@ -109,26 +109,62 @@ async function approve({source,deployment:d,policy,run}) {
     }
     for (const k of Object.keys(run.limits)) requireValid(run.limits[k]<=policy.limits[k]);
     const signature = {rule:d.rule,params,output:d.output};
+    return {source,signature,run,binary,ranges,program,identity};
+}
+
+async function instantiate({source,signature,run,binary,ranges,program,identity}) {
     const vm = await loadScalar();
     const plan = vm.prepare(source,signature,run.limits.fuel,binary ? run.limits.input_bytes : undefined,ranges);
     requireValid(plan.status===0 && plan.bound>0 && plan.bound<=run.limits.fuel);
-    execute = args=>vm.tick(plan,args);
-    batch = (rows,shared)=>executeRows(rows,params,run.generation,
-        shared ? (args,cap)=>vm.tickCapped(plan,args,cap) : execute,maxBytes,shared);
-    return {program_digest:program,deployment_digest:identity,generation:run.generation,
-        signature,limits:run.limits,bound:plan.bound,...(constrained ? {
-            ranges:Object.fromEntries(ranges.map(([i,min,max])=>[params[i][0],{min,max}]))
+    const info = {program_digest:program,deployment_digest:identity,generation:run.generation,
+        signature,limits:run.limits,bound:plan.bound,...(ranges ? {
+            ranges:Object.fromEntries(ranges.map(([i,min,max])=>[signature.params[i][0],{min,max}]))
         } : {})};
+    return {info,execute:args=>vm.tick(plan,args),capped:(args,cap)=>vm.tickCapped(plan,args,cap)};
 }
 
-let execute, batch;
+async function approveSession({generation,plans}) {
+    requireValid(Number.isSafeInteger(generation) && generation>0 &&
+        Array.isArray(plans) && plans.length>=1 && plans.length<=2);
+    const keys = new Set();
+    const checked = [];
+    for (const {key,bundle} of plans) {
+        requireValid(typeof key==="string" && /^[A-Za-z_][A-Za-z_0-9]{0,63}$/.test(key) && !keys.has(key));
+        keys.add(key);
+        checked.push(await validateApproval(bundle));
+    }
+    const engines = [];
+    for (const item of checked) engines.push(await instantiate(item));
+    const snapshot = {generation,plans:engines.map(({info},i)=>({key:plans[i].key,...info}))};
+    return {snapshot,run:args=>executeSteps(snapshot,args,engines,maxBytes)};
+}
+
+let single, session, preparing = false;
+async function dispatch(op,args) {
+    if (!single && !session && !preparing) {
+        preparing = true;
+        if (op==="prepareSession") {
+            session = await approveSession(args);
+            return session.snapshot;
+        }
+        if (op==="prepare") {
+            single = await instantiate(await validateApproval(args));
+            return single.info;
+        }
+    }
+    if (op==="steps" && session) return session.run(args);
+    if (op==="tick" && single) return single.execute(args);
+    if ((op==="batch" || op==="fuelBatch") && single) {
+        const shared = op==="fuelBatch";
+        return executeRows(args,single.info.signature.params,single.info.generation,
+            shared ? single.capped : single.execute,maxBytes,shared);
+    }
+    throw Error("invalid operation");
+}
+
 self.onmessage = async ({data:{id,op,args}})=>{
     try {
-        if (op==="prepare" && !execute) self.postMessage({id,result:await approve(args)});
-        else if (op==="tick" && execute) self.postMessage({id,result:execute(args)});
-        else if ((op==="batch" || op==="fuelBatch") && batch)
-            self.postMessage({id,result:batch(args,op==="fuelBatch")});
-        else throw Error("invalid operation");
+        self.postMessage({id,result:await dispatch(op,args)});
     } catch (err) {
         self.postMessage({id,failure:err instanceof WebAssembly.RuntimeError ? "Wasm trap" : "invalid approval or input"});
         self.close();
