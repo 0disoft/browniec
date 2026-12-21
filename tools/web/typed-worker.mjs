@@ -113,7 +113,8 @@ async function approve({source,deployment:d,policy,run}) {
     const plan = vm.prepare(source,signature,run.limits.fuel,binary ? run.limits.input_bytes : undefined,ranges);
     requireValid(plan.status===0 && plan.bound>0 && plan.bound<=run.limits.fuel);
     execute = args=>vm.tick(plan,args);
-    batch = rows=>executeRows(rows,params,run.generation,execute,maxBytes);
+    batch = (rows,shared)=>executeRows(rows,params,run.generation,
+        shared ? (args,cap)=>vm.tickCapped(plan,args,cap) : execute,maxBytes,shared);
     return {program_digest:program,deployment_digest:identity,generation:run.generation,
         signature,limits:run.limits,bound:plan.bound,...(constrained ? {
             ranges:Object.fromEntries(ranges.map(([i,min,max])=>[params[i][0],{min,max}]))
@@ -125,7 +126,8 @@ self.onmessage = async ({data:{id,op,args}})=>{
     try {
         if (op==="prepare" && !execute) self.postMessage({id,result:await approve(args)});
         else if (op==="tick" && execute) self.postMessage({id,result:execute(args)});
-        else if (op==="batch" && batch) self.postMessage({id,result:batch(args)});
+        else if ((op==="batch" || op==="fuelBatch") && batch)
+            self.postMessage({id,result:batch(args,op==="fuelBatch")});
         else throw Error("invalid operation");
     } catch (err) {
         self.postMessage({id,failure:err instanceof WebAssembly.RuntimeError ? "Wasm trap" : "invalid approval or input"});

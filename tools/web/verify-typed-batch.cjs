@@ -12,7 +12,7 @@ async function verifyTypedBatch({checkout,ledger,move}) {
     window.Worker = class extends Native {
         postMessage(message,...rest) {
             if (message.op==="tick" || message.op==="batch") calls++;
-            if (message.op==="batch") {
+            if (message.op==="batch" || message.op==="fuelBatch") {
                 const handler = this.onmessage;
                 late = ()=>handler({data:{id:message.id,result:{committed:true,events:[]}}});
                 bytes = message.args.buffer.byteLength;
@@ -54,12 +54,63 @@ async function verifyTypedBatch({checkout,ledger,move}) {
         await rejects(session.tickMany(plan,Array(4097).fill(row),options),"RangeError");
         await rejects(session.tickMany(plan,[[1n,1,0n]],options),"TypeError");
         check(start===calls && session.plan===plan,"local rejection");
+        const shared = {...options,tickFuel:0xffffffffffffffffn};
+        const run = (p,inputs,opts={})=>session.tickMany(p,inputs,{...shared,...opts});
+        for (const opts of [{batch:false},{tickFuel:1},{caps:[]},{caps:[1],tickFuel:undefined}])
+            await rejects(run(plan,[row],opts),"TypeError");
+        for (const opts of [{tickFuel:-1n},{tickFuel:1n<<64n},...[1n,1.5,-1,2**32].map(cap=>({caps:[cap]}))])
+            await rejects(run(plan,[row],opts),"RangeError");
+        await rejects(run(plan,[]),"RangeError");
+        await rejects(run(plan,Array(4097).fill(row)),"RangeError");
+        await rejects(run(plan,[row,[1n,1,0n]],{tickFuel:0n}),"TypeError");
+        check((await run(plan,Array(4096).fill(row))).events.length===4096 && bytes===4096*32,"shared max");
+        async function guest(p,good,bad,outcome) {
+            for (const index of [0,1]) {
+                const report = await run(p,index ? [good,bad] : [bad,good]);
+                const prior = index ? (await session.tick(p,good)).fuel_used : 0;
+                check(!report.committed && !report.events && report.index===index &&
+                    report.event.outcome===outcome && report.spent===BigInt(prior+report.event.fuel_used),
+                    "shared "+outcome);
+            }
+        }
+        await guest(plan,row,[-1n,true,0n],"fail");
+        const {packRows,executeRows} = await import("./typed-batch.mjs");
+        async function corrupt(params,input,mutate) {
+            const packed = packRows(params,[input,input],65536,1n);
+            mutate(new DataView(packed.buffer),packed);
+            let entered = false;
+            await rejects(Promise.resolve().then(()=>executeRows(packed,params,1,()=>{
+                entered = true;
+                throw Error("entered VM");
+            },65536,true)),"TypeError");
+            check(!entered,"preflight");
+        }
+        for (const mutate of [v=>v.setUint32(8,0,true),v=>v.setBigUint64(48,2n,true),
+            (_,p)=>p.tickFuel=0,(_,p)=>p.buffer=p.buffer.slice(0,-1)])
+            await corrupt(plan.signature.params,row,mutate);
         const movement = await session.prepare(move);
+        await guest(movement,[1,1],[2147483647,1],"trap");
+        const exact = await run(movement,[[1,1],[2,1]],{tickFuel:10n});
+        check(exact.committed && exact.spent===10n && bytes===48,"fixed sum");
         const trap = await compare(movement,[[-2147483648,1],[2147483647,1],[0,-1]],48);
         check(!trap.committed && trap.index===1 && trap.event.outcome==="trap" && !trap.events,"overflow");
         const binary = await session.prepare(ledger);
         const packet = Uint8Array.of(99,70,66,1,0,137,99).subarray(1,6);
         const rows = Array.from({length:1000},()=>[packet]);
+        const grant = await run(binary,[[packet]]);
+        check(grant.committed && grant.spent===BigInt(grant.events[0].fuel_used),"bytes charge");
+        const deniedBytes = await run(binary,[[packet],[new Uint8Array(65536)]]);
+        check(deniedBytes.index===1 && deniedBytes.event.outcome==="denied" &&
+            deniedBytes.spent===grant.spent && !deniedBytes.events,"shared grant");
+        const short = await run(binary,[[packet],[packet]],{caps:[binary.bound,0]});
+        check(short.index===1 && short.event.outcome==="deferred" && short.spent===grant.spent,"bytes cap");
+        await rejects(run(binary,[[new Uint8Array(65537)]]),"TypeError");
+        const limit = Array.from({length:16},()=>[new Uint8Array(65520)]);
+        check((await run(binary,limit)).event.outcome==="denied" && bytes===1048576,"shared byte limit");
+        limit[0] = [new Uint8Array(65521)];
+        await rejects(run(binary,limit),"RangeError");
+        for (const mutate of [v=>v.setUint32(24,0,true),v=>v.setUint32(28,4,true),v=>v.setUint32(28,6,true)])
+            await corrupt(binary.signature.params,[packet],mutate);
         check((await compare(binary,rows,13000)).committed,"ledger");
         const task = session.tickMany(binary,rows,options);
         packet[0] = 0;

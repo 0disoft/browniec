@@ -1,10 +1,39 @@
-# Brownie C 3.52.0 experimental browser SDK
+# Brownie C 3.53.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.53 · Shared Fuel for one typed Worker plan
+
+With an approved move_x plan, run both rows in order in one request.
+
+```js
+const result = await session.tickMany(plan, [[10,-3], [30,4]], {
+    batch:true, tickTimeoutMs:500, tickFuel:10n, caps:[5,5]
+});
+if (result.committed) console.log(result.events.map(e=>e.value)); // [7, 34]
+else console.log(result.index, result.event.outcome, result.spent);
+```
+
+Supply tickFuel as an unsigned 64-bit BigInt. Optional caps must be an
+array of one unsigned 32-bit Number per row. Omitted caps use the run
+grant. Each call receives the minimum of grant, cap and remaining Fuel.
+A valid row below its proven bound stops as deferred without execution.
+Only actual Fuel is charged, including a guest failure or trap. A denied
+row costs zero. Reports add spent (BigInt) and unknown (false). Only
+complete success publishes events. A stop returns the zero-based index
+and stopping event. A rejected in-flight request has no trustworthy
+balance. Do not reuse that budget or replay inputs.
+
+Use matching client, Worker and Wasm modules. Both endpoints validate
+1–4096 rows before execution. The 1 MiB staging limit includes 8 bytes
+per step for offset and cap plus 8 bytes per scalar cell or an 8-byte
+packet header and the packet body. Packets above 65536 bytes are invalid.
+Policy ranges and approved packet lengths are checked in row order.
+Omit both tickFuel and caps for the original row budgets and report shape.
 
 ## 3.52 · Per-call Fuel limits in direct Wasm
 
@@ -82,8 +111,8 @@ node tools/web/verify.cjs --sdk "$candidate/native" --web-dir "$candidate/web"
 The Chrome report contains `tickFuelBaseline`. Bundle verification stores
 it in `checks.chrome.tick_fuel_baseline`. The expected row and movement
 observations in `tests/embed/abi5_fuel_350.json` came from the 3.50.0
-bundle on Ubuntu AMD64 with Chrome 159.0.8154.112. The comparison does
-not establish typed Worker support for shared Fuel.
+bundle on Ubuntu AMD64 with Chrome 159.0.8154.112. The 3.53 checks separately compare shared Worker
+results against the native admission, cap and guest stop cases.
 
 ## Inclusive integer range policies
 
@@ -154,7 +183,7 @@ else handleStop(report.index, report.event);
 
 Batch mode requires tickTimeoutMs (1–60000) and rejects per-call timeoutMs.
 The total deadline includes packing and publication. The run deadline also
-caps the single Worker request. Fuel resets on each row. The first failed,
+caps the single Worker request. Without tickFuel, Fuel resets on each row. The first failed,
 trapped or denied row stops execution and discards all earlier results.
 Cancellation or timeout in flight terminates the Worker. Recovery does not
 replay inputs. Omit batch to retain the original per-row request behavior.

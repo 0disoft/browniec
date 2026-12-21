@@ -89,7 +89,7 @@ export class TypedWorker {
             };
             try {
                 const message = {id,op:action,args};
-                if (action==="batch") worker.postMessage(message,[args.buffer]);
+                if (action==="batch" || action==="fuelBatch") worker.postMessage(message,[args.buffer]);
                 else worker.postMessage(message);
             }
             catch (err) { finish(err); }
@@ -139,7 +139,10 @@ export class TypedWorker {
         return report.committed ? report.events[0] : report.event;
     }
 
-    async tickMany(plan,rows,{signal,tickTimeoutMs,timeoutMs,batch=false}={}) {
+    async tickMany(plan,rows,{signal,tickTimeoutMs,timeoutMs,batch=false,tickFuel,caps}={}) {
+        const shared = tickFuel!==undefined;
+        if ((shared && !batch) || (!shared && caps!==undefined))
+            throw TypeError("shared Fuel requires batch and tickFuel");
         if (typeof batch!=="boolean" || (batch && (tickTimeoutMs===undefined || timeoutMs!==undefined)))
             throw TypeError("batch requires tickTimeoutMs and no per-call timeoutMs");
         const remaining = tickDeadline(tickTimeoutMs);
@@ -152,8 +155,8 @@ export class TypedWorker {
         const live = this.#live;
         try {
             if (batch) {
-                const packed = packRows(plan.signature.params,rows,maxBytes);
-                const report = await this.#request(op,live.worker,"batch",packed,Math.min(cap,remaining()));
+                const packed = packRows(plan.signature.params,rows,maxBytes,tickFuel,caps);
+                const report = await this.#request(op,live.worker,shared ? "fuelBatch" : "batch",packed,Math.min(cap,remaining()));
                 this.#check(op);
                 remaining();
                 return report;

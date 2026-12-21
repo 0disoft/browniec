@@ -4,7 +4,7 @@
 
 Brownie C (`.brc`) permite integrar en una aplicación reglas para calcular descuentos o validar registros binarios. Una máquina virtual de bytecode escrita en Fairy C verifica cada programa antes de ejecutarlo.
 
-[Guía del SDK 3.52.0 (ABI 5)](docs/embedding/abi5.md) ·
+[Guía del SDK 3.53.0 (ABI 5)](docs/embedding/abi5.md) ·
 [Paquetes locales y reversión](docs/engineering/abi5-bundles.md) ·
 [Guía del lenguaje](tools/abi5/spec/language.md) ·
 [Gramática](tools/abi5/grammar.ebnf) ·
@@ -21,11 +21,11 @@ El objetivo es integrar reglas de forma segura y prever su coste. La aplicación
 
 Buscamos un entorno de ejecución pequeño y paquetes que incluyan solo los archivos necesarios para cada destino. Las pruebas cubren los entornos y casos indicados. Mide el tamaño y la latencia en tu aplicación.
 
-## SDK en desarrollo · Brownie C 3.52.0 (ABI 5)
+## SDK en desarrollo · Brownie C 3.53.0 (ABI 5)
 
 Esta guía corresponde a `HEAD`. Para la versión publicada, consulta la etiqueta [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) y su documentación.
 
-La línea de desarrollo actual es el **SDK de reglas Brownie C 3.52.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** para Linux (`toolchain.json`).
+La línea de desarrollo actual es el **SDK de reglas Brownie C 3.53.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** para Linux (`toolchain.json`).
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Las políticas de rangos del Worker admiten `i32`, `i64` y `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust admite varios planes por tick. Puedes localizar diferencias intermedias, revisar conjuntos de casos y probar la nueva sesión antes del cambio.
@@ -110,7 +110,7 @@ Consulta [examples/v3](examples/v3), la [guía compacta del lenguaje](tools/abi5
 ## CLI y lenguaje heredados (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> El manifiesto raíz `fairy.toml`, los ejemplos antiguos (`examples/*.brc`) y la CLI `browniec` permanecen en la línea heredada `brownie.safe/0.3` / `0.73` (separada de `brownie` 3.52.0 / ABI 5). El [sitio de documentación](docs-site/src/content/docs/es/index.md) incluye ahora tanto la ruta v3 (ABI 5) como los capítulos heredados.
+> El manifiesto raíz `fairy.toml`, los ejemplos antiguos (`examples/*.brc`) y la CLI `browniec` permanecen en la línea heredada `brownie.safe/0.3` / `0.73` (separada de `brownie` 3.53.0 / ABI 5). El [sitio de documentación](docs-site/src/content/docs/es/index.md) incluye ahora tanto la ruta v3 (ABI 5) como los capítulos heredados.
 
 ### De un vistazo
 
@@ -195,7 +195,7 @@ Las ejecuciones CLI ordinarias son solo para **código fuente local de confianza
 
 | Tema | Documento |
 | --- | --- |
-| SDK 3.52.0 y lenguaje actual | [Guía ABI 5](docs/embedding/abi5.md) · [Guía del lenguaje](tools/abi5/spec/language.md) · [Gramática](tools/abi5/grammar.ebnf) · [Ejemplos v3](examples/v3) |
+| SDK 3.53.0 y lenguaje actual | [Guía ABI 5](docs/embedding/abi5.md) · [Guía del lenguaje](tools/abi5/spec/language.md) · [Gramática](tools/abi5/grammar.ebnf) · [Ejemplos v3](examples/v3) |
 | SDK anteriores | [Guía ABI 4](docs/embedding/abi4.md) · [Guía ABI 3](docs/embedding/abi3.md) |
 | Sitio de documentación | [docs-site](docs-site/src/content/docs/es/index.md) · [Notas v3.50.0](docs/ops/releases/v3.50.0.md) · [v0.39.0 (heredado)](docs/ops/releases/v0.39.0.md) |
 | Arquitectura y fronteras de confianza | [ARCHITECTURE.md](ARCHITECTURE.md) · [Especificación del producto](docs/product/02-spec.md) · [Línea base de diseño](docs/design-baseline.md) |

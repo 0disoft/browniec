@@ -121,9 +121,11 @@ async function verifyRanges({data,rows,events,bound,wide}) {
         for (const [i,row] of rows.entries()) {
             check(matches(await session.tick(plan,row),i),"Linux parity "+i);
             if (i<2) continue;
-            for (const options of [undefined,batch]) {
+            for (const options of [undefined,batch,{...batch,tickFuel:BigInt(bound)}]) {
                 const stop = await session.tickMany(plan,[rows[0],row,rows[1]],options);
                 check(!stop.committed && !stop.events && stop.index===1 && matches(stop.event,i),"stop "+i);
+                if (options?.tickFuel) check(stop.spent===BigInt((await session.tick(plan,rows[0])).fuel_used),
+                    "denial charge");
             }
         }
         const good = await session.tickMany(plan,rows.slice(0,2),batch);

@@ -1,9 +1,9 @@
 ---
 title: 호스트 연동·격리·임베딩 범위
-description: 최신 ABI 5(3.52.0) C/Rust 임베딩, 스냅샷 라우트, 실행 카운터, 이전 ABI 3/4 SDK, 레거시 browniec OS 격리를 정리합니다.
+description: 최신 ABI 5(3.53.0) C/Rust 임베딩, 스냅샷 라우트, 실행 카운터, 이전 ABI 3/4 SDK, 레거시 browniec OS 격리를 정리합니다.
 ---
 
-## 최신 임베딩: Brownie C 3.52.0 (`ABI 5`)
+## 최신 임베딩: Brownie C 3.53.0 (`ABI 5`)
 
 SDK를 교체할 때는 오프라인 재생 보고서와 두 번들의 매니페스트를 검토하세요. 새 프로세스에서 규칙을 승인하고 대표 틱을 실행한 뒤에 새 요청을 넘깁니다. 롤백할 때도 새 세션이 필요합니다. 저장소의 `docs/engineering/abi5-bundles.md`에 절차가 있습니다.
 

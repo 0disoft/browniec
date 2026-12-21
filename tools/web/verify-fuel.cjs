@@ -23,7 +23,15 @@ async function captureFuel({native,grants}) {
                 const failure = await session.tickMany(plan,[rows[0],row(fixture.failure)],options);
                 modes[batch ? "batch" : "rows"] = {success,failure};
             }
-            typed[name] = {bound:plan.bound,modes};
+            const shared = {};
+            for (const [key,test] of Object.entries(fixture.cases)) {
+                // Malformed cells are rejected locally before a Worker request.
+                if (key==="invalidCell") continue;
+                const inputs = key==="guest" ? [rows[0],row(fixture.failure)] : rows;
+                shared[key] = await session.tickMany(plan,inputs,{batch:true,tickTimeoutMs:1000,
+                    tickFuel:BigInt(test.budget),caps:[plan.bound,test.cap]});
+            }
+            typed[name] = {bound:plan.bound,modes,shared};
         }
     } finally { session.close(); }
 
@@ -58,6 +66,21 @@ function compareFuel({native,grants},{typed,movement}) {
             const {success,failure} = typed[name].modes[mode];
             assert.deepEqual(success,{committed:true,events:events.map(expected)});
             assert.deepEqual(failure,{committed:false,index:1,event:expected(failed)});
+        }
+        for (const [key,test] of Object.entries(cases)) {
+            if (key==="invalidCell") continue;
+            const report = typed[name].shared[key];
+            assert.equal(report.committed,test.committed);
+            assert.equal(report.spent,BigInt(test.spent));
+            assert.equal(report.unknown,test.unknown);
+            if (report.committed) assert.deepEqual(report.events,events.map(expected));
+            else {
+                assert.equal(report.events,undefined);
+                assert.equal(report.index,test.index);
+                assert.equal(report.event.outcome,test.stop);
+                if (key==="guest") assert.deepEqual(report.event,expected(failed));
+                else assert.equal(report.event.fuel_used,0);
+            }
         }
         result.native[name] = cases;
         const observed = typed[name].modes.rows;

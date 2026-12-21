@@ -113,6 +113,7 @@ def fingerprint():
         TOOLS / "web/cells.c",
         TOOLS / "web/scalar.c",
         TOOLS / "web/scalar-session.js",
+        *sorted((TOOLS / "web").glob("typed-*.mjs")),
         TOOLS / "abi5/cell_codec.h",
         *sorted((ROOT / "schemas").glob("v[45]/*.json")),
         TOOLS / "verify-abi5.py",
