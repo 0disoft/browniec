@@ -4,15 +4,15 @@
 
 Brownie C (`.brc`) es un lenguaje embebido de reglas y transformación de bytes con una máquina virtual de bytecode acotada implementada en Fairy C. Los programas se verifican estáticamente antes de ejecutarse y corren bajo un presupuesto explícito de operaciones Fuel, sin recolector de basura, aritmética de punto flotante ni acceso ambiental a archivos o red.
 
-[Guía del SDK 3.37.0 (ABI 5)](docs/embedding/abi5.md) ·
+[Guía del SDK 3.38.0 (ABI 5)](docs/embedding/abi5.md) ·
 [Guía del lenguaje](tools/abi5/spec/language.md) ·
 [Gramática](tools/abi5/grammar.ebnf) ·
 [Documentación](docs-site/src/content/docs/es/index.md) ·
 [Lanzamientos](https://github.com/0disoft/browniec/releases)
 
-## Versión actual: Brownie C 3.37.0 (ABI 5)
+## Versión actual: Brownie C 3.38.0 (ABI 5)
 
-La línea de desarrollo actual es el **SDK de reglas Brownie C 3.37.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** para Linux (`toolchain.json`).
+La línea de desarrollo actual es el **SDK de reglas Brownie C 3.38.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** para Linux (`toolchain.json`).
 
 - [Comparar límites de entrada y presupuestos de Fuel (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`
 - [SDK experimental para navegadores (3.28–3.30), recuperación de Workers y lotes ordenados](docs/engineering/abi5-web.md)
@@ -86,7 +86,7 @@ Consulta [examples/v3](examples/v3), la [guía compacta del lenguaje](tools/abi5
 ## CLI y lenguaje heredados (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> El manifiesto raíz `fairy.toml`, los ejemplos antiguos (`examples/*.brc`) y la CLI `browniec` permanecen en la línea heredada `brownie.safe/0.3` / `0.73` (separada de `brownie` 3.37.0 / ABI 5). El [sitio de documentación](docs-site/src/content/docs/es/index.md) incluye ahora tanto la ruta v3 (ABI 5) como los capítulos heredados.
+> El manifiesto raíz `fairy.toml`, los ejemplos antiguos (`examples/*.brc`) y la CLI `browniec` permanecen en la línea heredada `brownie.safe/0.3` / `0.73` (separada de `brownie` 3.38.0 / ABI 5). El [sitio de documentación](docs-site/src/content/docs/es/index.md) incluye ahora tanto la ruta v3 (ABI 5) como los capítulos heredados.
 
 ### De un vistazo
 
@@ -171,7 +171,7 @@ Las ejecuciones CLI ordinarias son solo para **código fuente local de confianza
 
 | Tema | Documento |
 | --- | --- |
-| SDK 3.37.0 y lenguaje actual | [Guía ABI 5](docs/embedding/abi5.md) · [Guía del lenguaje](tools/abi5/spec/language.md) · [Gramática](tools/abi5/grammar.ebnf) · [Ejemplos v3](examples/v3) |
+| SDK 3.38.0 y lenguaje actual | [Guía ABI 5](docs/embedding/abi5.md) · [Guía del lenguaje](tools/abi5/spec/language.md) · [Gramática](tools/abi5/grammar.ebnf) · [Ejemplos v3](examples/v3) |
 | SDK anteriores | [Guía ABI 4](docs/embedding/abi4.md) · [Guía ABI 3](docs/embedding/abi3.md) |
 | Sitio de documentación | [docs-site](docs-site/src/content/docs/es/index.md) · [Notas v0.39.0](docs/ops/releases/v0.39.0.md) |
 | Arquitectura y fronteras de confianza | [ARCHITECTURE.md](ARCHITECTURE.md) · [Especificación del producto](docs/product/02-spec.md) · [Línea base de diseño](docs/design-baseline.md) |

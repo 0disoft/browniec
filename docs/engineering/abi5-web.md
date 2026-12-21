@@ -1,10 +1,41 @@
-# Brownie C 3.37.0 experimental browser SDK
+# Brownie C 3.38.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.38 · One Worker request per movement tick
+
+Serve `movement-client.mjs` and `movement-worker.mjs` alongside the movement
+runtime. Select this mode explicitly. The direct and two-Worker defaults
+remain available.
+
+```js
+import {createMovement} from "./brownie.mjs";
+const game = await createMovement({worker:true, singleWorker:true});
+try {
+    const x = new Int32Array([10,20,30]);
+    const tick = await game.advance(x,new Int32Array([-3,2,1]),
+        new Uint8Array([0,1,2]),15,{tickTimeoutMs:100});
+    if (tick.stop === "complete") console.log([...x]); // 7,18,19
+} finally { game.close(); }
+```
+
+One Worker owns two isolated Wasm instances (32 MiB combined linear memory).
+No plan or memory address crosses the instance boundary. One advance sends
+one snapshot and one Fuel budget. The report's calls field counts internal
+VM dispatches. Independent safe runs use batchInto by default here. Pass
+grouped:false for scalar dispatch. Operations 2 and 3 read the preceding
+staged result. A rule error or Fuel stop returns a report without positions.
+Only a complete response before the deadline updates caller positions.
+The caller retains the buffers and must reserve positions until settlement.
+
+timeoutMs limits the single execution request (default 1000 ms).
+tickTimeoutMs also covers staging. Both accept integers from 1 to 60000.
+AbortSignal cancellation during execution, timeout or Worker loss requires
+closing and recreating the game. No failed tick is replayed.
 
 ## 3.36 · Typed Workers and whole-tick deadlines
 

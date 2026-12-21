@@ -1,4 +1,5 @@
 // Ubuntu integration runner. Serve only the generated module and test assets.
+const {verifySingleWorker,measureSingleWorker} = require("./verify-single-worker.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
 const {execFileSync} = require("node:child_process");
@@ -14,7 +15,7 @@ const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
 const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","deadline.mjs"];
-const files = new Set([...runtime,"typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
+const files = new Set([...runtime,"movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
 for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
     if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
@@ -34,14 +35,25 @@ function nativeEvents() {
         return {bits,events};
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
+const baseline = new Map();
+if (process.argv[2]==="--movement-baseline") {
+    const dir = fs.realpathSync(process.argv[3]);
+    const receipt = JSON.parse(fs.readFileSync(path.join(dir,"build.json")));
+    assert.equal(receipt.brownie,"3.37.0");
+    for (const name of ["fairyc.wasm","fairyc.mjs","movement.mjs","client.mjs","worker.mjs","deadline.mjs"]) {
+        const data = fs.readFileSync(path.join(dir,name));
+        assert.equal(digest(data),receipt.sha256[name]);
+        baseline.set("baseline/"+name,data);
+    }
+}
 const server = http.createServer(({url},res)=>{
     res.setHeader("Cache-Control","no-store");
     if (url==="/") return res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html>");
     const name = url.slice(1);
-    if (!files.has(name)) return res.writeHead(404).end();
+    if (!files.has(name) && !baseline.has(name)) return res.writeHead(404).end();
     const mime = name.endsWith(".wasm") ? "application/wasm" :
         name.endsWith(".json") ? "application/json" : "text/javascript";
-    res.writeHead(200,{"Content-Type":mime}).end(read(name));
+    res.writeHead(200,{"Content-Type":mime}).end(baseline.get(name) ?? read(name));
 });
 
 async function verify({source, bits64}) {
@@ -481,6 +493,11 @@ async function main() {
     try {
         const page = await browser.newPage();
         await page.goto("http://127.0.0.1:"+server.address().port);
+        if (baseline.size) {
+            const measurements = await page.evaluate(measureSingleWorker);
+            console.log(JSON.stringify({chrome:browser.version(),cpu:os.cpus()[0].model,measurements}));
+            return;
+        }
         const spec = JSON.parse(read("parity.json"));
         assert.deepEqual(record.scalar.imports,[]);
         assert.equal(read("checkout.brc").toString(),spec.vectors.find(v=>v.id==="below").source);
@@ -494,13 +511,14 @@ async function main() {
             console.log(JSON.stringify({scalar,...await page.evaluate(parity,spec.vectors)}));
             return;
         }
+        const singleWorker = await page.evaluate(verifySingleWorker);
         await page.evaluate(verifyTyped,{checkout:approvalFixture("checkout",7),
             ledger:approvalFixture("ledger",9,"--input-bytes","261")});
         const result = await page.evaluate(verify,{source,bits64:bits});
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {
