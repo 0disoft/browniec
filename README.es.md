@@ -21,7 +21,7 @@ Buscamos un entorno de ejecución pequeño y paquetes que incluyan solo los arch
 
 Esta guía corresponde a `HEAD`. Para la versión publicada, consulta la etiqueta [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) y su documentación.
 
-La línea de desarrollo actual es el **SDK de reglas Brownie C 3.50.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** para Linux (`toolchain.json`).
+La línea de desarrollo actual es el **SDK de reglas Brownie C 3.50.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **[`v3.29.0`](https://github.com/0disoft/fairyc/releases/tag/v3.29.0)** para Linux (`toolchain.json`).
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Las políticas de rangos del Worker admiten `i32`, `i64` y `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust admite varios planes por tick. Puedes localizar diferencias intermedias, revisar conjuntos de casos y probar la nueva sesión antes del cambio.
@@ -64,7 +64,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### Inicio rápido (ABI 5 / Linux AMD64)
 
-Con la cadena de herramientas fijada Fairy C `v3.19.0` en `build/toolchain`:
+Con la cadena de herramientas fijada Fairy C `v3.29.0` en `build/toolchain`:
 
 ```sh
 python3 -B tools/build-abi5.py

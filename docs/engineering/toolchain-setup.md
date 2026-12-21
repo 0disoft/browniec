@@ -2,8 +2,8 @@
 
 ## Linux AMD64
 
-The current source uses the [Fairy C v3.19.0 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v3.19.0),
-revision `eb1c8ad86204201e0d34cfa7b3fdfc27e534012d`. The Linux compiler and
+The current source uses the [Fairy C v3.29.0 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v3.29.0),
+revision `4c6664aa4aeeb74739e9972a7dcce832c5194582`. The Linux compiler and
 bootstrap recipe in `toolchain.json` override the historical Windows defaults.
 Brownie manifests select language 21, standard library 2.0.0 and runtime
 ABI 0. Fairy C's new console default (language 23 and SDK 2.2.0) uses
@@ -11,7 +11,7 @@ different source syntax and does not apply to these workspaces.
 The archive is unsigned. Setup checks archive and executable SHA-256 values
 against the repository pins. See the [build commands](../../DEVELOPMENT.md#current-reality).
 
-[Language 21](https://github.com/0disoft/fairyc/blob/eb1c8ad86204201e0d34cfa7b3fdfc27e534012d/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
+[Language 21](https://github.com/0disoft/fairyc/blob/4c6664aa4aeeb74739e9972a7dcce832c5194582/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
 requires explicit pointer contracts. File and directory handles pass directly
 into resources whose cleanup consumes non-null handles. The std::bytes
 initialize, append and reserve declarations mirror the SDK's `@ffi_unchecked`
@@ -27,20 +27,53 @@ builds both build and run variants. On a cold cache, if partition compilation
 reaches the command's time limit, rerun the same lock command to reuse
 completed partitions. Keep the resulting native checks enabled for builds.
 
-### v3.19.0 Linux release
+### v3.29.0 Linux release
 
-The release reports `v3.19.0` via `--release-version` and
-`v1.29.3-0.20261221075110-eb1c8ad86204` as its Go module version.
+The release reports `v3.29.0` via `--release-version` and
+`v1.29.3-0.20261221123834-4c6664aa4aee` as its Go module version.
 The Linux archive SHA-256 is
-`2577f80878598f2d8c316897618106792f71e4de36531a609ec603c7fff1319f`.
+`700da8547dd4b7bf39ea70d8173ae583ee9ba532e1028270ef4c2b031e41ec52`.
 The compiler SHA-256 is
-`4cd1bc6a5ec3e43d0cc3e67d2cc375e5f3cade145d0ee4148ef1b1be74c08af5`.
+`63cc9ffe7d32e4868dd71570ca5dc9e6a97deb240477c79502f4929726a07f07`.
 
-The public tag, archive and binary match the previously tested candidate.
+The public tag resolves to the revision above. Both NOTICE and
+LICENSE-LLVM-EXCEPTION are present in the checked Linux archive.
 Fresh installations download the release by default. Use `--from-release`
 to reinstall. For `--from-source`, setup verifies the release tag against
 the pinned revision and exposes only the `v1.29.2` module base tag to
 Go 1.27.1 in the isolated checkout. Windows keeps its previous compiler.
+
+Ubuntu AMD64 comparison with v3.19.0 used the same Brownie 3.50.0
+ABI 5 engine. The compiler grew from 25,374,880 to 25,493,664 bytes.
+The native (554,656 bytes) and reference (802,200 bytes) shared libraries
+each matched their previous builds byte for byte. All 17 provisioning,
+three installation failure and eight release notice checks passed.
+
+The paired [tick benchmark](../../tests/embed/abi5_tick_bench.c) ran five
+times on CPU 2 with `-O2 -DPAIR_SDK` and the old library as `BC5_BASELINE`.
+Full arena comparisons and Fuel checks passed for same-plan, alternating
+and stop cases at 1, 100, 1,000 and 4,096 rows. Across those 12 cases the
+median paired p95 change ranged from −0.44% to +1.21% (+0.00%, −0.44%,
++0.00% at one row and −0.15%, +1.03%, +0.05% at 1,000 rows respectively).
+Concurrent compilation and identical library bytes make these fluctuations
+unsuitable as evidence for a speedup or slowdown.
+
+The scalar (811,755 bytes) and movement (811,970 bytes) Wasm modules also
+matched byte for byte. The web package now ships the checked
+`engine-profile.json` alongside the archive build record. Verification
+passed 57 ABI 5 checks and 113 supported comparisons across five runners
+with zero differences. External C, Rust and Chrome consumers passed, including
+Worker cancellation, recovery and atomic stop. The 3.40.0 upgrade and
+rollback drill replayed value 7 with Fuel 5 without changing live links.
+
+The root CLI passed `fairyc check --locked` and
+`fairyc build --release --locked --compile-timeout-seconds 300`.
+The built executable returned 77 for `examples/answer.brc`. Both
+`prepare --all` and `prepare --release` dry runs timed out compiling
+partitions. The separate release-run digest was not independently
+confirmed. The tracked lock remains unchanged.
+
+### v3.19.0 Ubuntu adoption (2026-12-21)
 
 Ubuntu AMD64 verification on 2026-12-21 covered 17 provisioning cases
 and three installation failure cases. Go 1.27.1 reproduced the candidate

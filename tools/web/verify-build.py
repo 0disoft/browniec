@@ -1,6 +1,7 @@
 """Exercise review and rejection against disposable inputs, including the real adapter."""
 
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
@@ -8,7 +9,35 @@ import sys
 import tempfile
 from pathlib import Path
 
+from build import check_profile
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def verify_profile(work, target, version):
+    inputs = {}
+    for name in ["engine.c", *target["sources"]]:
+        data = name.encode()
+        (work / name).write_bytes(data)
+        inputs[name] = hashlib.sha256(data).hexdigest()
+    (work / "sdk.instance").write_text("test-sdk\n")
+    profile = dict(
+        target,
+        schema="fairyc.brownie-engine/v1",
+        version=version,
+        compiledSDK="test-sdk",
+        inputs=inputs,
+    )
+    path = work / "engine-profile.json"
+    path.write_text(json.dumps(profile))
+    check_profile(work, version)
+    for change in [{"compiledSDK": "other"}, {"exports": []}, {"inputs": {}}]:
+        path.write_text(json.dumps({**profile, **change}))
+        try:
+            check_profile(work, version)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted changed engine profile: {change}")
 
 
 def verify(root, candidate=None):
@@ -87,6 +116,7 @@ def verify(root, candidate=None):
     shutil.copy(engine / "src/vm.fy", stale)
     spec = tools / "web/target.json"
     target = json.loads(spec.read_bytes())
+    verify_profile(root, target, baseline["version"])
     for field, error in [
         ("adapterSHA256", "unreviewed Fairy adapter"),
         ("patchedAdapterSHA256", "unexpected patched Fairy adapter"),

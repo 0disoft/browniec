@@ -1,0 +1,15 @@
+--- a/tools/dev/fairyc-brownie/profile.go
++++ b/tools/dev/fairyc-brownie/profile.go
+@@ -16 +16,2 @@
+-// A version label alone never admits a source tree.
++var reviewed, reviewedLabel string
++
+@@ -18,6 +19,2 @@
+-	switch digest {
+-	case "3a1b80856915f5641a492492c843483a49a17237b4184ccfae420fffcf056f33",
+-		"38975a95985b379b489edbe7e68e4c362192150d861417d70e348af1a00e93e8":
+-		return "3.27.0"
+-	case "8cccdf55bd562df7d41eabcc0d9bd8b06e8986cdb30af1c13c1e550fec1b5ed1":
+-		return "3.30.0"
++	if digest == reviewed {
++		return reviewedLabel

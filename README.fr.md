@@ -21,7 +21,7 @@ Nous visons un moteur compact et des paquets limités aux fichiers nécessaires 
 
 Ce guide suit `HEAD`. Pour la version publiée, consultez le tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) et sa documentation.
 
-La ligne de développement actuelle est le **SDK de règles Brownie C 3.50.0 (`ABI 5`, `brownie.fuel/4`)** pour Linux AMD64, fourni via `./brownie` et `libbrownie.so.5` avec des liaisons C et Rust. Il est compilé avec la chaîne d'outils Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** figée pour Linux (`toolchain.json`).
+La ligne de développement actuelle est le **SDK de règles Brownie C 3.50.0 (`ABI 5`, `brownie.fuel/4`)** pour Linux AMD64, fourni via `./brownie` et `libbrownie.so.5` avec des liaisons C et Rust. Il est compilé avec la chaîne d'outils Fairy C **[`v3.29.0`](https://github.com/0disoft/fairyc/releases/tag/v3.29.0)** figée pour Linux (`toolchain.json`).
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Les intervalles du Worker acceptent `i32`, `i64` et `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust accepte plusieurs plans par tick. Repérez les écarts intermédiaires, examinez les suites de cas et testez la nouvelle session avant la bascule.
@@ -64,7 +64,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### Démarrage rapide (ABI 5 / Linux AMD64)
 
-Avec la chaîne Fairy C `v3.19.0` figée dans `build/toolchain` :
+Avec la chaîne Fairy C `v3.29.0` figée dans `build/toolchain` :
 
 ```sh
 python3 -B tools/build-abi5.py

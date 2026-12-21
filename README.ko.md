@@ -21,7 +21,7 @@ Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은
 
 이 안내는 `HEAD` 기준입니다. 공개 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)를 사용할 때는 해당 태그의 문서를 참고하세요.
 
-현재 개발 라인은 Linux AMD64용 **Brownie C 3.50.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** 툴체인(`toolchain.json`)으로 빌드합니다.
+현재 개발 라인은 Linux AMD64용 **Brownie C 3.50.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **[`v3.29.0`](https://github.com/0disoft/fairyc/releases/tag/v3.29.0)** 툴체인(`toolchain.json`)으로 빌드합니다.
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker는 `i32`, `i64`, `u64` 범위 정책을 지원합니다.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust에서 여러 실행 계획을 한 틱에 처리합니다. 중간값 차이를 추적하고 재생 사례 묶음을 검토한 뒤 전환 전에 새 세션을 검사합니다.
@@ -76,7 +76,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### 빠른 시작 (ABI 5 / Linux AMD64)
 
-`build/toolchain`에 고정된 Fairy C `v3.19.0` 툴체인이 준비된 상태에서 SDK를 빌드하고 실행합니다.
+`build/toolchain`에 고정된 Fairy C `v3.29.0` 툴체인이 준비된 상태에서 SDK를 빌드하고 실행합니다.
 
 ```sh
 python3 -B tools/build-abi5.py

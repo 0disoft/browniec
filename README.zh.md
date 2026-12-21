@@ -21,7 +21,7 @@ Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制�
 
 本指南以 `HEAD` 为准。使用已发布的版本时，请查阅标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 下的文档。
 
-当前开发主线是面向 Linux AMD64 的 **Brownie C 3.50.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** 工具链（`toolchain.json`）构建。
+当前开发主线是面向 Linux AMD64 的 **Brownie C 3.50.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **[`v3.29.0`](https://github.com/0disoft/fairyc/releases/tag/v3.29.0)** 工具链（`toolchain.json`）构建。
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker 的范围策略适用于 `i32`、`i64` 和 `u64`。
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust 支持在同一 tick 内执行多个计划。可追踪中间结果的差异，审核回放用例集，并在切换前测试新会话。
@@ -64,7 +64,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### 快速开始（ABI 5 / Linux AMD64）
 
-在 `build/toolchain` 中准备好锁定的 Fairy C `v3.19.0` 工具链后运行：
+在 `build/toolchain` 中准备好锁定的 Fairy C `v3.29.0` 工具链后运行：
 
 ```sh
 python3 -B tools/build-abi5.py

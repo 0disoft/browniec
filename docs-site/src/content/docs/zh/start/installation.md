@@ -1,6 +1,6 @@
 ---
 title: 安装与环境准备
-description: 使用 Fairy C v3.19.0 构建 Brownie C 3.50.0(ABI 5) Linux AMD64 规则 SDK，或在 Windows 上准备遗留 browniec CLI。
+description: 使用 Fairy C v3.29.0 构建 Brownie C 3.50.0(ABI 5) Linux AMD64 规则 SDK，或在 Windows 上准备遗留 browniec CLI。
 ---
 
 同一 `browniec` 仓库支持两条构建线：当前的 Linux AMD64 **3.50.0（`ABI 5`）**规则 SDK（`./brownie`），以及面向 Windows 与 Linux 的遗留 **`browniec`（`0.73`）**CLI（`fairy.toml`）。
@@ -20,7 +20,7 @@ cd browniec
 
 ### 前置条件
 
-1. **锁定的 Linux Fairy C `v3.19.0`**：位于 `build/toolchain`（配置见 `toolchain.json`）。
+1. **锁定的 Linux Fairy C `v3.29.0`**：位于 `build/toolchain`（配置见 `toolchain.json`）。
 2. **Python 3.10+**（`python3`）：用于运行 SDK 构建与验证脚本。
 3. **GCC、Cargo 以及 Python `jsonschema` / `referencing`**：运行完整 SDK 验证套件时需要。
 

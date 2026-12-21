@@ -1,8 +1,6 @@
 --- movement.mjs
 +++ movement.mjs
-@@ -0,0 +1 @@
-+import {tickDeadline} from "./deadline.mjs";
-@@ -10,0 +12,11 @@
+@@ -10,0 +11,11 @@
 +function validateMovement(positions,changes,operations,budget) {
 +    if (!fixed(positions,Int32Array) || !fixed(changes,Int32Array) || !fixed(operations,Uint8Array) ||
 +        positions.buffer === changes.buffer || positions.buffer === operations.buffer)
@@ -14,7 +12,7 @@
 +    return n;
 +}
 +
-@@ -12 +24,6 @@
+@@ -12 +23,6 @@
 -export async function createMovement({worker=false, url}={}) {
 +export async function createMovement({worker=false, singleWorker=false, url}={}) {
 +    if (singleWorker) {
@@ -22,11 +20,7 @@
 +        const {openMovementWorker} = await import("./movement-client.mjs");
 +        return openMovementWorker(validateMovement);
 +    }
-@@ -43 +60,2 @@
--    async function advance(positions, changes, operations, budget, {grouped=false, signal, timeoutMs}={}) {
-+    async function advance(positions, changes, operations, budget, {grouped=false, signal, timeoutMs, tickTimeoutMs}={}) {
-+        const remaining = tickDeadline(tickTimeoutMs);
-@@ -45,7 +63 @@
+@@ -54,7 +70 @@
 -        if (!fixed(positions,Int32Array) || !fixed(changes,Int32Array) || !fixed(operations,Uint8Array) ||
 -            positions.buffer === changes.buffer || positions.buffer === operations.buffer)
 -            throw TypeError("expected fixed i32 positions separate from i32 changes and u8 operations");
@@ -35,20 +29,3 @@
 -            !Number.isInteger(budget) || budget < 0 || budget > 0xffffffff ||
 -            operations[0] > 1 || operations.some(mode=>mode > 3)) throw RangeError("invalid movement");
 +        const n = validateMovement(positions,changes,operations,budget);
-@@ -56 +68,7 @@
--        const options = {signal, timeoutMs};
-+        function options() {
-+            const left = remaining();
-+            if (left === Infinity || !worker) return {signal,timeoutMs};
-+            const cap = timeoutMs === undefined ? 1000 : timeoutMs;
-+            if (!Number.isInteger(cap) || cap < 1 || cap > 60000) throw RangeError("invalid timeoutMs");
-+            return {signal,timeoutMs:Math.min(cap,Math.ceil(left))};
-+        }
-@@ -78 +96 @@
--                    const call = engine.batchInto(plan,cells.subarray(0,(end-i)*2),events,budget-spent,options);
-+                    const call = engine.batchInto(plan,cells.subarray(0,(end-i)*2),events,budget-spent,options());
-@@ -94 +112 @@
--                        const call = engine.tick(plan,x,delta[j],options);
-+                        const call = engine.tick(plan,x,delta[j],options());
-@@ -106,0 +125 @@
-+            remaining();

@@ -64,9 +64,17 @@ def stage_current(engine):
     return snapshot(engine)
 
 
+def adapter_digest(root):
+    folder = root / "tools/dev/fairyc-brownie"
+    digest = hashlib.sha256()
+    for name in ("main.go", "profile.go"):
+        content = (folder / name).read_bytes()
+        digest.update(f"{hashlib.sha256(content).hexdigest()}  {name}\n".encode())
+    return digest.hexdigest()
+
+
 def patch_adapter(root, target):
-    adapter = root / "tools/dev/fairyc-brownie/main.go"
-    if hashlib.sha256(adapter.read_bytes()).hexdigest() != target["adapterSHA256"]:
+    if adapter_digest(root) != target["adapterSHA256"]:
         raise ValueError("unreviewed Fairy adapter")
     patch = HERE / (target["fairyRevision"] + ".patch")
     run(
@@ -80,11 +88,36 @@ def patch_adapter(root, target):
         patch,
         cwd=root,
     )
-    if (
-        hashlib.sha256(adapter.read_bytes()).hexdigest()
-        != target["patchedAdapterSHA256"]
-    ):
+    if adapter_digest(root) != target["patchedAdapterSHA256"]:
         raise ValueError("unexpected patched Fairy adapter")
+
+
+def check_profile(work, version):
+    profile = json.loads((work / "engine-profile.json").read_bytes())
+    fields = (
+        "target",
+        "engineSHA256",
+        "language",
+        "sdk",
+        "emcc",
+        "sources",
+        "compileFlags",
+        "linkFlags",
+        "exports",
+    )
+    if (
+        profile["schema"] != "fairyc.brownie-engine/v1"
+        or profile["version"] != version
+        or profile["compiledSDK"] != (work / "sdk.instance").read_text().strip()
+        or any(profile[key] != TARGET[key] for key in fields)
+    ):
+        raise ValueError("Fairy engine profile mismatch")
+    hashes = {
+        name: hashlib.sha256((work / name).read_bytes()).hexdigest()
+        for name in ["engine.c", *TARGET["sources"]]
+    }
+    if hashes != profile["inputs"]:
+        raise ValueError("Fairy engine input mismatch")
 
 
 def link_module(work, archive, *, scalar=False):
@@ -93,8 +126,8 @@ def link_module(work, archive, *, scalar=False):
         raise ValueError("invalid fixed memory or stack")
     exports = TARGET["scalarExports"] if scalar else TARGET["exports"]
     args = [
-        *TARGET["compileFlags"],
         archive,
+        *TARGET["compileFlags"],
         *TARGET["linkFlags"],
         f"-sINITIAL_MEMORY={memory}",
         f"-sSTACK_SIZE={stack}",
@@ -174,6 +207,8 @@ def link_module(work, archive, *, scalar=False):
     hashes = {
         name: hashlib.sha256((work / name).read_bytes()).hexdigest()
         for name in [
+            "engine-profile.json",
+            archive,
             "engine.c",
             *TARGET["sources"],
             "fairyc.wasm",
@@ -184,7 +219,6 @@ def link_module(work, archive, *, scalar=False):
         ]
     }
     record.update(module, args=args, sha256=hashes)
-    (work / "build.json").write_text(json.dumps(record, indent=2) + "\n")
     return record
 
 
@@ -237,7 +271,10 @@ def build(candidate=None):
             "run",
             "-mod=readonly",
             "-ldflags",
-            "-X main.reviewed=" + TARGET["engineSHA256"],
+            "-X main.reviewed="
+            + TARGET["engineSHA256"]
+            + " -X main.reviewedLabel="
+            + actual["version"],
             "./tools/dev/fairyc-brownie",
             engine,
             work,
@@ -252,6 +289,7 @@ def build(candidate=None):
             *(p for p in example.glob("*.mjs") if p.name != "build.mjs"),
         ]:
             shutil.copy(path, work)
+        check_profile(work, actual["version"])
         shutil.copy(root / "internal/cdriver/browser_loader.mjs", work / "inspect.mjs")
         run("patch", "--batch", "--fuzz=0", "-i", HERE / "movement.patch", cwd=work)
         shutil.copy(HERE / "deadline.mjs", work)
@@ -261,23 +299,26 @@ def build(candidate=None):
         scalar = work / "scalar"
         scalar.mkdir()
         shutil.copy(HERE / "scalar.c", work)
-        run(
-            "emcc",
-            *flags,
-            "-include",
-            "brownie_move.h",
-            "-c",
-            *TARGET["sources"],
-            cwd=work,
-        )
-        run(
-            "emar",
-            "rcs",
-            archive,
-            *(Path(s).with_suffix(".o") for s in TARGET["sources"]),
-            cwd=work,
-        )
+        commands = []
+        objects = []
+        for source_name in TARGET["sources"]:
+            obj = str(Path(source_name).with_suffix(".o"))
+            command = [*flags, "-include", "brownie_move.h", "-c", source_name, "-o", obj]
+            run("emcc", *command, cwd=work)
+            commands.append(command)
+            objects.append(obj)
+        archive_args = ["rcsD", archive, *objects]
+        run("emar", *archive_args, cwd=work)
         record = link_module(work, archive)
+        profile = json.loads((work / "engine-profile.json").read_bytes())
+        record.update(
+            engineVersion=profile["version"],
+            compiledSDK=profile["compiledSDK"],
+            mode="archive",
+            compile=commands,
+            archiveArgs=archive_args,
+        )
+        (work / "build.json").write_text(json.dumps(record, indent=2) + "\n")
         run("emcc", *flags, "-include", "brownie_move.h", "-c", "scalar.c", cwd=work)
         for name in ("scalar.o", "abi5_runtime.o", "stage0_text_view.o", "inspect.mjs"):
             shutil.copy(work / name, scalar)
@@ -300,6 +341,7 @@ def build(candidate=None):
         shutil.copy(sdk / "examples/ledger.brc", out)
         for name in [
             archive,
+            "engine-profile.json",
             "brownie_move.h",
             "fairyc.wasm",
             "fairyc.mjs",

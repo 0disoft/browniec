@@ -1,6 +1,6 @@
 ---
 title: 설치와 환경 준비
-description: Fairy C v3.19.0으로 Brownie C 3.50.0(ABI 5) Linux AMD64 규칙 SDK를 빌드하거나 Windows에서 레거시 browniec CLI를 준비합니다.
+description: Fairy C v3.29.0으로 Brownie C 3.50.0(ABI 5) Linux AMD64 규칙 SDK를 빌드하거나 Windows에서 레거시 browniec CLI를 준비합니다.
 ---
 
 Brownie C 저장소에서는 두 가지 라인을 빌드할 수 있습니다. 최신 **3.50.0 (`ABI 5`)** Linux AMD64 규칙 SDK(`./brownie`)와, Windows·Linux용 레거시 **`browniec` (`0.73`)** CLI(`fairy.toml`)입니다.
@@ -20,7 +20,7 @@ cd browniec
 
 ### 필요한 도구
 
-1. **고정된 Linux Fairy C `v3.19.0`** (`toolchain.json` 기준, `build/toolchain` 경로)
+1. **고정된 Linux Fairy C `v3.29.0`** (`toolchain.json` 기준, `build/toolchain` 경로)
 2. **Python 3.10+** (`python3`): SDK 빌드 및 검증 스크립트 실행용
 3. **GCC, Cargo, Python `jsonschema` / `referencing`**: 전체 SDK 검증 스크립트 실행 시 필요
 

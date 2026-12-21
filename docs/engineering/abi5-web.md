@@ -283,7 +283,7 @@ Run the reference verifier with `--web` to compare events against Linux.
 
 Use the Brownie repository with the adjacent Fairy C Git repository at
 the path in toolchain.json. Its object database must contain the Linux
-v3.19.0 release commit eb1c8ad86204201e0d34cfa7b3fdfc27e534012d.
+v3.29.0 release commit 4c6664aa4aeeb74739e9972a7dcce832c5194582.
 Use the normal native SDK prerequisites, Git, tar, Python 3.11+, GNU patch, Go 1.27.1, emcc and
 emar 3.1.69, Node.js 26, Chrome and Playwright (resolvable by Node).
 Run from the Brownie root.
@@ -315,10 +315,14 @@ package version. Review the following results against tools/web/target.json.
   or manifest changes and updating both pins after approval.
 
 The builder never rewrites the pins. It extracts the exact Fairy commit,
-checks the original adapter digest, applies tools/web/<revision>.patch
-without fuzz and checks the patched digest. The patch lets the isolated
-Go adapter receive one reviewed full hash via `-ldflags "-X main.reviewed=…"`.
-The adapter independently hashes the input before compilation. When changing
+checks the combined main.go and profile.go digest, applies
+tools/web/<revision>.patch without fuzz and checks the patched digest.
+The isolated Go adapter receives the reviewed engine hash and its version
+label through Go linker flags. It independently hashes the input before
+compilation. The builder checks the emitted engine profile, SDK instance,
+compile and link flags, exports and all four C input hashes. Fairy C
+3.29 supplies the whole-tick deadline for movement. The local movement
+patch adds single-Worker routing and shared input validation. When changing
 Fairy revisions, review the adapter and its patch together. The private
 adapter uses language 21 and SDK 2.0.0. Its wasm32 specialization removes
 an unused native vector import and the unreachable LP64 usize guard.
