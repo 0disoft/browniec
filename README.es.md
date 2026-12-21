@@ -2,20 +2,33 @@
 
 [English](README.md) | [한국어](README.ko.md) | **Español** | [中文](README.zh.md) | [Français](README.fr.md) | [हिन्दी](README.hi.md)
 
-Brownie C (`.brc`) es un lenguaje embebido de reglas y transformación de bytes con una máquina virtual de bytecode acotada implementada en Fairy C. Los programas se verifican estáticamente antes de ejecutarse y corren bajo un presupuesto explícito de operaciones Fuel, sin recolector de basura, aritmética de punto flotante ni acceso ambiental a archivos o red.
+Brownie C (`.brc`) permite integrar en una aplicación reglas para calcular descuentos o validar registros binarios. Una máquina virtual de bytecode escrita en Fairy C verifica cada programa antes de ejecutarlo.
 
 [Guía del SDK 3.50.0 (ABI 5)](docs/embedding/abi5.md) ·
+[Paquetes locales y reversión](docs/engineering/abi5-bundles.md) ·
 [Guía del lenguaje](tools/abi5/spec/language.md) ·
 [Gramática](tools/abi5/grammar.ebnf) ·
 [Documentación](docs-site/src/content/docs/es/index.md) ·
 [Lanzamientos](https://github.com/0disoft/browniec/releases)
 
-## Versión actual: Brownie C 3.50.0 (ABI 5)
+## Objetivos de diseño
+
+El objetivo es integrar reglas de forma segura y prever su coste. La aplicación anfitriona aprueba las condiciones de entrada y fija el presupuesto de Fuel. Las reglas se ejecutan sin recolector de basura, operaciones de coma flotante ni acceso directo a recursos externos de entrada y salida.
+
+Buscamos un entorno de ejecución pequeño y paquetes que incluyan solo los archivos necesarios para cada destino. Las pruebas cubren los entornos y casos indicados. Mide el tamaño y la latencia en tu aplicación.
+
+## SDK en desarrollo · Brownie C 3.50.0 (ABI 5)
+
+Esta guía corresponde a `HEAD`. Para la versión publicada, consulta la etiqueta [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) y su documentación.
 
 La línea de desarrollo actual es el **SDK de reglas Brownie C 3.50.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** para Linux (`toolchain.json`).
 
+- **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust admite varios planes por tick. Puedes localizar diferencias intermedias, revisar conjuntos de casos y probar la nueva sesión antes del cambio.
+- **[3.46](docs/engineering/abi5-tick-workspace.md)** — La prueba no alcanzó la reducción prevista del 10 % en el p95. Se mantuvo la máquina virtual original.
+- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — Comprueba la compatibilidad antes de aprobar. Los lotes tipados conservan el orden y admiten valores `u64`. Las políticas de rangos del Worker solo admiten `i32`.
+- **[3.37–3.40](docs/engineering/abi5-bundles.md)** — Reutiliza la memoria del tick, procesa movimientos con una sola petición al Worker, reproduce ticks sin conexión y restaura paquetes verificados.
+- **[3.33–3.36 · SDK experimental para navegadores](docs/engineering/abi5-web.md)** — Los casos comunes permiten comparar resultados y Fuel entre los motores nativo, de referencia y web. Los Workers tipados admiten entradas escalares, bytes y registros, recuperación y un plazo para todo el tick.
 - [Comparar límites de entrada y presupuestos de Fuel (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`
-- [SDK experimental para navegadores (3.28–3.30), recuperación de Workers y lotes ordenados](docs/engineering/abi5-web.md)
 - **Rutas de reglas y comparación de despliegues (3.14)**: prepara, publica y revierte mediante nueva aprobación instantáneas de reglas, y ejecuta `diff` / `compare` entre despliegues preparados ([detalles](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).
 - **Pipelines nativos y flujos reanudables (3.13)**: ejecuta pipelines tipados de 2–8 etapas y flujos enmarcados reanudables con fecha límite compartida opcional (3.8) ([detalles](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)).
 - **Registros empaquetados y operaciones SIMD (3.12)**: inspecciona layouts empaquetados (`le`/`be`) y agrega campos tipados (`sum`, `min`, `max`, `count`, `find`) ([detalles](docs/embedding/abi5.md#record-field-operations-in-312)).
@@ -59,7 +72,7 @@ python3 -B tools/build-abi5.py
 ./brownie limits --json
 ```
 
-Consulta [examples/v3](examples/v3), la [guía compacta del lenguaje](tools/abi5/spec/language.md), la [gramática](tools/abi5/grammar.ebnf) y la [verificación ABI 5](docs/embedding/abi5.md#build-and-verify-in-the-repository). Para verificar el SDK compilado, ejecuta `python3 -B tools/verify-abi5.py build/sdk5`.
+Consulta [examples/v3](examples/v3), la [guía compacta del lenguaje](tools/abi5/spec/language.md), la [gramática](tools/abi5/grammar.ebnf) y la [verificación ABI 5](docs/embedding/abi5.md#build-and-verify-in-the-repository). Para verificar el SDK compilado, ejecuta `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5`.
 
 ### Comandos CLI de `brownie` (ABI 5)
 
@@ -75,6 +88,12 @@ Consulta [examples/v3](examples/v3), la [guía compacta del lenguaje](tools/abi5
 | `brownie inspect PROJECT [--layouts]` | Inspecciona metadatos compilados y layouts empaquetados |
 | `brownie fmt` / `brownie fix` / `brownie explain` | Formatea el código, aplica correcciones seguras o explica diagnósticos |
 | `brownie diff OLD NEW` / `brownie compare OLD NEW --input ...` | Compara metadatos o resultados de ejecución y deltas de Fuel |
+| `brownie preflight PREPARED --target typed-worker --json` | Comprobar la compatibilidad del Worker sin autorizar la ejecución |
+| `brownie analyze PROJECT --compare-limits BEFORE AFTER` | Comparar límites de entrada, cotas y presupuestos de Fuel |
+| `brownie compare OLD NEW --corpus FILE --format jsonl --strict-contract` | Comparar resultados y Fuel en un conjunto de entradas e indicar la compatibilidad estricta de las rutas |
+| `brownie tick-record TICK ACTIVE --inputs FILE` | Guardar un caso con entradas explícitas |
+| `brownie tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | Localizar la primera diferencia, incluidos los resultados intermedios |
+| `brownie tick-replay --suite SUITE ACTIVE CANDIDATE` | Evaluar casos obligatorios y cambios permitidos sin cambiar de sesión |
 | `brownie migrate PROJECT` | Migra manifiestos de proyecto antiguos |
 | `brownie limits [--json]` | Muestra límites ABI 5 (`65,536` bytes fuente, `128` funciones, `4,096` filas por lote, `1,048,576` bytes de entrada) y tipos |
 

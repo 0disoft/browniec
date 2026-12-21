@@ -2,20 +2,33 @@
 
 [English](README.md) | [한국어](README.ko.md) | [Español](README.es.md) | **中文** | [Français](README.fr.md) | [हिन्दी](README.hi.md)
 
-Brownie C（`.brc`）是一门使用 Fairy C 实现的嵌入式规则与字节转换语言及有界字节码虚拟机（VM）。程序在执行前经过静态检查，并在显式的 Fuel 操作预算内运行，不包含垃圾回收、浮点运算以及默认的文件或网络访问。
+Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制记录等规则。用 Fairy C 编写的字节码虚拟机会在执行前对程序进行静态检查。
 
 [3.50.0 SDK 指南（ABI 5）](docs/embedding/abi5.md) ·
+[本地软件包验证与回滚](docs/engineering/abi5-bundles.md) ·
 [语言指南](tools/abi5/spec/language.md) ·
 [语法](tools/abi5/grammar.ebnf) ·
 [文档站点](docs-site/src/content/docs/zh/index.md) ·
 [发布版本](https://github.com/0disoft/browniec/releases)
 
-## 当前版本：Brownie C 3.50.0（ABI 5）
+## 设计目标
+
+让宿主程序能够安全地嵌入规则并预估执行成本。宿主程序审核输入条件并设置 Fuel 预算。规则运行时不使用垃圾回收或浮点运算，也不能直接访问外部输入输出资源。
+
+我们的目标是保持运行时精简，每个目标平台只分发必要的构建产物。验证结果仅适用于列出的平台和用例。请在实际应用中测量体积和延迟。
+
+## 开发版 SDK · Brownie C 3.50.0 (ABI 5)
+
+本指南以 `HEAD` 为准。使用已发布的版本时，请查阅标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 下的文档。
 
 当前开发主线是面向 Linux AMD64 的 **Brownie C 3.50.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** 工具链（`toolchain.json`）构建。
 
+- **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust 支持在同一 tick 内执行多个计划。可追踪中间结果的差异，审核回放用例集，并在切换前测试新会话。
+- **[3.46](docs/engineering/abi5-tick-workspace.md)** — 优化试验未达到 p95 延迟降低 10% 的目标，因此保留原有虚拟机。
+- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — 审批前可检查目标平台兼容性。批处理保留输入顺序并支持 `u64` 值。Worker 的范围策略仅适用于 `i32`。
+- **[3.37–3.40](docs/engineering/abi5-bundles.md)** — 复用 tick 工作区，用一次 Worker 请求处理移动操作，离线回放选定的 tick，并可回滚到已验证的软件包。
+- **[3.33–3.36 · 实验性浏览器 SDK](docs/engineering/abi5-web.md)** — 通过相同用例对比原生引擎、参考引擎和浏览器的执行结果与 Fuel 消耗。类型化 Worker 支持标量、字节和记录输入，并提供故障恢复与整个 tick 的超时控制。
 - [比较两组输入限制与 Fuel 预算是否满足证明上限 (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`
-- [实验性浏览器 SDK（3.28–3.30）、Worker 恢复与有序批处理](docs/engineering/abi5-web.md)
 - **规则路由与部署对比（3.14）**：支持规则快照的暂存、发布与重新审批回滚，并可对准备目录执行 `diff` / `compare`（[详情](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)）。
 - **原生流水线与可恢复流（3.13）**：支持 `2`–`8` 阶段类型化流水线和带可选共享超时（3.8）的可恢复分帧流（[详情](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)）。
 - **紧凑记录与 SIMD 字节操作（3.12）**：支持查看紧凑布局（`le`/`be`）并聚合类型化记录字段（`sum`、`min`、`max`、`count`、`find`）（[详情](docs/embedding/abi5.md#record-field-operations-in-312)）。
@@ -59,7 +72,7 @@ python3 -B tools/build-abi5.py
 ./brownie limits --json
 ```
 
-请参阅 [examples/v3](examples/v3)、[语言指南](tools/abi5/spec/language.md)、[语法](tools/abi5/grammar.ebnf)以及 [ABI 5 构建与验证说明](docs/embedding/abi5.md#build-and-verify-in-the-repository)。可使用 `python3 -B tools/verify-abi5.py build/sdk5` 验证构建出的 SDK。
+请参阅 [examples/v3](examples/v3)、[语言指南](tools/abi5/spec/language.md)、[语法](tools/abi5/grammar.ebnf)以及 [ABI 5 构建与验证说明](docs/embedding/abi5.md#build-and-verify-in-the-repository)。可使用 `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5` 验证构建出的 SDK。
 
 ### `brownie` CLI 命令（ABI 5）
 
@@ -75,6 +88,12 @@ python3 -B tools/build-abi5.py
 | `brownie inspect PROJECT [--layouts]` | 查看编译元数据与紧凑记录布局 |
 | `brownie fmt` / `brownie fix` / `brownie explain` | 格式化源码、应用安全修复或解释诊断码 |
 | `brownie diff OLD NEW` / `brownie compare OLD NEW --input ...` | 对比部署元数据或运行结果与 Fuel 差值 |
+| `brownie preflight PREPARED --target typed-worker --json` | 检查 Worker 兼容性，不授予执行权限 |
+| `brownie analyze PROJECT --compare-limits BEFORE AFTER` | 比较输入限制、Fuel 上界与预算 |
+| `brownie compare OLD NEW --corpus FILE --format jsonl --strict-contract` | 比较一组输入的执行结果与 Fuel 消耗，并报告严格的路由兼容性 |
+| `brownie tick-record TICK ACTIVE --inputs FILE` | 使用指定输入保存回放用例 |
+| `brownie tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | 定位首次差异，包括中间结果 |
+| `brownie tick-replay --suite SUITE ACTIVE CANDIDATE` | 检查必选用例与允许的变更，不切换会话 |
 | `brownie migrate PROJECT` | 迁移旧版项目清单 |
 | `brownie limits [--json]` | 显示 ABI 5 限制（`65,536` 源码字节、`128` 函数、`4,096` 批处理行数、`1,048,576` 输入字节）及类型 |
 

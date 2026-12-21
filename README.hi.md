@@ -2,20 +2,33 @@
 
 [English](README.md) | [한국어](README.ko.md) | [Español](README.es.md) | [中文](README.zh.md) | [Français](README.fr.md) | **हिन्दी**
 
-Brownie C (`.brc`) Fairy C में कार्यान्वित एक सीमित बाइटकोड VM के साथ एम्बेडेड नियम और बाइट-रूपांतरण भाषा है। प्रोग्राम निष्पादन से पहले स्टैटिक जाँच से गुजरते हैं और गार्बेज कलेक्शन, फ़्लोटिंग-पॉइंट गणित या डिफ़ॉल्ट फ़ाइल/नेटवर्क एक्सेस के बिना स्पष्ट Fuel ऑपरेशन बजट के अंतर्गत चलते हैं।
+Brownie C (`.brc`) से आप छूट की गणना या बाइनरी रिकॉर्ड की जाँच जैसे नियम अपने ऐप में जोड़ सकते हैं। Fairy C में लिखी गई बाइटकोड वर्चुअल मशीन हर प्रोग्राम को चलाने से पहले उसकी जाँच करती है।
 
 [3.50.0 SDK गाइड (ABI 5)](docs/embedding/abi5.md) ·
+[स्थानीय बंडल की जाँच और रोलबैक](docs/engineering/abi5-bundles.md) ·
 [भाषा गाइड](tools/abi5/spec/language.md) ·
 [व्याकरण](tools/abi5/grammar.ebnf) ·
 [दस्तावेज़ (EN)](docs-site/src/content/docs/en/index.md) ·
 [रिलीज़](https://github.com/0disoft/browniec/releases)
 
-## वर्तमान संस्करण: Brownie C 3.50.0 (ABI 5)
+## डिज़ाइन के लक्ष्य
+
+होस्ट प्रोग्राम में नियमों को सुरक्षित रूप से जोड़ना और उनकी लागत का अनुमान लगाना आसान होना चाहिए। होस्ट इनपुट की शर्तें मंज़ूर करता है और Fuel बजट तय करता है। नियम बिना गार्बेज कलेक्शन, फ़्लोटिंग-पॉइंट गणना या बाहरी इनपुट और आउटपुट तक सीधी पहुँच के चलते हैं।
+
+हमारा लक्ष्य रनटाइम को छोटा रखना और हर प्लेटफ़ॉर्म के लिए केवल ज़रूरी बिल्ड फ़ाइलें वितरित करना है। जाँच के नतीजे बताए गए प्लेटफ़ॉर्म और मामलों तक सीमित हैं। अपने ऐप में आकार और विलंब मापें।
+
+## विकासाधीन SDK · Brownie C 3.50.0 (ABI 5)
+
+यह गाइड `HEAD` पर आधारित है। प्रकाशित संस्करण के लिए टैग [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) के दस्तावेज़ देखें।
 
 वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.50.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
 
+- **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust में एक टिक के भीतर कई प्लान चल सकते हैं। बीच के परिणामों में अंतर खोजें, रीप्ले के मामलों की समीक्षा करें और बदलाव से पहले नए सत्र की जाँच करें।
+- **[3.46](docs/engineering/abi5-tick-workspace.md)** — परीक्षण में p95 को 10% घटाने का लक्ष्य पूरा नहीं हुआ। मूल VM को बनाए रखा गया।
+- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — मंज़ूरी से पहले संगतता जाँचें। बैच में इनपुट का क्रम बना रहता है और `u64` मान इस्तेमाल किए जा सकते हैं। Worker में सीमा की नीति केवल `i32` पर लागू होती है।
+- **[3.37–3.40](docs/engineering/abi5-bundles.md)** — टिक का कार्यक्षेत्र दोबारा इस्तेमाल करें, एक Worker अनुरोध में गति की गणना करें, चुने हुए टिक ऑफ़लाइन दोहराएँ और जाँचे गए बंडल पर वापस जाएँ।
+- **[3.33–3.36 · ब्राउज़र के लिए प्रायोगिक SDK](docs/engineering/abi5-web.md)** — समान मामलों पर नेटिव, संदर्भ और ब्राउज़र इंजन के परिणाम और Fuel की तुलना करें। टाइप वाले Worker स्केलर, बाइट और रिकॉर्ड इनपुट, विफलता के बाद रिकवरी और पूरे टिक की समय सीमा का समर्थन करते हैं।
 - [इनपुट सीमाओं और Fuel बजट की तुलना (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`
-- [प्रायोगिक ब्राउज़र SDK (3.28–3.30), Worker पुनर्प्राप्ति और क्रमबद्ध बैच](docs/engineering/abi5-web.md)
 - **नियम रूट और परिनियोजन तुलना (3.14)**: नियम स्नैपशॉट को स्टेज, प्रकाशित और पुनः अनुमोदित रोलबैक करें, तथा तैयार परिनियोजन पर `diff` / `compare` चलाएँ ([विवरण](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).
 - **नेटिव पाइपलाइन और पुनः शुरू करने योग्य स्ट्रीम (3.13)**: 2–8 चरणों की टाइप्ड पाइपलाइन और वैकल्पिक साझा डेडलाइन (3.8) के साथ फ्रेम्ड स्ट्रीम चलाएँ ([विवरण](docs/embedding/abi5.md#native-pipelines-and-resumable-streams-in-313)).
 - **पैक्ड रिकॉर्ड और SIMD बाइट ऑपरेशन (3.12)**: पैक्ड लेआउट (`le`/`be`) देखें और टाइप्ड रिकॉर्ड फ़ील्ड एकत्र (`sum`, `min`, `max`, `count`, `find`) करें ([विवरण](docs/embedding/abi5.md#record-field-operations-in-312)).
@@ -59,7 +72,7 @@ python3 -B tools/build-abi5.py
 ./brownie limits --json
 ```
 
-[examples/v3](examples/v3), [भाषा गाइड](tools/abi5/spec/language.md), [व्याकरण](tools/abi5/grammar.ebnf) और [ABI 5 सत्यापन](docs/embedding/abi5.md#build-and-verify-in-the-repository) देखें। बिल्ड किए गए SDK की जाँच `python3 -B tools/verify-abi5.py build/sdk5` से करें।
+[examples/v3](examples/v3), [भाषा गाइड](tools/abi5/spec/language.md), [व्याकरण](tools/abi5/grammar.ebnf) और [ABI 5 सत्यापन](docs/embedding/abi5.md#build-and-verify-in-the-repository) देखें। बिल्ड किए गए SDK की जाँच `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5` से करें।
 
 ### `brownie` CLI कमांड (ABI 5)
 
@@ -75,6 +88,12 @@ python3 -B tools/build-abi5.py
 | `brownie inspect PROJECT [--layouts]` | संकलित मेटाडेटा और पैक्ड रिकॉर्ड लेआउट देखें |
 | `brownie fmt` / `brownie fix` / `brownie explain` | कोड फ़ॉर्मेट करें, सुरक्षित सुधार करें या डायग्नोस्टिक कोड समझें |
 | `brownie diff OLD NEW` / `brownie compare OLD NEW --input ...` | तैयार परिनियोजन मेटाडेटा या निष्पादन परिणाम और Fuel अंतर की तुलना करें |
+| `brownie preflight PREPARED --target typed-worker --json` | मंज़ूरी दिए बिना Worker की संगतता जाँचें |
+| `brownie analyze PROJECT --compare-limits BEFORE AFTER` | इनपुट सीमाओं, Fuel की ऊपरी सीमा और बजट की तुलना करें |
+| `brownie compare OLD NEW --corpus FILE --format jsonl --strict-contract` | इनपुट समूह के परिणाम और Fuel की तुलना करें और रूट की सख़्त संगतता दिखाएँ |
+| `brownie tick-record TICK ACTIVE --inputs FILE` | दिए गए इनपुट से रीप्ले का मामला सहेजें |
+| `brownie tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | बीच के परिणामों समेत पहला अंतर खोजें |
+| `brownie tick-replay --suite SUITE ACTIVE CANDIDATE` | सत्र बदले बिना अनिवार्य मामलों और अनुमत बदलावों की जाँच करें |
 | `brownie migrate PROJECT` | पुराने प्रोजेक्ट मेनिफ़ेस्ट को माइग्रेट करें |
 | `brownie limits [--json]` | ABI 5 सीमाएँ (`65,536` सोर्स बाइट्स, `128` फ़ंक्शन, `4,096` बैच पंक्तियाँ, `1,048,576` इनपुट बाइट्स) और प्रकार दिखाएँ |
 

@@ -2,20 +2,33 @@
 
 [English](README.md) | **한국어** | [Español](README.es.md) | [中文](README.zh.md) | [Français](README.fr.md) | [हिन्दी](README.hi.md)
 
-Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베디드 규칙·바이트 변환 언어입니다. 프로그램은 실행 전 정적 검사를 거치며, 가비지 컬렉터·부동소수점 연산·임의 파일 및 네트워크 접근 없이 명시적인 Fuel 연산 예산 안에서 실행됩니다.
+Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은 규칙을 애플리케이션에 내장하는 언어입니다. Fairy C로 구현한 바이트코드 VM이 실행 전에 프로그램을 정적으로 검사합니다.
 
 [3.50.0 SDK 가이드 (ABI 5)](docs/embedding/abi5.md) ·
+[로컬 번들 검증과 롤백](docs/engineering/abi5-bundles.md) ·
 [언어 요약 명세](tools/abi5/spec/language.md) ·
 [문법](tools/abi5/grammar.ebnf) ·
 [문서 사이트](docs-site/src/content/docs/ko/index.md) ·
 [릴리스](https://github.com/0disoft/browniec/releases)
 
-## 최신 버전: Brownie C 3.50.0 (ABI 5)
+## 지향점
+
+호스트가 규칙을 안전하게 내장하고 실행 비용을 예측할 수 있도록 설계합니다. 호스트가 입력 조건을 승인하고 Fuel 예산을 정합니다. 규칙은 가비지 컬렉션, 부동소수점 연산, 외부 입출력 없이 실행됩니다.
+
+런타임을 작게 유지하고 대상별로 필요한 빌드 산출물만 배포하는 것이 목표입니다. 검증 결과는 명시된 대상과 작업에 한정됩니다. 실제 크기와 지연 시간은 사용 환경에서 측정하세요.
+
+## 개발용 SDK · Brownie C 3.50.0 (ABI 5)
+
+이 안내는 `HEAD` 기준입니다. 공개 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)를 사용할 때는 해당 태그의 문서를 참고하세요.
 
 현재 개발 라인은 Linux AMD64용 **Brownie C 3.50.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** 툴체인(`toolchain.json`)으로 빌드합니다.
 
+- **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust에서 여러 실행 계획을 한 틱에 처리합니다. 중간값 차이를 추적하고 재생 사례 묶음을 검토한 뒤 전환 전에 새 세션을 검사합니다.
+- **[3.46](docs/engineering/abi5-tick-workspace.md)** — 최적화 후보가 p95 단축 목표 10%에 미달해 기존 VM을 유지했습니다.
+- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — 승인 전에 실행 대상과의 호환성을 검사합니다. 일괄 실행은 입력 순서를 보존하고 `u64` 값을 지원합니다. Worker의 범위 정책은 `i32`에만 적용됩니다.
+- **[3.37–3.40](docs/engineering/abi5-bundles.md)** — 틱 작업 공간을 재사용하고 이동 연산을 Worker 요청 한 번으로 처리합니다. 선택한 틱을 오프라인에서 재생하고 검증된 번들로 복귀할 수 있습니다.
+- **[3.33–3.36 · 실험용 브라우저 SDK](docs/engineering/abi5-web.md)** — 공통 사례로 네이티브·참조 엔진·브라우저의 결과와 Fuel을 비교합니다. Typed Worker는 스칼라·바이트·레코드 입력과 장애 복구, 틱 전체 시간 제한을 지원합니다.
 - [두 설정의 입력 한도와 Fuel 상한·예산 충족 여부 비교 (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`
-- [실험용 브라우저 SDK(3.28~3.30)와 Worker 복구 및 순서 보장 일괄 실행](docs/engineering/abi5-web.md)
 - [고정폭 연산과 Fuel 분석(3.27)](docs/embedding/abi5.md#fixed-width-arithmetic-and-fuel-in-327)은 주소 폭과 독립적으로 64비트 값과 구간 끝점을 유지합니다.
 - [고정폭 명령어(3.26)](docs/embedding/abi5.md#fixed-width-instructions-in-326)는 예산 분석용 피연산자와 VM 레지스터를 별도 워드에 저장합니다.
 - [고정폭 VM 이벤트(3.25)](docs/embedding/abi5.md#fixed-width-events-in-325)는 두 개의 32비트 워드로 64비트 결과를 보존합니다.
@@ -71,7 +84,7 @@ python3 -B tools/build-abi5.py
 ./brownie limits --json
 ```
 
-[v3 예제](examples/v3), [언어 요약 명세](tools/abi5/spec/language.md), [문법](tools/abi5/grammar.ebnf), [ABI 5 빌드·검증 안내](docs/embedding/abi5.md#build-and-verify-in-the-repository)를 참고하세요. 빌드한 SDK 검증은 `python3 -B tools/verify-abi5.py build/sdk5`로 실행합니다.
+[v3 예제](examples/v3), [언어 요약 명세](tools/abi5/spec/language.md), [문법](tools/abi5/grammar.ebnf), [ABI 5 빌드·검증 안내](docs/embedding/abi5.md#build-and-verify-in-the-repository)를 참고하세요. 빌드한 SDK 검증은 `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5`로 실행합니다.
 
 ### `brownie` CLI 명령어 (ABI 5)
 
@@ -87,6 +100,12 @@ python3 -B tools/build-abi5.py
 | `brownie inspect PROJECT [--layouts]` | 컴파일된 규칙 메타데이터 및 패킹 레코드 레이아웃 조회 |
 | `brownie fmt` / `brownie fix` / `brownie explain` | 소스 포맷, 안전한 자동 수정, 진단 코드 설명 |
 | `brownie diff OLD NEW` / `brownie compare OLD NEW --input ...` | 준비된 배포본 메타데이터 비교 또는 실행 결과·Fuel 차이 비교 |
+| `brownie preflight PREPARED --target typed-worker --json` | 승인을 부여하지 않고 Worker 호환성 검사 |
+| `brownie analyze PROJECT --compare-limits BEFORE AFTER` | 입력 한도와 Fuel 상한·예산 비교 |
+| `brownie compare OLD NEW --corpus FILE --format jsonl --strict-contract` | 여러 입력의 결과와 Fuel을 비교하고 엄격한 경로 호환성 표시 |
+| `brownie tick-record TICK ACTIVE --inputs FILE` | 지정한 입력으로 재생 사례 저장 |
+| `brownie tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | 중간 결과를 포함해 첫 차이 추적 |
+| `brownie tick-replay --suite SUITE ACTIVE CANDIDATE` | 세션 전환 없이 필수 사례와 허용 변경 평가 |
 | `brownie migrate PROJECT` | 이전 프로젝트 매니페스트 마이그레이션 |
 | `brownie limits [--json]` | ABI 5 제한(`65,536` 소스 바이트, `128` 함수, `4,096` 배치 행, `1,048,576` 입력 바이트)과 입력 타입 조회 |
 

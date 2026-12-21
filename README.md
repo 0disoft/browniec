@@ -2,7 +2,7 @@
 
 **English** | [한국어](README.ko.md) | [Español](README.es.md) | [中文](README.zh.md) | [Français](README.fr.md) | [हिन्दी](README.hi.md)
 
-Brownie C (`.brc`) is an embedded rule and byte-transformation language with a bounded bytecode VM implemented in Fairy C. Programs are statically checked before execution and run under an explicit Fuel operation budget without garbage collection, floating-point math, or ambient file and network access.
+Brownie C (`.brc`) lets applications embed rules for tasks such as calculating a discount or checking a binary record. A bounded bytecode VM written in Fairy C checks each program before execution.
 
 [3.50.0 SDK Guide (ABI 5)](docs/embedding/abi5.md) ·
 [Verified local bundles and rollback](docs/engineering/abi5-bundles.md) ·
@@ -11,12 +11,24 @@ Brownie C (`.brc`) is an embedded rule and byte-transformation language with a b
 [Docs Site](docs-site/src/content/docs/en/index.md) ·
 [Releases](https://github.com/0disoft/browniec/releases)
 
-## Current Release: Brownie C 3.50.0 (ABI 5)
+## Design Goals
+
+Hosts should be able to embed rules safely and predict their cost. The host approves inputs and sets a Fuel budget. Rules run without garbage collection, floating-point operations or direct access to external I/O.
+
+We aim to keep the runtime small and ship only the artifacts each target needs. Verification covers the listed targets and workloads. Measure size and latency in your own application.
+
+## Development SDK · Brownie C 3.50.0 (ABI 5)
+
+These instructions follow `HEAD`. For the published code, use tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) and its own documentation.
 
 The current development line is the Linux AMD64 **Brownie C 3.50.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** toolchain (`toolchain.json`).
 
+- **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust supports multi-plan ticks. Trace intermediate differences, review replay suites and probe a new session before switching.
+- **[3.46](docs/engineering/abi5-tick-workspace.md)** — The trial missed the 10% p95 target. The original VM remains in use.
+- **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — Check target compatibility before approval. Typed batches preserve order and support `u64` values. Worker range policies cover only `i32`.
+- **[3.37–3.40](docs/engineering/abi5-bundles.md)** — Reuse tick storage, submit movement in one Worker request, replay selected ticks offline and roll back verified bundles.
+- **[3.33–3.36 · Experimental browser SDK](docs/engineering/abi5-web.md)** — Shared cases compare native, reference and browser results and Fuel. Typed Workers support scalar, byte and record inputs, recovery and whole-tick deadlines.
 - [Compare input limits and proof coverage for two Fuel budgets (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`
-- [Experimental browser SDK, typed scalar and byte-input rules, Worker recovery and single-request movement](docs/engineering/abi5-web.md)
 - [Fixed-width arithmetic and Fuel (3.27)](docs/embedding/abi5.md#fixed-width-arithmetic-and-fuel-in-327) preserve 64-bit values and proof bounds independently of index width.
 - [Fixed-width instructions (3.26)](docs/embedding/abi5.md#fixed-width-instructions-in-326) keep proof operands and VM registers in separate words.
 - [Fixed-width VM events (3.25)](docs/embedding/abi5.md#fixed-width-events-in-325) preserve 64-bit results across two 32-bit words.
@@ -72,7 +84,7 @@ python3 -B tools/build-abi5.py
 ./brownie limits --json
 ```
 
-See [examples/v3](examples/v3), the [compact language guide](tools/abi5/spec/language.md), [grammar](tools/abi5/grammar.ebnf), and [ABI 5 verification commands](docs/embedding/abi5.md#build-and-verify-in-the-repository). Run `python3 -B tools/verify-abi5.py build/sdk5` to verify the built SDK.
+See [examples/v3](examples/v3), the [compact language guide](tools/abi5/spec/language.md), [grammar](tools/abi5/grammar.ebnf), and [ABI 5 verification commands](docs/embedding/abi5.md#build-and-verify-in-the-repository). Run `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5` to verify the built SDK.
 
 ### `brownie` CLI Commands (ABI 5)
 
@@ -88,6 +100,12 @@ See [examples/v3](examples/v3), the [compact language guide](tools/abi5/spec/lan
 | `brownie inspect PROJECT [--layouts]` | Inspect compiled rule metadata and packed record layouts |
 | `brownie fmt` / `brownie fix` / `brownie explain` | Format source, apply safe fixes, or explain diagnostic codes |
 | `brownie diff OLD NEW` / `brownie compare OLD NEW --input ...` | Diff prepared deployment metadata or compare execution results and Fuel deltas |
+| `brownie preflight PREPARED --target typed-worker --json` | Check Worker compatibility without granting approval |
+| `brownie analyze PROJECT --compare-limits BEFORE AFTER` | Compare input limits, Fuel bounds and budgets |
+| `brownie compare OLD NEW --corpus FILE --format jsonl --strict-contract` | Compare results and Fuel across a corpus and report strict route compatibility |
+| `brownie tick-record TICK ACTIVE --inputs FILE` | Save a replay case using explicit inputs |
+| `brownie tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | Locate the first difference, including intermediate results |
+| `brownie tick-replay --suite SUITE ACTIVE CANDIDATE` | Evaluate required cases and allowed changes without switching sessions |
 | `brownie migrate PROJECT` | Migrate older project manifests |
 | `brownie limits [--json]` | Show ABI 5 limits (`65,536` source bytes, `128` functions, `4,096` batch rows, `1,048,576` input bytes) and input types |
 
