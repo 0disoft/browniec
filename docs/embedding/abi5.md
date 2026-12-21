@@ -1,4 +1,4 @@
-# Brownie C 3.48.0 rule SDK
+# Brownie C 3.49.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1817,3 +1817,56 @@ Trace mode omits input payloads and returned values by default. Add
 `--show-values` only to disclose changed values and committed outputs.
 Integer results are decimal strings. Protect the output and original
 case files, which can contain plan metadata and diagnostics.
+
+### Offline candidate approval
+
+Run the packaged CLI against immutable prepared directories and trusted ABI 5
+SDKs. The first command compares rules in one engine. The second compares
+two engines in separate processes with identical rules and a common driver.
+
+```sh
+brownie tick-replay --suite suite.json active candidate
+brownie tick-replay --suite suite.json active active --active-sdk old --candidate-sdk new
+```
+
+```json
+{
+  "schema": "brownie.tick-suite/1",
+  "required_targets": ["native"],
+  "cases": [
+    {"id":"move","case":"case.json","inputs":"inputs.json","required":true,
+     "expected":[],"max_fuel_delta":0}
+  ]
+}
+```
+
+Use unique IDs and sibling JSON files. Include at least one required case.
+An SDK path selects a prefix or a bundle containing native and reference
+prefixes. The default is the invoking prefix. Require both targets with
+`["native","reference"]` and a bundle. Other targets, including web, count
+as unavailable. Suite approval does not certify browser behavior.
+
+Expected changes must exactly match the set of changed fields. For example,
+`["0.value","1.value"]` permits a changed return at each of the first two
+steps. Step fields are outcome, value, error, reason and offset. Summary
+fields are stop, index, error, reason, offset, unknown and committed. The
+absolute Fuel allowance applies to each shared step and the total separately.
+Field allowances permit any new value for that field. To require specific
+results, review the candidate independently with tick-replay --trace and
+pin the optional candidate_digest from the report. It covers the candidate
+summary and its entire event sequence, including values and Fuel.
+
+The brownie.tick-suite-report/1 denominator counts every case on every
+required target. Exit 0 requires all mandatory rows to match. Exit 3 includes
+the first blocker. Unreproduced observations, input gaps, deferred work,
+deadlines and unavailable targets cannot satisfy mandatory rows. Optional
+cases still contribute to counts. Invalid suite requests exit 2. Plans are
+shared within each evaluator by source and prepared documents, including
+approval generation, ranges and limits.
+
+The report binds the suite, allowances, loaded case and input files, rules,
+driver and checked engine receipts. Its sha256 covers the object without
+that field using Python json.dumps with sorted keys, ASCII escaping and
+compact separators, encoded as UTF-8. Protect the report like its inputs.
+Hashes identify evidence and do not authenticate it. No live route, shadow
+or SDK pointer changes during replay.

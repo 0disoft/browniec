@@ -13,19 +13,22 @@ def verify_tick_replay(sdk):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
 
-        def call(*args, reject=False):
+        def call(*args, reject=False, blocked=False):
             result = subprocess.run(
                 [cli, *args],
                 cwd=root,
                 text=True,
                 capture_output=True,
-                timeout=15,
+                timeout=90 if "--suite" in args else 15,
                 check=False,
             )
             if reject:
                 assert result.returncode == 2 and "error:" in result.stderr, result
                 return None
-            assert result.returncode == 0, result.stderr
+            assert result.returncode == (3 if blocked else 0), (
+                result.stderr,
+                result.stdout[:600],
+            )
             return json.loads(result.stdout)
 
         def save(path, data):
@@ -102,6 +105,86 @@ def verify_tick_replay(sdk):
         assert case["observed"]["values"] == ["123456792", "123456790"]
         assert case["plans"]["a"]["generation"] == "9007199254740993"
         assert "123456789" not in json.dumps(case)
+        target = (
+            "native"
+            if json.loads((sdk / "receipt.json").read_text())["profile"] == "native"
+            else "reference"
+        )
+        entry = {
+            "id": "first",
+            "case": "case.json",
+            "inputs": "inputs.json",
+            "required": True,
+            "expected": [],
+            "max_fuel_delta": 0,
+        }
+
+        def suite(
+            candidate="active",
+            active="active",
+            *,
+            cases=None,
+            targets=None,
+            swap=False,
+            blocked=False,
+        ):
+            save(
+                "suite.json",
+                {
+                    "schema": "brownie.tick-suite/1",
+                    "required_targets": targets or [target],
+                    "cases": cases or [entry],
+                },
+            )
+            report = call(
+                "tick-replay",
+                "--suite",
+                "suite.json",
+                active,
+                candidate,
+                *(["--candidate-sdk", sdk.resolve()] if swap else []),
+                blocked=blocked,
+            )
+            assert report["eligible"] is not blocked
+            assert "12345678" not in json.dumps(report)
+            return report
+
+        many = suite(cases=[{**entry, "id": str(i)} for i in range(1000)])
+        assert many["denominator"] == 1000 and many["counts"] == {"matched": 1000}
+        assert many["preparations"] == 2 and many["mode"] == "rules"
+        both = suite(swap=True)
+        assert both["mode"] == "sdk" and both["preparations"] == 4
+        assert suite("value", swap=True, blocked=True)["counts"] == {"incomparable": 1}
+        assert (
+            suite(targets=[target, "web"], blocked=True)["first_blocker"]["status"]
+            == "target_unavailable"
+        )
+        changed = suite("value", blocked=True)
+        assert changed["first_blocker"]["changes"] == ["0.value", "1.value"]
+        accepted = suite("value", cases=[{**entry, "expected": ["0.value", "1.value"]}])
+        assert accepted["bindings"]["allowances"] != changed["bindings"]["allowances"]
+        pinned = {
+            **entry,
+            "expected": ["0.value", "1.value"],
+            "candidate_digest": changed["first_blocker"]["candidate_digest"],
+        }
+        suite("value", cases=[pinned])
+        suite("value", cases=[{**pinned, "candidate_digest": "0" * 64}], blocked=True)
+        print(
+            "PASS offline suite approval, 1000 cases / 2 plans, isolated SDK comparison and exact candidate digest"
+        )
+        assert accepted["sha256"] != changed["sha256"]
+        assert suite("fuel", blocked=True)["first_blocker"]["max_fuel_delta"] == 2
+        suite("fuel", cases=[{**entry, "max_fuel_delta": 2}])
+        absent = {**entry, "id": "absent", "inputs": "missing.json"}
+        assert (
+            suite(cases=[entry, absent], blocked=True)["first_blocker"]["id"]
+            == "absent"
+        )
+        assert suite(cases=[entry, {**absent, "required": False}])["counts"] == {
+            "matched": 1,
+            "missing_input": 1,
+        }
         for folder, expected in [
             ("active", "equal"),
             ("value", "value_changed"),
@@ -165,11 +248,15 @@ def verify_tick_replay(sdk):
         save("case.json", case)
         save("inputs.json", {**data, "r1": {"dx": 3}})
         assert replay("value")["classification"] == "input_changed"
+        assert suite(blocked=True)["counts"] == {"input_changed": 1}
         assert trace("value")["trace"]["comparable"] is None
         save("inputs.json", data)
         record("late")
         hidden = trace("hidden", "late")
         assert hidden["classification"] == "equal"
+        assert suite("hidden", "late", blocked=True)["first_blocker"]["changes"] == [
+            "0.value"
+        ]
         assert hidden["trace"]["first_difference"] == {"index": 0, "plan": "a"}
         assert not hidden["trace"]["summary_changes"]
         assert "123456" not in json.dumps(hidden)
@@ -209,6 +296,7 @@ def verify_tick_replay(sdk):
         )
         assert case["observed"]["index"] == 1 and case["observed"]["spent"] == 5
         assert replay("active")["classification"] == "budget_deferred"
+        assert suite(blocked=True)["counts"] == {"budget_deferred": 1}
         deferred = trace("active")["trace"]
         assert (
             deferred["comparable"]["end_exclusive"] == 1
@@ -236,6 +324,7 @@ def verify_tick_replay(sdk):
         assert result["observed"]["unknown"] and result["observed"]["spent"] == 5
         timeout = call("tick-replay", "case.json", "absent", "absent", "--trace")
         assert timeout["classification"] == "observed_deadline"
+        assert suite(blocked=True)["counts"] == {"observation_only": 1}
         assert timeout["trace"]["comparable"] is None and timeout["observed"]["unknown"]
         assert "active" not in timeout and "candidate" not in timeout
         save("observed.json", {**observed, "committed": True})

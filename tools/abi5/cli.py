@@ -1544,9 +1544,8 @@ def compare_corpus(api, left, right, args, encode):
     }
 
 
-def replay_command(lib, api, stack, args):
+def replay_runtime(lib, api, stack):
     sys.dont_write_bytecode = True
-    import tick_replay
 
     def document(path):
         obj = json.loads(read(path, 8 * 1024 * 1024).decode(), object_pairs_hook=unique)
@@ -1574,6 +1573,19 @@ def replay_command(lib, api, stack, args):
         status = api.execute(plan, c.byref(grant), data, len(data), c.byref(result))
         return status, None if status else describe_result(result, dep)
 
+    return document, resolve, run
+
+
+def replay_command(lib, api, stack, args):
+    document, resolve, run = replay_runtime(lib, api, stack)
+    import tick_replay
+
+    if getattr(args, "suite", False):
+        import tick_suite
+
+        return tick_suite.report(args, ROOT, document, read, member, identity, BATCH_MAX)
+    require(not getattr(args, "active_sdk", None) and not getattr(args, "candidate_sdk", None),
+            "SDK selection requires --suite")
     return tick_replay.process(args, document, resolve, run, identity, BATCH_MAX)
 
 
@@ -1697,6 +1709,19 @@ class CheckedOutput(io.FileIO):
         return len(data)
 
 
+def open_sdk(root):
+    lib = c.CDLL(str(root / "lib/libbrownie.so.5"))
+    api = Api()
+    lib.bc_get_api_v5.argtypes = [U, H, P(Api)]
+    require(
+        lib.bc_get_api_v5(5, c.sizeof(api), c.byref(api)) == 0
+        and api.revision == 5
+        and api.size == c.sizeof(api),
+        "ABI 5 required",
+    )
+    return lib, api
+
+
 def main():
     if isinstance(getattr(sys.stdout, "buffer", None), io.FileIO):
         out = sys.stdout
@@ -1722,6 +1747,9 @@ def main():
             tick.add_argument("--observed", type=Path)
         else:
             tick.add_argument("candidate", type=Path)
+            tick.add_argument("--suite", action="store_true", help="evaluate an offline tick suite")
+            tick.add_argument("--active-sdk", type=Path, help="trusted SDK prefix or bundle")
+            tick.add_argument("--candidate-sdk", type=Path, help="compare SDK engines with fixed rules")
             tick.add_argument("--trace", action="store_true",
                               help="compare offline events through the first stop on either path")
             tick.add_argument("--show-values", action="store_true",
@@ -1816,21 +1844,15 @@ def main():
             print("types = " + ", ".join(TYPE_INFO))
         return
     try:
-        lib = c.CDLL(str(ROOT / "lib/libbrownie.so.5"))
-        api = Api()
-        lib.bc_get_api_v5.argtypes = [U, H, P(Api)]
-        require(
-            lib.bc_get_api_v5(5, c.sizeof(api), c.byref(api)) == 0
-            and api.revision == 5
-            and api.size == c.sizeof(api),
-            "ABI 5 required",
-        )
+        lib, api = open_sdk(ROOT)
         with ExitStack() as stack:
             result = invoke(lib, api, stack, args)
             if getattr(args, "json", False):
                 result.setdefault("diagnostics", [])
             if result is not None:
                 print(json.dumps(result, indent=2))
+                if getattr(args, "suite", False) and not result["eligible"]:
+                    raise SystemExit(3)
                 if args.command == "preflight" and not result["compatible"]:
                     raise SystemExit(3)
                 if getattr(args, "corpus", None) and not result["corpus"]["complete"]:

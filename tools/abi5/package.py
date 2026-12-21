@@ -11,6 +11,7 @@ def package(sdk):
     (sdk / "bin").mkdir()
     shutil.copy(ROOT / "tools/abi5/cli.py", sdk / "bin/brownie")
     shutil.copy(ROOT / "tools/abi5/tick_replay.py", sdk / "bin")
+    shutil.copy(ROOT / "tools/abi5/tick_suite.py", sdk / "bin")
     shutil.copytree(ROOT / "examples/v3", sdk / "examples")
     shutil.copytree(ROOT / "schemas/v4", sdk / "schemas/v4")
     shutil.copytree(ROOT / "schemas/v5", sdk / "schemas/v5")
