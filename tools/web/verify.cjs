@@ -14,7 +14,7 @@ const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
 const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs"];
-const files = new Set([...runtime,"move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
+const files = new Set([...runtime,"scalar.mjs","scalar.wasm","parity.json","checkout.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
 for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
     if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
@@ -133,6 +133,103 @@ async function bench() {
     return data;
 }
 
+// Exercise the exported ABI without JS type conversion.
+async function verifyScalarCells(spec) {
+    const {inspect} = await import(path.join(web,"scalar.mjs"));
+    const {exports:e} = await WebAssembly.instantiate(await inspect(read("scalar.wasm")));
+    e.emscripten_stack_init();
+    e.__set_stack_limits(e.emscripten_stack_get_base(),16);
+    e._initialize();
+    const buffer = e.memory.buffer, start = e.fairy_inputs();
+    const input = new DataView(buffer,start,64);
+    function prepare(id,extra=0) {
+        const vector = spec.vectors.find(v=>v.id===id);
+        const wire = Buffer.from(spec.profiles[vector.profile].signature,"hex");
+        e.fairy_begin();
+        for (const byte of Buffer.from(vector.source)) e.fairy_push(byte);
+        new Uint8Array(buffer,start,wire.length).set(wire);
+        return e.scalar_prepare(vector.fuel,wire.length+extra);
+    }
+    assert.equal(prepare("add",1),1);
+    assert.equal(prepare("u64"),1);
+    assert.equal(prepare("add"),0);
+    const old = e.fairy_generation();
+    input.setBigInt64(0,2147483648n,true);
+    input.setBigInt64(8,0n,true);
+    assert.equal(e.scalar_tick(old,2),1);
+    assert.equal(prepare("bool-1"),0);
+    const active = e.fairy_generation();
+    input.setBigInt64(0,2n,true);
+    assert.equal(e.scalar_tick(old,2),5);
+    assert.equal(e.scalar_tick(active,1),1);
+    input.setBigInt64(0,1n,true);
+    assert.equal(e.scalar_tick(active,0),1);
+    assert.equal(e.scalar_tick(active,1),0);
+    assert.equal(e.fairy_event(0),1);
+}
+
+async function scalarParity({vectors,profiles}) {
+    const {loadScalar} = await import("./scalar.mjs");
+    const vm = await loadScalar();
+    const rows = [];
+    let previous;
+    function rejects(action,kind,message) {
+        try { action(); }
+        catch (err) { if (err instanceof kind && (!message || err.message===message)) return; throw err; }
+        throw Error("accepted invalid scalar request");
+    }
+    for (const v of vectors) {
+        if (v.profile === "u64") {
+            rows.push(null);
+            continue;
+        }
+        const profile = profiles[v.profile];
+        const plan = vm.prepare(v.source,profile,v.fuel);
+        if (plan.status || !plan.bound || plan.bound > v.fuel)
+            throw Error("scalar approval "+v.id+" "+JSON.stringify(plan));
+        if (previous) rejects(()=>vm.tick(previous,[]),Error,"stale or unapproved plan");
+        const args = profile.params.map(([,kind],i)=>kind === "bool" ? v.cells[i]==="1" :
+            kind === "i64" ? BigInt(v.cells[i]) : Number(v.cells[i]));
+        const {generation,value,fuel_used,...event} = vm.tick(plan,args);
+        if (generation !== plan.generation || (previous && generation===previous.generation))
+            throw Error("scalar generation");
+        if (event.outcome==="return" && typeof value !==
+            ({bool:"boolean",i32:"number",i64:"bigint"})[profile.output]) throw Error("output type");
+        rows.push({...event,value:value===null ? null : String(typeof value==="boolean" ? +value : value),
+            fuel_used:String(fuel_used),completed:1,committed:event.outcome==="return",
+            generation_change:previous ? "replaced" : "initial"});
+        previous = plan;
+    }
+    const src = vectors.find(v=>v.id==="below").source;
+    const sig = profiles.checkout;
+    const plan = vm.prepare(src,sig,1000);
+    for (const change of [{rule:"other"},{output:"bool"},{params:[]},
+        {params:[...sig.params].reverse()},
+        {params:[["subtotal","i32"],...sig.params.slice(1)]}]) {
+        if (vm.prepare(src,{...sig,...change},1000).status!==1) throw Error("descriptor mismatch accepted");
+    }
+    if (vm.prepare("rule",sig,1000).status!==3 || vm.prepare(src,sig,1).status!==4)
+        throw Error("expected rejection");
+    if (vm.tick(plan,[30000n,true,1000n]).value!==32000n) throw Error("lost approved checkout");
+    for (const args of [[1,true,0n],[1n,1,0n],[1n,true],[1n,true,2n**63n],[-(2n**63n)-1n,true,0n]])
+        rejects(()=>vm.tick(plan,args),TypeError);
+    rejects(()=>vm.tick({...plan},[0n,false,0n]),Error);
+    const params = Array.from({length:8},(_,i)=>["p"+i,"i32"]);
+    const eight = vm.prepare("rule last("+params.map(([k])=>k+": i32").join(", ")+"): i32 { return p7 }",
+        {rule:"last",params,output:"i32"},100);
+    if (eight.status || vm.tick(eight,[0,1,2,3,4,5,6,-2147483648]).value!==-2147483648)
+        throw Error("eight parameters");
+    rejects(()=>vm.tick(eight,[0,1,2,3,4,5,6,2147483648]),TypeError);
+    rejects(()=>vm.prepare(src,{...sig,params:[...params,params[0]]},1000),TypeError);
+    const zero = vm.prepare("rule constant(): i32 { return 42 }",
+        {rule:"constant",params:[],output:"i32"},100);
+    if (zero.status || vm.tick(zero,[]).value!==42) throw Error("zero parameters");
+    const active = vm.prepare(src,sig,1000);
+    if (vm.prepare("rule",sig,1000).status!==3 ||
+        vm.tick(active,[-1n,false,0n]).reason!=="InvalidSubtotal") throw Error("lost source span");
+    return rows;
+}
+
 async function parity(vectors) {
     const {load,EngineWorker} = await import("./brownie.mjs");
     const worker = new EngineWorker();
@@ -187,11 +284,16 @@ async function main() {
     try {
         const page = await browser.newPage();
         await page.goto("http://127.0.0.1:"+server.address().port);
+        const spec = JSON.parse(read("parity.json"));
+        assert.deepEqual(record.scalar.imports,[]);
+        assert.equal(read("checkout.brc").toString(),spec.vectors.find(v=>v.id==="below").source);
+        await verifyScalarCells(spec);
+        const scalar = await page.evaluate(scalarParity,spec);
         if (process.argv[2] === "--vectors") {
             assert.equal(fs.realpathSync(process.argv[3]),sdk);
             assert.equal(digest(read("parity.json")),record.sha256["parity.json"]);
             assert.deepEqual(read("parity.json"),fs.readFileSync(sdk+"/spec/parity.json"));
-            console.log(JSON.stringify(await page.evaluate(parity,JSON.parse(read("parity.json")).vectors)));
+            console.log(JSON.stringify({scalar,...await page.evaluate(parity,spec.vectors)}));
             return;
         }
         const result = await page.evaluate(verify,{source,bits64:bits});

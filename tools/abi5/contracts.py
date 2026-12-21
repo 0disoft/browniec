@@ -214,18 +214,58 @@ def parity_spec(contract):
                 "fuel": 100,
             }
         )
+    checkout = (ROOT / "examples/v3/checkout.brc").read_text()
+    for name, subtotal, member, coupon in [
+        ("below", 29999, 1, 1000),
+        ("threshold", 30000, 1, 1000),
+        ("guest", 30000, 0, 1000),
+        ("excess", 30000, 1, 30001),
+        ("negative-coupon", 30000, 1, -1),
+        ("negative-subtotal", -1, 0, 0),
+        ("safe", 2**53 - 1, 0, 0),
+        ("boundary", 2**53, 1, 0),
+        ("wide", 2**53 + 1, 1, 0),
+        ("maximum", 2**63 - 1, 1, 1),
+    ]:
+        vectors.append(
+            {
+                "id": name,
+                "profile": "checkout",
+                "source": checkout,
+                "cells": list(map(str, (subtotal, member, coupon))),
+                "fuel": 1000,
+            }
+        )
+    for bit in ("0", "1"):
+        vectors.append(
+            {
+                "id": "bool-" + bit,
+                "profile": "bool",
+                "source": "rule echo(x: bool): bool { return x }",
+                "cells": [bit],
+                "fuel": 100,
+            }
+        )
     profiles = {}
-    for kind in ["i32", "i64", "u64"]:
-        move_rule = kind == "i32"
-        rule = "move_x" if move_rule else "echo"
-        params = ["x", "dx"] if move_rule else ["x"]
-        tag = contract["types"][kind]["id"]
-        wire = bytes([tag, len(params), len(rule)]) + rule.encode()
-        for param in params:
-            wire += bytes([tag, len(param)]) + param.encode()
-        profiles["move_x" if move_rule else kind] = {
+    for key, rule, kind, params in [
+        ("move_x", "move_x", "i32", [("x", "i32"), ("dx", "i32")]),
+        (
+            "checkout",
+            "checkout",
+            "i64",
+            [("subtotal", "i64"), ("member", "bool"), ("coupon", "i64")],
+        ),
+        *((t, "echo", t, [("x", t)]) for t in ("i64", "u64", "bool")),
+    ]:
+        types = contract["types"]
+        wire = bytes([types[kind]["id"], len(params), len(rule)]) + rule.encode()
+        for name, param in params:
+            wire += bytes([types[param]["id"], len(name)]) + name.encode()
+        profiles[key] = {
             "output": kind,
             "signature": wire.hex(),
+            "rule": rule,
+            "params": params,
         }
     return {
         "schema": "brownie.parity/1",

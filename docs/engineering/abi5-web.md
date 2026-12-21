@@ -1,10 +1,42 @@
-# Brownie C 3.33.0 experimental browser SDK
+# Brownie C 3.34.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
-source in a browser. The compiler, verifier, Fuel analysis and VM share one
-Wasm module. There are no Wasm imports. No bytecode loader or guest file,
+and typed scalar source in a browser. Each module contains the compiler,
+verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.34 · Typed scalar rules
+
+Serve `scalar.mjs`, `scalar.wasm` and the example `checkout.brc` together.
+The experimental direct scalar session runs trusted source synchronously.
+It has its own fixed 16 MiB memory and 4 MiB stack. Worker recovery and
+movement batches still belong to the original movement module.
+
+```js
+import {loadScalar} from "./scalar.mjs";
+const vm = await loadScalar();
+const text = await (await fetch("./checkout.brc")).text();
+const plan = vm.prepare(text, {
+    rule: "checkout", output: "i64",
+    params: [["subtotal","i64"], ["member","bool"], ["coupon","i64"]]
+}, 1000);
+if (plan.status) throw Error("approval failed: " + plan.status);
+const event = vm.tick(plan, [30000n, true, 1000n]);
+if (event.outcome === "return") console.log(event.value); // 32000n
+```
+
+Use up to eight ordered parameters and one return type. Pass i32 as a signed
+32-bit integer Number, i64 as a signed 64-bit BigInt and bool as a boolean.
+Each input occupies one little-endian 64-bit cell. No implicit conversions.
+The host checks the compiled descriptor and requires a proven bound within
+1–16,000,000 Fuel. Source is limited to 65,536 UTF-8 bytes.
+Invalid JS arguments throw. Nonzero approval status (1 argument/signature,
+2 limit, 3 compile, 4 denied) leaves the prior plan active. Successful
+replacement invalidates it. Pass the actual plan object to its own session.
+A tick returns outcome, output type, typed value (null on fail/trap), error,
+reason, byte offset, fuel_used and generation. Serialize BigInt explicitly.
+Run the reference verifier with `--web` to compare events against Linux.
 
 ## 3.28 · Build and compare
 

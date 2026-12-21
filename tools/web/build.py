@@ -1,4 +1,4 @@
-"""Build the experimental move_x archive and browser bundle from pinned inputs."""
+"""Build the experimental movement and scalar browser modules from pinned inputs."""
 
 import argparse
 import hashlib
@@ -87,11 +87,11 @@ def patch_adapter(root, target):
         raise ValueError("unexpected patched Fairy adapter")
 
 
-def link_module(work, archive):
+def link_module(work, archive, *, scalar=False):
     memory, stack = TARGET["memoryBytes"], TARGET["stackBytes"]
     if not (65536 <= stack < memory <= 2**31 and stack % 65536 == memory % 65536 == 0):
         raise ValueError("invalid fixed memory or stack")
-    exports = TARGET["exports"]
+    exports = TARGET["scalarExports"] if scalar else TARGET["exports"]
     args = [
         *TARGET["compileFlags"],
         archive,
@@ -116,11 +116,18 @@ def link_module(work, archive):
         f"const api={json.dumps(api, separators=(',', ':'))}, pages={pages}, "
         f"maxPages={pages}, stackBytes={stack};\n"
     )
+    loader = (work / "inspect.mjs").read_text()
+    if scalar:
+        if loader.count("./fairyc.wasm") != 1:
+            raise ValueError("unexpected browser loader")
+        loader = loader.replace("./fairyc.wasm", "./scalar.wasm")
     (work / "fairyc.mjs").write_text(
         prefix
-        + (work / "inspect.mjs").read_text()
+        + loader
         + "\n"
-        + (work / "session.mjs").read_text()
+        + (
+            (HERE / "scalar-session.js") if scalar else (work / "session.mjs")
+        ).read_text()
     )
     run(
         "node",
@@ -139,6 +146,14 @@ def link_module(work, archive):
     module = json.loads((work / "module.json").read_bytes())
     if module["imports"]:
         raise ValueError("unexpected Wasm imports")
+    if scalar:
+        return {
+            **module,
+            "args": args,
+            "hostSHA256": hashlib.sha256(
+                (work.parent / "scalar.c").read_bytes()
+            ).hexdigest(),
+        }
     record = {
         key: TARGET[key]
         for key in (
@@ -234,6 +249,9 @@ def build():
         archive = "libbrownie_move.a"
         flags = TARGET["compileFlags"]
         shutil.copy(HERE / "brownie_move.h", work)
+        scalar = work / "scalar"
+        scalar.mkdir()
+        shutil.copy(HERE / "scalar.c", work)
         run(
             "emcc",
             *flags,
@@ -251,9 +269,25 @@ def build():
             cwd=work,
         )
         record = link_module(work, archive)
+        run("emcc", *flags, "-include", "brownie_move.h", "-c", "scalar.c", cwd=work)
+        for name in ("scalar.o", "abi5_runtime.o", "stage0_text_view.o", "inspect.mjs"):
+            shutil.copy(work / name, scalar)
+        run(
+            "emar",
+            "rcs",
+            "scalar.a",
+            "scalar.o",
+            "abi5_runtime.o",
+            "stage0_text_view.o",
+            cwd=scalar,
+        )
+        record["scalar"] = link_module(scalar, "scalar.a", scalar=True)
         run("sh", example / "compare.sh", sdk, work, cwd=root)
         out = root / "bundle"
         out.mkdir()
+        for ext in ("wasm", "mjs"):
+            shutil.copy(scalar / f"fairyc.{ext}", out / f"scalar.{ext}")
+        shutil.copy(sdk / "examples/checkout.brc", out)
         for name in [
             archive,
             "brownie_move.h",

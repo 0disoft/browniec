@@ -24,15 +24,70 @@
   "profiles": {
     "move_x": {
       "output": "i32",
-      "signature": "0102066d6f76655f7801017801026478"
+      "signature": "0102066d6f76655f7801017801026478",
+      "rule": "move_x",
+      "params": [
+        [
+          "x",
+          "i32"
+        ],
+        [
+          "dx",
+          "i32"
+        ]
+      ]
+    },
+    "checkout": {
+      "output": "i64",
+      "signature": "090308636865636b6f75740908737562746f74616c02066d656d6265720906636f75706f6e",
+      "rule": "checkout",
+      "params": [
+        [
+          "subtotal",
+          "i64"
+        ],
+        [
+          "member",
+          "bool"
+        ],
+        [
+          "coupon",
+          "i64"
+        ]
+      ]
     },
     "i64": {
       "output": "i64",
-      "signature": "0901046563686f090178"
+      "signature": "0901046563686f090178",
+      "rule": "echo",
+      "params": [
+        [
+          "x",
+          "i64"
+        ]
+      ]
     },
     "u64": {
       "output": "u64",
-      "signature": "0601046563686f060178"
+      "signature": "0601046563686f060178",
+      "rule": "echo",
+      "params": [
+        [
+          "x",
+          "u64"
+        ]
+      ]
+    },
+    "bool": {
+      "output": "bool",
+      "signature": "0201046563686f020178",
+      "rule": "echo",
+      "params": [
+        [
+          "x",
+          "bool"
+        ]
+      ]
     }
   },
   "vectors": [
@@ -121,6 +176,134 @@
       "source": "rule echo(x: u64): u64 { return x }",
       "cells": [
         "18446744073709551615"
+      ],
+      "fuel": 100
+    },
+    {
+      "id": "below",
+      "profile": "checkout",
+      "source": "rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {\n    if subtotal < 0 {\n        fail InvalidSubtotal\n    }\n    if coupon < 0 {\n        fail InvalidCoupon\n    }\n    var total := subtotal\n    if member && subtotal >= 30000 {\n        if coupon > subtotal {\n            total = 0\n        } else {\n            total -= coupon\n        }\n    }\n    if total < 30000 {\n        total += 3000\n    }\n    return total\n}\n",
+      "cells": [
+        "29999",
+        "1",
+        "1000"
+      ],
+      "fuel": 1000
+    },
+    {
+      "id": "threshold",
+      "profile": "checkout",
+      "source": "rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {\n    if subtotal < 0 {\n        fail InvalidSubtotal\n    }\n    if coupon < 0 {\n        fail InvalidCoupon\n    }\n    var total := subtotal\n    if member && subtotal >= 30000 {\n        if coupon > subtotal {\n            total = 0\n        } else {\n            total -= coupon\n        }\n    }\n    if total < 30000 {\n        total += 3000\n    }\n    return total\n}\n",
+      "cells": [
+        "30000",
+        "1",
+        "1000"
+      ],
+      "fuel": 1000
+    },
+    {
+      "id": "guest",
+      "profile": "checkout",
+      "source": "rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {\n    if subtotal < 0 {\n        fail InvalidSubtotal\n    }\n    if coupon < 0 {\n        fail InvalidCoupon\n    }\n    var total := subtotal\n    if member && subtotal >= 30000 {\n        if coupon > subtotal {\n            total = 0\n        } else {\n            total -= coupon\n        }\n    }\n    if total < 30000 {\n        total += 3000\n    }\n    return total\n}\n",
+      "cells": [
+        "30000",
+        "0",
+        "1000"
+      ],
+      "fuel": 1000
+    },
+    {
+      "id": "excess",
+      "profile": "checkout",
+      "source": "rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {\n    if subtotal < 0 {\n        fail InvalidSubtotal\n    }\n    if coupon < 0 {\n        fail InvalidCoupon\n    }\n    var total := subtotal\n    if member && subtotal >= 30000 {\n        if coupon > subtotal {\n            total = 0\n        } else {\n            total -= coupon\n        }\n    }\n    if total < 30000 {\n        total += 3000\n    }\n    return total\n}\n",
+      "cells": [
+        "30000",
+        "1",
+        "30001"
+      ],
+      "fuel": 1000
+    },
+    {
+      "id": "negative-coupon",
+      "profile": "checkout",
+      "source": "rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {\n    if subtotal < 0 {\n        fail InvalidSubtotal\n    }\n    if coupon < 0 {\n        fail InvalidCoupon\n    }\n    var total := subtotal\n    if member && subtotal >= 30000 {\n        if coupon > subtotal {\n            total = 0\n        } else {\n            total -= coupon\n        }\n    }\n    if total < 30000 {\n        total += 3000\n    }\n    return total\n}\n",
+      "cells": [
+        "30000",
+        "1",
+        "-1"
+      ],
+      "fuel": 1000
+    },
+    {
+      "id": "negative-subtotal",
+      "profile": "checkout",
+      "source": "rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {\n    if subtotal < 0 {\n        fail InvalidSubtotal\n    }\n    if coupon < 0 {\n        fail InvalidCoupon\n    }\n    var total := subtotal\n    if member && subtotal >= 30000 {\n        if coupon > subtotal {\n            total = 0\n        } else {\n            total -= coupon\n        }\n    }\n    if total < 30000 {\n        total += 3000\n    }\n    return total\n}\n",
+      "cells": [
+        "-1",
+        "0",
+        "0"
+      ],
+      "fuel": 1000
+    },
+    {
+      "id": "safe",
+      "profile": "checkout",
+      "source": "rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {\n    if subtotal < 0 {\n        fail InvalidSubtotal\n    }\n    if coupon < 0 {\n        fail InvalidCoupon\n    }\n    var total := subtotal\n    if member && subtotal >= 30000 {\n        if coupon > subtotal {\n            total = 0\n        } else {\n            total -= coupon\n        }\n    }\n    if total < 30000 {\n        total += 3000\n    }\n    return total\n}\n",
+      "cells": [
+        "9007199254740991",
+        "0",
+        "0"
+      ],
+      "fuel": 1000
+    },
+    {
+      "id": "boundary",
+      "profile": "checkout",
+      "source": "rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {\n    if subtotal < 0 {\n        fail InvalidSubtotal\n    }\n    if coupon < 0 {\n        fail InvalidCoupon\n    }\n    var total := subtotal\n    if member && subtotal >= 30000 {\n        if coupon > subtotal {\n            total = 0\n        } else {\n            total -= coupon\n        }\n    }\n    if total < 30000 {\n        total += 3000\n    }\n    return total\n}\n",
+      "cells": [
+        "9007199254740992",
+        "1",
+        "0"
+      ],
+      "fuel": 1000
+    },
+    {
+      "id": "wide",
+      "profile": "checkout",
+      "source": "rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {\n    if subtotal < 0 {\n        fail InvalidSubtotal\n    }\n    if coupon < 0 {\n        fail InvalidCoupon\n    }\n    var total := subtotal\n    if member && subtotal >= 30000 {\n        if coupon > subtotal {\n            total = 0\n        } else {\n            total -= coupon\n        }\n    }\n    if total < 30000 {\n        total += 3000\n    }\n    return total\n}\n",
+      "cells": [
+        "9007199254740993",
+        "1",
+        "0"
+      ],
+      "fuel": 1000
+    },
+    {
+      "id": "maximum",
+      "profile": "checkout",
+      "source": "rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {\n    if subtotal < 0 {\n        fail InvalidSubtotal\n    }\n    if coupon < 0 {\n        fail InvalidCoupon\n    }\n    var total := subtotal\n    if member && subtotal >= 30000 {\n        if coupon > subtotal {\n            total = 0\n        } else {\n            total -= coupon\n        }\n    }\n    if total < 30000 {\n        total += 3000\n    }\n    return total\n}\n",
+      "cells": [
+        "9223372036854775807",
+        "1",
+        "1"
+      ],
+      "fuel": 1000
+    },
+    {
+      "id": "bool-0",
+      "profile": "bool",
+      "source": "rule echo(x: bool): bool { return x }",
+      "cells": [
+        "0"
+      ],
+      "fuel": 100
+    },
+    {
+      "id": "bool-1",
+      "profile": "bool",
+      "source": "rule echo(x: bool): bool { return x }",
+      "cells": [
+        "1"
       ],
       "fuel": 100
     }

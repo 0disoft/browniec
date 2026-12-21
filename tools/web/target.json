@@ -2,7 +2,7 @@
   "target": "wasm32-unknown-emscripten",
   "emcc": "3.1.69",
   "fairyRevision": "eb1c8ad86204201e0d34cfa7b3fdfc27e534012d",
-  "engineSHA256": "6ae3ffc7d2fc13ae6a9062e965723fe0be135f27105a910c387e2aa3d71db789",
+  "engineSHA256": "021dadec283cc62338c13d87542387cc11f148602df1f46a4e766682ab5a1ab2",
   "language": 21,
   "sdk": "2.0.0",
   "memoryBytes": 16777216,
@@ -26,6 +26,16 @@
     "-sALLOW_MEMORY_GROWTH=0",
     "-Wl,--stack-first",
     "-sSTACK_OVERFLOW_CHECK=2"
+  ],
+  "scalarExports": [
+    "fairy_begin",
+    "fairy_push",
+    "scalar_prepare",
+    "fairy_generation",
+    "fairy_bound",
+    "fairy_event",
+    "fairy_inputs",
+    "scalar_tick"
   ],
   "exports": [
     "fairy_begin",

@@ -206,6 +206,9 @@ def verify(native, reference, web):
         result = json.loads(
             subprocess.check_output(["node", runner, "--vectors", native], timeout=90)
         )
+        reports["scalar"] = compare(
+            spec, baseline, result["scalar"], {"move_x", "checkout", "i64", "bool"}
+        )
         for target in ("direct", "worker"):
             reports[target] = compare(spec, baseline, result[target], {"move_x"})
     print(json.dumps(reports), flush=True)
