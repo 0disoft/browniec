@@ -4,7 +4,7 @@
 
 Brownie C (`.brc`) lets applications embed rules for tasks such as calculating a discount or checking a binary record. A bounded bytecode VM written in Fairy C checks each program before execution.
 
-[3.57.0 SDK Guide (ABI 5)](docs/embedding/abi5.md) ·
+[3.58.0 SDK Guide (ABI 5)](docs/embedding/abi5.md) ·
 [Verified local bundles and rollback](docs/engineering/abi5-bundles.md) ·
 [Language Guide](tools/abi5/spec/language.md) ·
 [Grammar](tools/abi5/grammar.ebnf) ·
@@ -21,11 +21,11 @@ Hosts should be able to embed rules safely and predict their cost. The host appr
 
 We aim to keep the runtime small and ship only the artifacts each target needs. Verification covers the listed targets and workloads. Measure size and latency in your own application.
 
-## Development SDK · Brownie C 3.57.0 (ABI 5)
+## Development SDK · Brownie C 3.58.0 (ABI 5)
 
 These instructions follow `HEAD`. For the published code, use tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) and its own documentation.
 
-The current development line is the Linux AMD64 **Brownie C 3.57.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** toolchain (`toolchain.json`).
+The current development line is the Linux AMD64 **Brownie C 3.58.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** toolchain (`toolchain.json`).
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker range policies support `i32`, `i64` and `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust supports multi-plan ticks. Trace intermediate differences, review replay suites and probe a new session before switching.
@@ -122,7 +122,7 @@ See [examples/v3](examples/v3), the [compact language guide](tools/abi5/spec/lan
 ## Legacy CLI and Language (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> The root `fairy.toml` manifest, older examples (`examples/*.brc`), and the `browniec` CLI stay on the legacy `brownie.safe/0.3` / `0.73` line (separate from `brownie` 3.57.0 / ABI 5). The [docs site](docs-site/src/content/docs/en/index.md) covers both the 3.57.0 (ABI 5) track and legacy chapters.
+> The root `fairy.toml` manifest, older examples (`examples/*.brc`), and the `browniec` CLI stay on the legacy `brownie.safe/0.3` / `0.73` line (separate from `brownie` 3.58.0 / ABI 5). The [docs site](docs-site/src/content/docs/en/index.md) covers both the 3.58.0 (ABI 5) track and legacy chapters.
 
 ### At a Glance
 
@@ -277,7 +277,7 @@ Ordinary CLI runs are for **trusted local source** only; untrusted source requir
 
 | Topic | Document |
 | --- | --- |
-| Current 3.57.0 SDK & language | [ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
+| Current 3.58.0 SDK & language | [ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
 | Previous SDKs | [ABI 4 Guide](docs/embedding/abi4.md) · [ABI 3 Guide](docs/embedding/abi3.md) |
 | Tutorial site & release notes | [docs-site](docs-site/src/content/docs/en/index.md) · [v3.50.0 Notes](docs/ops/releases/v3.50.0.md) · [v0.39.0 (legacy)](docs/ops/releases/v0.39.0.md) |
 | Architecture & trust boundaries | [ARCHITECTURE.md](ARCHITECTURE.md) · [Product Specification](docs/product/02-spec.md) · [Design Baseline](docs/design-baseline.md) |

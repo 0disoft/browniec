@@ -1,4 +1,4 @@
-import {checkedCell} from "./typed-cells.mjs";
+import {checkedCell,cellFromJSON} from "./typed-cells.mjs";
 import {executeRows,executeSteps} from "./typed-batch.mjs";
 import {loadScalar} from "./scalar.mjs";
 
@@ -45,10 +45,8 @@ function parsePolicy(text) {
 
 function endpoint(kind,value) {
     if (kind==="i32") return checkedCell(kind,value);
-    if (typeof value==="string") {
-        requireValid(/^(?:0|-?[1-9][0-9]{0,19})$/.test(value));
-        value = BigInt(value);
-    } else if (Number.isSafeInteger(value)) {
+    if (typeof value==="string") return cellFromJSON(kind,value);
+    if (Number.isSafeInteger(value)) {
         value = BigInt(value);
     }
     return checkedCell(kind,value);

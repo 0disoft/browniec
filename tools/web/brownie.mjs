@@ -1,4 +1,4 @@
-export {TypedWorker,TypedPlanSession} from "./typed-client.mjs";
+export {TypedWorker,TypedPlanSession,cellFromJSON,cellToJSON,tickDiagnostics} from "./typed-client.mjs";
 // Experimental move_x_v1 bridge. The engine owns approval, the caller owns state.
 export {load, batchCapacity} from "./fairyc.mjs";
 export {EngineWorker} from "./client.mjs";

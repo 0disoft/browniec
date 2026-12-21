@@ -78,7 +78,7 @@ async function openModule(module) {
         source = bytes;
         kinds = types;
         output = result;
-        active = Object.freeze({status,...(binary ? {inputBytes} : {}),generation:e.fairy_generation() >>> 0,bound:e.fairy_bound() >>> 0});
+        active = Object.freeze({status,rule,...(binary ? {inputBytes} : {}),generation:e.fairy_generation() >>> 0,bound:e.fairy_bound() >>> 0});
         return active;
     }
 

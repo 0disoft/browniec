@@ -1,4 +1,4 @@
-# Brownie C 3.57.0 rule SDK
+# Brownie C 3.58.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1910,3 +1910,16 @@ command error. The check never authorizes or executes a rule. A compatible
 request can still defer for insufficient Fuel, fail a rule or time out.
 Without --snapshot the original single-directory preflight/1 is unchanged.
 Pair examples/worker-example.mjs with the matching web SDK typed-client.mjs.
+
+## 3.58 · Worker diagnostics and wide integers
+
+The preflight/2 plan summary now represents i64 and u64 range endpoints
+as canonical decimal strings, including small endpoints. Unsafe plan
+generations remain incompatible and are shown as strings without rounding.
+Native preparation and policy formats are unchanged.
+
+Use `brownie explain E9102` for a Worker trap. Codes E9101 through E9108
+are listed in spec/diagnostics.json. Runtime codes are separate from raw
+engine error numbers and compiler diagnostics. Offsets are byte positions
+in the exact approved source. Format during authoring only. Reprepare
+and review after any source edit.

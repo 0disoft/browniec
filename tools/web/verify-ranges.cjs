@@ -21,6 +21,13 @@ function wideFixture(dir,generation,kind,min,max,values) {
         fs.writeFileSync(path.join(cwd,"grant/policy.json"),policy);
         const preflight = JSON.parse(call("preflight","grant","--target","typed-worker","--json"));
         assert.ok(preflight.compatible && !preflight.authorized && preflight.fuel_upper===analysis.fuel_upper);
+        fs.writeFileSync(path.join(cwd,"request.json"),JSON.stringify({
+            schema:"brownie.worker-snapshot/1",mode:"session",generation:1,tickFuel:"100",tickTimeoutMs:500,
+            plans:[{key:"grant",generation,deployment_digest:load("run").deployment_digest}],
+            steps:[{key:"grant",args:[String(min)]}]
+        }));
+        const summary = JSON.parse(call("preflight",".","--target","typed-worker","--snapshot","request.json","--json"));
+        assert.deepEqual(summary.plans.grant.ranges.x,{min:String(min),max:String(max)});
         const events = values.map(x=>{
             fs.writeFileSync(path.join(cwd,"row.json"),`{"x":${x}}`);
             const r = spawnSync(cli,["run","grant/project.json","--deployment","grant/deployment.json",
@@ -86,7 +93,7 @@ function rangeFixture(sdk) {
 }
 
 async function verifyRanges({data,rows,events,bound,wide}) {
-    const {TypedWorker} = await import("./typed-client.mjs");
+    const {TypedWorker,cellFromJSON,cellToJSON} = await import("./typed-client.mjs");
     const {loadScalar} = await import("./scalar.mjs");
     const check = (ok,label)=>{ if (!ok) throw Error("ranges: "+label); };
     const vm = await loadScalar();
@@ -191,7 +198,7 @@ async function verifyRanges({data,rows,events,bound,wide}) {
         for (const test of wide) {
             const {kind,data,events,values,bound} = test;
             const low = BigInt(test.min), high = BigInt(test.max);
-            const rows = values.map(x=>[BigInt(x)]);
+            const rows = values.map(x=>[cellFromJSON(kind,x)]);
             const direct = vm.prepare(data.source,{rule:"wide",params:[["x",kind]],output:kind},
                 data.run.limits.fuel,undefined,[[0,low,high]]);
             const plan = await session.prepare(data);
@@ -199,6 +206,7 @@ async function verifyRanges({data,rows,events,bound,wide}) {
                 plan.ranges.x.max===high,"exact "+kind);
             function compare(event,i) {
                 const want = events[i];
+                if (event.outcome==="return") check(cellToJSON(kind,event.value)===want.value,"wire integer");
                 check(event.outcome===want.outcome && event.error===want.error &&
                     event.fuel_used===want.fuel_used && event.value===(want.value===null ? null : BigInt(want.value)),
                     kind+" event "+i);

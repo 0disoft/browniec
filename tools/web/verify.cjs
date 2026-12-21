@@ -1,4 +1,5 @@
 // Ubuntu integration runner. Serve only the generated module and test assets.
+const {verifyDiagnostics} = require("./verify-diagnostics.cjs");
 const {snapshotCases,compareSnapshots} = require("./verify-snapshot.cjs");
 const {verifySprite} = require("./verify-sprite.cjs");
 const {verifyPlanSession,verifyRecovery} = require("./verify-plan-session.cjs");
@@ -777,7 +778,7 @@ async function main() {
             console.log(JSON.stringify({chrome:browser.version(),cpu:os.cpus()[0].model,measurements}));
             return;
         }
-        for (const name of ["parity.json","targets.json","target-matrix.json"]) {
+        for (const name of ["parity.json","targets.json","target-matrix.json","diagnostics.json"]) {
             assert.equal(digest(read(name)),record.sha256[name]);
             assert.deepEqual(read(name),fs.readFileSync(sdk+"/spec/"+name));
         }
@@ -836,6 +837,14 @@ async function main() {
         assert.equal(spriteCases.length,2);
         const sprite = await page.evaluate(verifySprite,{fixture,move:multi.move,native:spriteCases});
         assert.deepEqual(sprite.session,sprite.typed);
+        const catalog = JSON.parse(read("diagnostics.json"));
+        for (let i=1;i<=8;i++) {
+            const code = "E910"+i;
+            const entry = JSON.parse(execFileSync(sdk+"/bin/brownie",["explain",code]));
+            assert.deepEqual(entry,{code,...catalog[code]});
+        }
+        const diagnostics = await page.evaluate(verifyDiagnostics,
+            {move:multi.move,checkout:fuelInputs.grants.checkout,ledger:multi.ledger});
         const planSession = await page.evaluate(verifyPlanSession,multi);
         // Instrument only the second run, leaving the packaged module unchanged.
         const marker = "function prepare(text, signature, fuel, inputBytes, ranges) {";
@@ -887,7 +896,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {snapshotPreflight,sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {diagnostics,snapshotPreflight,sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

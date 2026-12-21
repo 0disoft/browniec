@@ -26,5 +26,37 @@
   "E9000": {
     "message": "Invalid host input",
     "hint": "Check file paths, file sizes and project JSON."
+  },
+  "E9101": {
+    "message": "Rule failure",
+    "hint": "Check the declared failure reason and byte offset in the approved source."
+  },
+  "E9102": {
+    "message": "Rule trap",
+    "hint": "Check the operation at the byte offset in the approved source and its operand bounds."
+  },
+  "E9103": {
+    "message": "Input denied",
+    "hint": "Check the reviewed ranges and run input byte limit."
+  },
+  "E9104": {
+    "message": "Insufficient tick Fuel",
+    "hint": "Compare the proven bound with the grant, step cap and remaining Fuel."
+  },
+  "E9105": {
+    "message": "Tick deadline exceeded",
+    "hint": "Discard the tick. Recover the approval for future inputs if needed."
+  },
+  "E9106": {
+    "message": "Tick cancelled",
+    "hint": "Discard staged output. Never resubmit an interrupted tick automatically."
+  },
+  "E9107": {
+    "message": "Worker unavailable",
+    "hint": "Check session state and the reviewed approval before a future tick."
+  },
+  "E9108": {
+    "message": "Invalid typed cell",
+    "hint": "Use the approved type and canonical decimal strings for JSON i64 and u64."
   }
 }

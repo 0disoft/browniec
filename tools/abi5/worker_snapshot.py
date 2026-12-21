@@ -74,14 +74,32 @@ def inspect_snapshot(doc, spec, resolve):
         "status": "incompatible",
         "mode": mode if limits else None,
         "limits": limits,
-        "plans": plans,
         "diagnostics": diagnostics,
         "payload_bytes": 0,
     }
 
+    def output():
+        public = {}
+        for name, meta in plans.items():
+            if meta is None:
+                public[name] = None
+                continue
+            wide = {f["name"] for f in meta["inputs"] if f["type"] in ("i64", "u64")}
+            bounds = {
+                field: {k: str(n) for k, n in pair.items()} if field in wide else pair
+                for field, pair in meta["ranges"].items()
+            }
+            epoch = meta["generation"]
+            public[name] = {
+                **meta,
+                "ranges": bounds,
+                "generation": epoch if epoch < 2**53 else str(epoch),
+            }
+        return {**result, "plans": public}
+
     def stop(code, index=None, key=None):
         diagnostics.append({"code": code, "index": index, "plan": key})
-        return result
+        return output()
 
     if not limits:
         return stop("unsupported_mode")
@@ -194,4 +212,4 @@ def inspect_snapshot(doc, spec, resolve):
         key = next(iter(failures))
         return stop(failures[key], None, key)
     result.update(compatible=True, status="platform_check_required")
-    return result
+    return output()

@@ -1,10 +1,45 @@
-# Brownie C 3.57.0 experimental browser SDK
+# Brownie C 3.58.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.58 · Typed diagnostics and exact JSON cells
+
+Use cellFromJSON and cellToJSON from typed-client.mjs or brownie.mjs
+for scalar cells. JavaScript i64 and u64 cells are BigInts. Their JSON
+values are canonical decimal strings, even for zero. Numbers, signs on
+zero, leading zeros, fractions, exponents and out-of-range strings are
+rejected. Booleans and i32 remain JSON booleans and numbers. A Worker
+generation is a positive safe integer, never a wide cell.
+
+```js
+import {cellFromJSON, cellToJSON, tickDiagnostics} from "./typed-client.mjs";
+const value = cellFromJSON("i64", "9007199254740993");
+const wire = JSON.stringify(cellToJSON("i64", value));
+const records = tickDiagnostics(snapshot, report, ["row0", "row1"]);
+console.log(JSON.stringify(records));
+```
+
+Pass the originating snapshot and settled tick report, or error.report
+after interruption. For TypedWorker pass its plan and original tick or
+tickMany result. The self-contained scalar.mjs exports the same helpers
+for direct plans. The helper never executes a tick or logs on its own.
+Use only non-sensitive rule names, plan keys, failure labels and opaque
+references. Supply a reference for each desired index or omit references.
+
+Each brownie.tick-diagnostic/1 record contains the rule name as rule_id,
+optional plan key, plan and snapshot generations, index, input_ref,
+cost_model, stop, raw numeric status, diagnostic code, failure reason,
+error byte offset and event fuel_used. The spent string is the total
+request charge, repeated on successful rows. A known zero is "0".
+An unavailable total is null with unknown true, including a legacy batch
+stop after a hidden prefix. Unknown locations remain null. Only the stop
+is recorded on failure. Source, buffers, arguments and returned values
+are excluded. Use the packaged diagnostics.json or brownie explain CODE.
+Offsets refer to the approved UTF-8 source. Never reformat it for lookup.
 
 ## 3.57 · Check an ordered request before dispatch
 

@@ -274,6 +274,7 @@ def verify(folder):
                 results[name]["tick_fuel_baseline"] = report["tickFuelBaseline"]
                 results[name]["plan_session"] = report["planSession"]
                 results[name]["snapshot_preflight"] = report["snapshotPreflight"]
+                results[name]["tick_diagnostics"] = report["diagnostics"]
                 results[name]["sprite_batch_v2"] = report["sprite_batch_v2"]
                 require(
                     report["planSession"]["cancelAfterFirst"]

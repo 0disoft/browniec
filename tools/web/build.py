@@ -404,7 +404,7 @@ def build(candidate=None, *, verify_fuel=False):
         shutil.copy(ROOT / "tests/fixtures/sprite_batch_v2.json", out)
         for suffix in ("ts", "mts"):
             shutil.copy(HERE / "typed-client.d.ts", out / f"typed-client.d.{suffix}")
-        for name in ("parity.json", "targets.json", "target-matrix.json"):
+        for name in ("parity.json", "targets.json", "target-matrix.json", "diagnostics.json"):
             shutil.copy(sdk / "spec" / name, out)
         shutil.copy(ROOT / "docs/engineering/abi5-web.md", out / "README.md")
         for path in HERE.glob("*.mjs"):

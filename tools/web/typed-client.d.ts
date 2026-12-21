@@ -77,3 +77,30 @@ export class TypedPlanSession extends Lifecycle {
     recover(options?:Options):Promise<Snapshot>;
     tick(snapshot:Snapshot,steps:readonly Step[],options:{tickFuel:bigint; tickTimeoutMs:number; signal?:AbortSignal}):Promise<TickReport>;
 }
+
+export function cellToJSON(kind:"i64"|"u64",value:bigint):string;
+export function cellToJSON(kind:"i32",value:number):number;
+export function cellToJSON(kind:"bool",value:boolean):boolean;
+export function cellFromJSON(kind:"i64"|"u64",value:string):bigint;
+export function cellFromJSON(kind:"i32",value:number):number;
+export function cellFromJSON(kind:"bool",value:boolean):boolean;
+export interface TickDiagnostic {
+    schema:"brownie.tick-diagnostic/1";
+    cost_model:"brownie.fuel/4";
+    rule_id:string|null;
+    plan:string|null;
+    index:number|null;
+    input_ref:string|null;
+    generation:number|null;
+    snapshot_generation:number|null;
+    stop:TickEvent["outcome"]|Interruption["status"];
+    code:string|null;
+    status:number|null;
+    reason:string|null;
+    offset:number|null;
+    fuel_used:number|null;
+    spent:string|null;
+    unknown:boolean;
+}
+export function tickDiagnostics(plan:Plan,report:Batch | TickEvent,refs?:readonly string[]):TickDiagnostic[];
+export function tickDiagnostics(snapshot:Snapshot,report:TickReport | Interruption,refs?:readonly string[]):TickDiagnostic[];

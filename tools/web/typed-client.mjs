@@ -1,6 +1,7 @@
 const maxBytes = 65536;
 // End target constants
 import {checkedCell} from "./typed-cells.mjs";
+export {cellFromJSON,cellToJSON,tickDiagnostics} from "./typed-cells.mjs";
 import {packRows,packSteps} from "./typed-batch.mjs";
 import {tickDeadline} from "./deadline.mjs";
 

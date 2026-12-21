@@ -91,6 +91,7 @@ module.exports = {verifyPlanSession};
 // Intercept real replies at the boundary between delivery and publication.
 async function verifyRecovery({move,damage,gate=false}) {
     const {TypedPlanSession} = await import("./brownie.mjs");
+    const {tickDiagnostics} = await import("./typed-client.mjs");
     const check = (ok,label)=>{ if (!ok) throw Error("recovery: "+label); };
     const session = new TypedPlanSession();
     const plans = [{key:"move",bundle:move},{key:"damage",bundle:damage}];
@@ -124,6 +125,12 @@ async function verifyRecovery({move,damage,gate=false}) {
     async function interrupted(task,status,unknown=true) {
         const err = await rejected(task);
         const r = err.report;
+        const [record] = tickDiagnostics(active,r);
+        check(record.stop===status && record.plan===null && record.index===null &&
+            record.input_ref===null && record.generation===null && record.snapshot_generation===1 &&
+            record.fuel_used===null && record.unknown===unknown && record.spent===(unknown ? null : "0") &&
+            record.code===(status==="timeout" ? "E9105" : status==="cancelled" ? "E9106" : "E9107"),
+            "interruption diagnostic");
         check(err.name===(status==="timeout" ? "TimeoutError" :
             status==="worker_error" ? "Error" : "AbortError"),"exception "+status);
         check(r && r.committed===false && r.generation===1 && r.status===status &&
