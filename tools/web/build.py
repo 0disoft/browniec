@@ -282,6 +282,7 @@ def build():
         ):
             shutil.copy(root / name, out / ("FAIRYC-" + name))
         shutil.copy(sdk / "examples/move_x_v1.brc", out)
+        shutil.copy(sdk / "spec/parity.json", out)
         shutil.copy(ROOT / "docs/engineering/abi5-web.md", out / "README.md")
         for path in HERE.glob("*.mjs"):
             shutil.copy(path, out)

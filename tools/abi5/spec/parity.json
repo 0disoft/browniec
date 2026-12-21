@@ -1,0 +1,128 @@
+{
+  "schema": "brownie.parity/1",
+  "cost_model": "brownie.fuel/4",
+  "encoding": {
+    "cells": "decimal strings",
+    "value": "decimal string or null",
+    "signature": "hex",
+    "fuel_used": "decimal string"
+  },
+  "business": [
+    "output",
+    "outcome",
+    "value",
+    "error",
+    "reason"
+  ],
+  "precision": [
+    "fuel_used",
+    "offset",
+    "completed",
+    "committed",
+    "generation_change"
+  ],
+  "profiles": {
+    "move_x": {
+      "output": "i32",
+      "signature": "0102066d6f76655f7801017801026478"
+    },
+    "i64": {
+      "output": "i64",
+      "signature": "0901046563686f090178"
+    },
+    "u64": {
+      "output": "u64",
+      "signature": "0601046563686f060178"
+    }
+  },
+  "vectors": [
+    {
+      "id": "add",
+      "profile": "move_x",
+      "source": "rule move_x(x: i32, dx: i32): i32 {\n    return x + dx\n}\n",
+      "cells": [
+        "10",
+        "-3"
+      ],
+      "fuel": 100
+    },
+    {
+      "id": "subtract",
+      "profile": "move_x",
+      "source": "rule move_x(x: i32, dx: i32): i32 {\n    return x - dx\n}\n",
+      "cells": [
+        "10",
+        "-3"
+      ],
+      "fuel": 100
+    },
+    {
+      "id": "extra-work",
+      "profile": "move_x",
+      "source": "rule move_x(x: i32, dx: i32): i32 {\n    return x + dx + 0\n}\n",
+      "cells": [
+        "10",
+        "-3"
+      ],
+      "fuel": 100
+    },
+    {
+      "id": "blocked",
+      "profile": "move_x",
+      "source": "rule move_x(x: i32, dx: i32): i32 {\n    fail Blocked\n}\n",
+      "cells": [
+        "10",
+        "-3"
+      ],
+      "fuel": 100
+    },
+    {
+      "id": "denied",
+      "profile": "move_x",
+      "source": "rule move_x(x: i32, dx: i32): i32 {\n    fail Denied\n}\n",
+      "cells": [
+        "10",
+        "-3"
+      ],
+      "fuel": 100
+    },
+    {
+      "id": "overflow",
+      "profile": "move_x",
+      "source": "rule move_x(x: i32, dx: i32): i32 {\n    return x + dx\n}\n",
+      "cells": [
+        "2147483647",
+        "1"
+      ],
+      "fuel": 100
+    },
+    {
+      "id": "zero-divisor",
+      "profile": "move_x",
+      "source": "rule move_x(x: i32, dx: i32): i32 {\n    return x / dx\n}\n",
+      "cells": [
+        "10",
+        "0"
+      ],
+      "fuel": 100
+    },
+    {
+      "id": "i64",
+      "profile": "i64",
+      "source": "rule echo(x: i64): i64 { return x }",
+      "cells": [
+        "-9007199254740993"
+      ],
+      "fuel": 100
+    },
+    {
+      "id": "u64",
+      "profile": "u64",
+      "source": "rule echo(x: u64): u64 { return x }",
+      "cells": [
+        "18446744073709551615"
+      ],
+      "fuel": 100
+    }
+  ]
+}

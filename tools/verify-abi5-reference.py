@@ -8,6 +8,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from abi5 import parity
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -56,9 +58,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("native", type=Path)
     parser.add_argument("reference", type=Path)
+    parser.add_argument(
+        "--web",
+        action="store_true",
+        help="also compare Chrome direct and Worker events",
+    )
     args = parser.parse_args()
     native, ref = args.native.resolve(), args.reference.resolve()
     assert receipt(native, "native") == receipt(ref, "scalar-reference")
+    parity.verify(native, ref, args.web)
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         tests = ROOT / "tests/embed"

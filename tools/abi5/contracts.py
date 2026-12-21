@@ -85,7 +85,7 @@ def instructions(rows, types):
     for name, classes in groups.items():
         code.append(f"pub fn bool {name}(u8 op){{return {matches(*classes)};}}")
     for name, selected in {
-        "field_search": [r["id"] for r in rows if r["b"]=="needle"],
+        "field_search": [r["id"] for r in rows if r["b"] == "needle"],
         "span_pair": [r["id"] for r in rows if r["b"] == "span"],
         "extrema": [
             r["id"] for r in rows if r["class"] == "reduce" and r["result"] == "u8"
@@ -174,11 +174,79 @@ def publish(changes):
                 keep = True
                 failures.append(f"{backup} -> {path}: {exc}")
         if failures:
-            original.add_note(f"Incomplete rollback in {stage}: " + " | ".join(failures))
+            original.add_note(
+                f"Incomplete rollback in {stage}: " + " | ".join(failures)
+            )
         raise
     finally:
         if not keep:
             shutil.rmtree(stage)
+
+
+def parity_spec(contract):
+    move = (ROOT / "examples/v3/move_x_v1.brc").read_text()
+    vectors = []
+    for name, body, x, dx in [
+        ("add", "return x + dx", 10, -3),
+        ("subtract", "return x - dx", 10, -3),
+        ("extra-work", "return x + dx + 0", 10, -3),
+        ("blocked", "fail Blocked", 10, -3),
+        ("denied", "fail Denied", 10, -3),
+        ("overflow", "return x + dx", 2147483647, 1),
+        ("zero-divisor", "return x / dx", 10, 0),
+    ]:
+        vectors.append(
+            {
+                "id": name,
+                "profile": "move_x",
+                "source": move.replace("return x + dx", body),
+                "cells": [str(x), str(dx)],
+                "fuel": 100,
+            }
+        )
+    for kind, value in [("i64", -9007199254740993), ("u64", 2**64 - 1)]:
+        vectors.append(
+            {
+                "id": kind,
+                "profile": kind,
+                "source": f"rule echo(x: {kind}): {kind} {{ return x }}",
+                "cells": [str(value)],
+                "fuel": 100,
+            }
+        )
+    profiles = {}
+    for kind in ["i32", "i64", "u64"]:
+        move_rule = kind == "i32"
+        rule = "move_x" if move_rule else "echo"
+        params = ["x", "dx"] if move_rule else ["x"]
+        tag = contract["types"][kind]["id"]
+        wire = bytes([tag, len(params), len(rule)]) + rule.encode()
+        for param in params:
+            wire += bytes([tag, len(param)]) + param.encode()
+        profiles["move_x" if move_rule else kind] = {
+            "output": kind,
+            "signature": wire.hex(),
+        }
+    return {
+        "schema": "brownie.parity/1",
+        "cost_model": contract["cost_model"],
+        "encoding": {
+            "cells": "decimal strings",
+            "value": "decimal string or null",
+            "signature": "hex",
+            "fuel_used": "decimal string",
+        },
+        "business": ["output", "outcome", "value", "error", "reason"],
+        "precision": [
+            "fuel_used",
+            "offset",
+            "completed",
+            "committed",
+            "generation_change",
+        ],
+        "profiles": profiles,
+        "vectors": vectors,
+    }
 
 
 def generate(write=False):
@@ -193,7 +261,7 @@ def generate(write=False):
         raise ValueError("invalid or duplicate ABI type tag")
     table = json.loads((SPEC / "instructions.json").read_text())
     rows = [dict(zip(table[0], row, strict=True)) for row in table[1:]]
-    files = {}
+    files = {SPEC / "parity.json": json.dumps(parity_spec(contract), indent=2) + "\n"}
 
     def block(path, start, end, body):
         path = HERE / path

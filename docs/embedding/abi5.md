@@ -1,4 +1,4 @@
-# Brownie C 3.32.0 rule SDK
+# Brownie C 3.33.0 rule SDK
 
 The experimental web companion is built separately on Ubuntu with
 `python3 -B tools/web/build.py` after the native SDK. It supports trusted
@@ -1611,3 +1611,16 @@ permissions. Byte rules, multi-file projects and more complex syntax
 require manual conversion. Old approvals, Fuel values and handle layouts
 are incompatible. For rollback use the original source, approved policy
 and matching older binary. No deployment is modified by migration.
+
+### Cross-platform result verification
+
+Run `python3 -B tools/verify-abi5-reference.py build/sdk5 build/sdk5-reference --web`
+after building both SDKs and the web companion on Ubuntu. Omit `--web` for
+the two Linux libraries. The generated `spec/parity.json` defines ordered
+single-request ticks and the field sets. The JSON report compares each target
+with native, numbering rows from one, including unsupported rows in that numbering.
+Business comparison checks output type, outcome, value, error and reason.
+Strict comparison adds Fuel, source byte offset, completed count, commit decision
+and generation transition. Local handle numbers can differ. Each replacement must
+invalidate the old plan. Unsupported profiles are listed separately.
+The verifier fails on strict differences. CLI compare and shadow decisions are unchanged.

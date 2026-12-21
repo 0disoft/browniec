@@ -133,6 +133,53 @@ async function bench() {
     return data;
 }
 
+async function parity(vectors) {
+    const {load,EngineWorker} = await import("./brownie.mjs");
+    const worker = new EngineWorker();
+    async function collect(engine) {
+        const events = [];
+        let previous;
+        for (const vector of vectors) {
+            if (vector.profile !== "move_x") {
+                events.push(null);
+                continue;
+            }
+            const approval = await engine.prepare(vector.source,vector.fuel);
+            if (approval.status || !approval.generation) throw Error("prepare: "+vector.id);
+            if (previous) {
+                let stale = false;
+                try { await engine.tick(previous,0,0); }
+                catch (error) {
+                    stale = error.message === (engine === worker ? "stale or unapproved plan" : "tick rejected: 5");
+                }
+                if (!stale) throw Error("replacement failed: "+vector.id);
+            }
+            const plan = engine === worker ? approval : approval.generation;
+            const words = new Uint32Array(6);
+            const input = new BigInt64Array(vector.cells.map(BigInt));
+            const report = await engine.batchInto(plan,input,words,vector.fuel);
+            const [low,high,used,offset,error,detail] = words;
+            if (report.generation !== approval.generation || report.spent !== used ||
+                !["complete","rule"].includes(report.stop)) throw Error("invalid report: "+vector.id);
+            const outcome = error === 40 ? "fail" : error ? "trap" : "return";
+            const source = new TextEncoder().encode(vector.source);
+            const reason = outcome === "fail" ?
+                new TextDecoder().decode(source.slice(offset,offset+detail)) : null;
+            if ((high|0) !== (low>>31)) throw Error("noncanonical result");
+            if (error && BigInt(low|0) !== input[0]) throw Error("failure changed state: "+vector.id);
+            events.push({output:"i32",outcome,value:error ? null : String(low|0),error,reason,
+                fuel_used:String(used),offset,completed:report.completed,committed:report.stop==="complete",
+                generation_change:previous ? "replaced" : "initial"});
+            previous = plan;
+        }
+        return events;
+    }
+    try {
+        await worker.start();
+        return {direct:await collect(await load()),worker:await collect(worker)};
+    } finally { worker.close(); }
+}
+
 async function main() {
     const {bits,events:expected} = nativeEvents();
     await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
@@ -140,6 +187,13 @@ async function main() {
     try {
         const page = await browser.newPage();
         await page.goto("http://127.0.0.1:"+server.address().port);
+        if (process.argv[2] === "--vectors") {
+            assert.equal(fs.realpathSync(process.argv[3]),sdk);
+            assert.equal(digest(read("parity.json")),record.sha256["parity.json"]);
+            assert.deepEqual(read("parity.json"),fs.readFileSync(sdk+"/spec/parity.json"));
+            console.log(JSON.stringify(await page.evaluate(parity,JSON.parse(read("parity.json")).vectors)));
+            return;
+        }
         const result = await page.evaluate(verify,{source,bits64:bits});
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
