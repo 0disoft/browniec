@@ -15,6 +15,8 @@ async function openModule(module) {
     const backing = Object.getOwnPropertyDescriptor(typed,"buffer").get;
     const encoder = new TextEncoder();
     const tags = new Map([["i32",1],["bool",2],["i64",9]]);
+    const bytesTag = 7, maxParams = 8;
+    if (bytesCapacity !== 65536) throw Error("unexpected typed input capacity");
     let active, kinds, output, source;
     const diagnostic = () => ({error:e.fairy_event(4) >>> 0, offset:e.fairy_event(3) >>> 0});
 
@@ -25,7 +27,7 @@ async function openModule(module) {
         const bytes = encoder.encode(text);
         if (bytes.length > 65536) throw RangeError("source exceeds 65536 bytes");
         const {rule, params, output:result} = signature;
-        if (!Array.isArray(params) || params.length > 8 || !tags.has(result))
+        if (!Array.isArray(params) || params.length > maxParams || !tags.has(result))
             throw TypeError("invalid scalar signature");
         const wire = [tags.get(result),params.length];
         function name(value) {
@@ -46,7 +48,7 @@ async function openModule(module) {
             if (binary ? type !== "bytes" : !tags.has(type))
                 throw TypeError("bytes requires a single parameter and an explicit limit");
             types.push(type);
-            wire.push(binary ? 7 : tags.get(type));
+            wire.push(binary ? bytesTag : tags.get(type));
             name(key);
         }
         if (binary && types.length !== 1) throw TypeError("expected one bytes parameter");

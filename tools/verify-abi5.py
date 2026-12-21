@@ -1290,6 +1290,28 @@ runpy.run_path(sys.argv[0], run_name='__main__')
 
 def check_contract_publication(work):
     contracts = runpy.run_path(str(ROOT / "tools/abi5/contracts.py"))
+    spec = contracts["SPEC"]
+    matrix = contracts["target_matrix"]
+    parity = json.loads((spec / "parity.json").read_bytes())
+    contract = json.loads((spec / "contract.json").read_bytes())
+    for missing in ("target", "profile", "unsupported", "type", "fixed_sources"):
+        declaration = json.loads((spec / "targets.json").read_bytes())
+        typed = declaration["interfaces"]["typed"]
+        if missing == "target":
+            del declaration["targets"]["worker"]
+        elif missing == "profile":
+            typed["profiles"].remove("checkout")
+        elif missing == "unsupported":
+            typed["unsupported"].remove("u64")
+        elif missing == "type":
+            typed["scalars"].remove("bool")
+        else:
+            del declaration["targets"]["single-worker"]["fixed_sources"]
+        try:
+            matrix(declaration, parity, contract)
+        except ValueError:
+            continue
+        raise AssertionError(f"accepted missing {missing} declaration")
     publish = contracts["publish"]
     first, new, last = (work / name for name in ("cli.py", "instructions.md", "ir.fy"))
     first.write_text("original")

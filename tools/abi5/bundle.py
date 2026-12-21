@@ -108,6 +108,7 @@ def fingerprint():
         Path(__file__),
         TOOLS / "abi5/parity.py",
         TOOLS / "abi5/contracts.py",
+        *sorted((TOOLS / "abi5/spec").glob("*.json")),
         TOOLS / "build-abi5.py",
         TOOLS / "web/cells.c",
         TOOLS / "abi5/cell_codec.h",
@@ -209,6 +210,36 @@ def checks(folder):
     }
 
 
+def target_evidence(matrix, comparisons):
+    require(
+        set(comparisons) == {"reference", "scalar", "direct", "worker"},
+        "missing or unexpected parity runner",
+    )
+    evidence = {}
+    for name, cases in matrix.items():
+        supported = [key for key, status in cases.items() if status == "supported"]
+        unsupported = [key for key, status in cases.items() if status == "unsupported"]
+        require(
+            len(supported) + len(unsupported) == len(cases), "invalid target status"
+        )
+        # Native provides the baseline for every successful comparison.
+        measured = name == "native" or name in comparisons
+        if name in comparisons:
+            result = comparisons[name]
+            require(
+                not result["differences"]
+                and result["compared"] == len(supported)
+                and result["unsupported"] == unsupported,
+                f"incomplete parity: {name}",
+            )
+        evidence[name] = {
+            "verified": supported if measured else [],
+            "unsupported": unsupported,
+            "unverified": [] if measured else supported,
+        }
+    return evidence
+
+
 def verify(folder):
     with exclusive(folder):
         require(
@@ -241,19 +272,22 @@ def verify(folder):
                 )
                 require(results[name]["passed_checks"], f"empty check: {name}")
         require(describe(folder) == info, "candidate changed during verification")
+        declarations = read(folder / "native/spec/targets.json")
+        matrix = read(folder / "native/spec/target-matrix.json")
+        require(
+            report["bytesProfile"]["capacity"]
+            == declarations["interfaces"]["typed"]["bytes_capacity"],
+            "incorrect browser capacity",
+        )
         info.update(
+            target_declarations=declarations,
+            target_verification=target_evidence(matrix, comparisons),
             verified_at=datetime.now(UTC).isoformat(),
             checks=results,
             capabilities={
                 "native": "abi5",
                 "reference": "scalar",
-                "web": [
-                    "movement",
-                    "typed-worker",
-                    "bytes",
-                    "single-worker",
-                    "movement-replay",
-                ],
+                "web": declarations["web_features"],
                 "web_bytes": report["bytesProfile"]["capacity"],
                 "web_unsupported": comparisons["scalar"]["unsupported"],
             },

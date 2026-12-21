@@ -4,16 +4,16 @@
 
 Brownie C (`.brc`) is an embedded rule and byte-transformation language with a bounded bytecode VM implemented in Fairy C. Programs are statically checked before execution and run under an explicit Fuel operation budget without garbage collection, floating-point math, or ambient file and network access.
 
-[3.40.0 SDK Guide (ABI 5)](docs/embedding/abi5.md) ·
+[3.41.0 SDK Guide (ABI 5)](docs/embedding/abi5.md) ·
 [Verified local bundles and rollback](docs/engineering/abi5-bundles.md) ·
 [Language Guide](tools/abi5/spec/language.md) ·
 [Grammar](tools/abi5/grammar.ebnf) ·
 [Docs Site](docs-site/src/content/docs/en/index.md) ·
 [Releases](https://github.com/0disoft/browniec/releases)
 
-## Current Release: Brownie C 3.40.0 (ABI 5)
+## Current Release: Brownie C 3.41.0 (ABI 5)
 
-The current development line is the Linux AMD64 **Brownie C 3.40.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** toolchain (`toolchain.json`).
+The current development line is the Linux AMD64 **Brownie C 3.41.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** toolchain (`toolchain.json`).
 
 - [Compare input limits and proof coverage for two Fuel budgets (3.32)](docs/embedding/abi5.md#compare-input-limits-and-fuel-in-332) · `analyze --compare-limits`
 - [Experimental browser SDK, typed scalar and byte-input rules, Worker recovery and single-request movement](docs/engineering/abi5-web.md)
@@ -99,7 +99,7 @@ See [examples/v3](examples/v3), the [compact language guide](tools/abi5/spec/lan
 ## Legacy CLI and Language (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> The root `fairy.toml` manifest, older examples (`examples/*.brc`), and the `browniec` CLI stay on the legacy `brownie.safe/0.3` / `0.73` line (separate from `brownie` 3.40.0 / ABI 5). The [docs site](docs-site/src/content/docs/en/index.md) is also being updated from that earlier baseline.
+> The root `fairy.toml` manifest, older examples (`examples/*.brc`), and the `browniec` CLI stay on the legacy `brownie.safe/0.3` / `0.73` line (separate from `brownie` 3.41.0 / ABI 5). The [docs site](docs-site/src/content/docs/en/index.md) is also being updated from that earlier baseline.
 
 ### At a Glance
 
@@ -254,7 +254,7 @@ Ordinary CLI runs are for **trusted local source** only; untrusted source requir
 
 | Topic | Document |
 | --- | --- |
-| Current 3.40.0 SDK & language | [ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
+| Current 3.41.0 SDK & language | [ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
 | Previous SDKs | [ABI 4 Guide](docs/embedding/abi4.md) · [ABI 3 Guide](docs/embedding/abi3.md) |
 | Tutorial site (legacy baseline) | [docs-site](docs-site/src/content/docs/en/index.md) · [v0.39.0 Release Notes](docs/ops/releases/v0.39.0.md) |
 | Architecture & trust boundaries | [ARCHITECTURE.md](ARCHITECTURE.md) · [Product Specification](docs/product/02-spec.md) · [Design Baseline](docs/design-baseline.md) |

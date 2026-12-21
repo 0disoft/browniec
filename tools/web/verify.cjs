@@ -217,7 +217,7 @@ async function verifyScalarCells(spec) {
     return {capacity,stagingOffset:start,memoryBytes:buffer.byteLength,stackBytes:e.emscripten_stack_get_base()};
 }
 
-async function scalarParity({vectors,profiles}) {
+async function scalarParity({vectors,profiles,matrix}) {
     const {loadScalar} = await import("./scalar.mjs");
     const vm = await loadScalar();
     const rows = [];
@@ -228,7 +228,7 @@ async function scalarParity({vectors,profiles}) {
         throw Error("accepted invalid scalar request");
     }
     for (const v of vectors) {
-        if (v.profile === "u64") {
+        if (matrix.scalar[v.id] === "unsupported") {
             rows.push(null);
             continue;
         }
@@ -304,14 +304,14 @@ async function scalarParity({vectors,profiles}) {
     return rows;
 }
 
-async function parity(vectors) {
+async function parity({vectors,matrix}) {
     const {load,EngineWorker} = await import("./brownie.mjs");
     const worker = new EngineWorker();
     async function collect(engine) {
         const events = [];
         let previous;
         for (const vector of vectors) {
-            if (vector.profile !== "move_x") {
+            if (matrix[engine === worker ? "worker" : "direct"][vector.id] === "unsupported") {
                 events.push(null);
                 continue;
             }
@@ -558,7 +558,12 @@ async function main() {
             console.log(JSON.stringify({chrome:browser.version(),cpu:os.cpus()[0].model,measurements}));
             return;
         }
+        for (const name of ["parity.json","targets.json","target-matrix.json"]) {
+            assert.equal(digest(read(name)),record.sha256[name]);
+            assert.deepEqual(read(name),fs.readFileSync(sdk+"/spec/"+name));
+        }
         const spec = JSON.parse(read("parity.json"));
+        spec.matrix = JSON.parse(read("target-matrix.json"));
         assert.deepEqual(record.scalar.imports,[]);
         assert.equal(read("checkout.brc").toString(),spec.vectors.find(v=>v.id==="below").source);
         assert.equal(read("ledger.brc").toString(),spec.vectors.find(v=>v.id==="full").source);
@@ -566,9 +571,7 @@ async function main() {
         const scalar = await page.evaluate(scalarParity,spec);
         if (process.argv[2] === "--vectors") {
             assert.equal(fs.realpathSync(process.argv[3]),sdk);
-            assert.equal(digest(read("parity.json")),record.sha256["parity.json"]);
-            assert.deepEqual(read("parity.json"),fs.readFileSync(sdk+"/spec/parity.json"));
-            console.log(JSON.stringify({scalar,...await page.evaluate(parity,spec.vectors)}));
+            console.log(JSON.stringify({scalar,...await page.evaluate(parity,spec)}));
             return;
         }
         const singleWorker = await page.evaluate(verifySingleWorker);

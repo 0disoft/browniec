@@ -1,3 +1,5 @@
+const maxBytes = 65536;
+// End target constants
 import {tickDeadline} from "./deadline.mjs";
 
 function freeze(obj) {
@@ -135,7 +137,7 @@ export class TypedWorker {
                 return plan.signature.params.map(([,kind],i)=>{
                     const v = args[i];
                     if (kind==="bytes" && v instanceof Uint8Array && v.buffer instanceof ArrayBuffer &&
-                        !v.buffer.resizable && !v.buffer.detached && v.byteLength<=65536)
+                        !v.buffer.resizable && !v.buffer.detached && v.byteLength<=maxBytes)
                         return new Uint8Array(v);
                     if ((kind==="i32" && typeof v==="number" && (v|0)===v) ||
                         (kind==="i64" && typeof v==="bigint" && BigInt.asIntN(64,v)===v) ||

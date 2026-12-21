@@ -21,6 +21,7 @@ function fields(obj,names) {
         Object.keys(obj).sort().join(" ")===names && Object.keys(obj).every(k=>!k.includes(" ")));
 }
 
+const policySchema = "brownie.policy/4", maxParams = 8, maxBytes = 65536;
 async function approve({source,deployment:d,policy,run}) {
     fields(d,"cost_model inputs output program_digest project rule schema");
     fields(d.project,"requires schema source");
@@ -29,7 +30,7 @@ async function approve({source,deployment:d,policy,run}) {
         !d.project.requires.length && typeof d.project.source==="string" &&
         /^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,230}\.brc$/.test(d.project.source) &&
         typeof source==="string" && encoder.encode(source).length<=65536 &&
-        Array.isArray(d.inputs) && d.inputs.length<=8);
+        Array.isArray(d.inputs) && d.inputs.length<=maxParams);
     const params = d.inputs.map(field=>{
         fields(field,"name type");
         return [field.name,field.type];
@@ -40,7 +41,7 @@ async function approve({source,deployment:d,policy,run}) {
     const identity = await digest(canonical(d));
     fields(policy,"capabilities deployment_digest generation limits schema");
     fields(run,"deployment_digest generation limits schema");
-    requireValid(policy.schema==="brownie.policy/4" && run.schema==="brownie.run/4" &&
+    requireValid(policy.schema===policySchema && run.schema==="brownie.run/4" &&
         Array.isArray(policy.capabilities) && !policy.capabilities.length &&
         policy.generation===run.generation && Number.isSafeInteger(run.generation) && run.generation>0);
     for (const grant of [policy,run]) {
@@ -49,7 +50,7 @@ async function approve({source,deployment:d,policy,run}) {
         const {fuel,deadline_ms,input_bytes} = grant.limits;
         requireValid(Number.isInteger(fuel) && fuel>=1 && fuel<=16000000 &&
             Number.isInteger(deadline_ms) && deadline_ms>=1 && deadline_ms<=60000 &&
-            Number.isInteger(input_bytes) && (binary ? input_bytes>=1 && input_bytes<=65536 :
+            Number.isInteger(input_bytes) && (binary ? input_bytes>=1 && input_bytes<=maxBytes :
                 input_bytes===params.length*8));
     }
     for (const k of Object.keys(run.limits)) requireValid(run.limits[k]<=policy.limits[k]);

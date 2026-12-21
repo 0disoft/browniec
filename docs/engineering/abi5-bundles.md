@@ -47,6 +47,24 @@ manifest SHA-256 separately. A digest does not authenticate its issuer.
 Use operator-owned directories, trusted inputs and one writer. The tool
 uses advisory locks and makes no power-loss durability guarantee.
 
+## Per-target evidence in 3.41
+
+The additive target_declarations field contains the packaged brownie.targets/1
+document. The target_verification field partitions every target's vector IDs
+into verified, unsupported and unverified. Native supplies the observed
+baseline. Reference, scalar, direct and worker must agree on every eligible
+event. A missing event or comparison error aborts verification. Unsupported
+means explicitly outside the declared interface or fixed source set.
+Typed-worker and single-worker have separate browser checks and no full
+event comparison. Their eligible vectors remain unverified.
+
+The older capabilities.web_unsupported field still lists only direct
+scalar exclusions. Older bundles without the two new fields have no
+per-target evidence. Edit tools/abi5/spec/targets.json and run
+`python3 -B tools/abi5/contracts.py --write` before rebuilding all parts.
+The generator checks every parity profile and derives the C and JavaScript
+type tables from ABI tags in contract.json.
+
 ## Explicit local switch
 
 Supply the digest approved by the operator. Keep the installation root

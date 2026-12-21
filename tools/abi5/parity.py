@@ -6,6 +6,8 @@ import struct
 import subprocess
 from pathlib import Path
 
+from abi5.contracts import target_matrix
+
 
 def library_rows(sdk, spec):
     lib = ctypes.CDLL(str(sdk / "lib/libbrownie.so.5"))
@@ -117,7 +119,11 @@ def library_rows(sdk, spec):
     return rows
 
 
-def compare(spec, baseline, rows, supported):
+def compare(spec, baseline, rows, eligibility):
+    if set(eligibility) != {v["id"] for v in spec["vectors"]} or not set(
+        eligibility.values()
+    ) <= {"supported", "unsupported"}:
+        raise ValueError("incomplete or invalid eligibility")
     business = spec["business"]
     fields = business + spec["precision"]
     unsupported, differences = [], []
@@ -125,7 +131,7 @@ def compare(spec, baseline, rows, supported):
     for number, (vector, left, right) in enumerate(
         zip(spec["vectors"], baseline, rows, strict=True), 1
     ):
-        if vector["profile"] not in supported:
+        if eligibility[vector["id"]] == "unsupported":
             if right is not None:
                 raise ValueError(vector["id"])
             unsupported.append(vector["id"])
@@ -163,7 +169,7 @@ def compare(spec, baseline, rows, supported):
     }
 
 
-def check_comparison(spec, baseline):
+def check_comparison(spec, baseline, eligibility):
     """Exercise same-outcome differences using actual engine events."""
     indexes = {v["id"]: i for i, v in enumerate(spec["vectors"])}
     for name, reason in [
@@ -201,7 +207,7 @@ def check_comparison(spec, baseline):
         assert left["outcome"] == right["outcome"]
         changes = baseline.copy()
         changes[i] = {**left, field: right[field]}
-        report = compare(spec, baseline, changes, spec["profiles"])
+        report = compare(spec, baseline, changes, eligibility)
         assert report["first_strict"] == i + 1
         assert report["first_business"] == (None if field == "fuel_used" else i + 1)
         assert list(report["differences"][0]["fields"]) == [field]
@@ -214,7 +220,7 @@ def check_comparison(spec, baseline):
         "generation_change": "retained",
     }
     changes[1] = {**changes[1], "output": "i64"}
-    report = compare(spec, baseline, changes, spec["profiles"])
+    report = compare(spec, baseline, changes, eligibility)
     assert report["first_strict"] == 1 and report["first_business"] == 2
     assert set(report["differences"][0]["fields"]) == {
         "offset",
@@ -222,28 +228,43 @@ def check_comparison(spec, baseline):
         "completed",
         "generation_change",
     }
-    try:
-        compare(spec, baseline, [None, *baseline[1:]], spec["profiles"])
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("missing supported row")
+    first = spec["vectors"][0]["id"]
+    incomplete = eligibility.copy()
+    del incomplete[first]
+    for rows, statuses in (
+        ([None, *baseline[1:]], eligibility),
+        (baseline, incomplete),
+        (baseline, {**eligibility, first: "unsupported"}),
+        (baseline, {**eligibility, first: "error"}),
+    ):
+        try:
+            compare(spec, baseline, rows, statuses)
+        except ValueError:
+            continue
+        raise AssertionError("accepted missing event or invalid target status")
 
 
 def verify(native, reference, web, web_dir=None):
-    path = Path("spec/parity.json")
-    content = (native / path).read_bytes()
-    assert (
-        content
-        == (reference / path).read_bytes()
-        == (Path(__file__).parent / path).read_bytes()
-    )
-    spec = json.loads(content)
+    def load(name):
+        path = Path("spec") / name
+        content = (native / path).read_bytes()
+        if (
+            content != (reference / path).read_bytes()
+            or content != (Path(__file__).parent / path).read_bytes()
+        ):
+            raise ValueError(f"inconsistent SDK {name}")
+        return json.loads(content)
+
+    spec = load("parity.json")
+    matrix = load("target-matrix.json")
+
+    if matrix != target_matrix(load("targets.json"), spec, load("contract.json")):
+        raise ValueError("stale target matrix")
     baseline = library_rows(native, spec)
-    check_comparison(spec, baseline)
+    check_comparison(spec, baseline, matrix["native"])
     reports = {
         "reference": compare(
-            spec, baseline, library_rows(reference, spec), spec["profiles"]
+            spec, baseline, library_rows(reference, spec), matrix["reference"]
         )
     }
     if web:
@@ -252,14 +273,8 @@ def verify(native, reference, web, web_dir=None):
         if web_dir is not None:
             command.extend(["--web-dir", web_dir])
         result = json.loads(subprocess.check_output(command, timeout=90))
-        reports["scalar"] = compare(
-            spec,
-            baseline,
-            result["scalar"],
-            {"move_x", "checkout", "i64", "bool", "ledger", "probe"},
-        )
-        for target in ("direct", "worker"):
-            reports[target] = compare(spec, baseline, result[target], {"move_x"})
+        for target in ("scalar", "direct", "worker"):
+            reports[target] = compare(spec, baseline, result[target], matrix[target])
     print(json.dumps(reports), flush=True)
     if any(report["differences"] for report in reports.values()):
         raise SystemExit("cross-platform result mismatch")

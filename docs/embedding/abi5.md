@@ -1,4 +1,14 @@
-# Brownie C 3.40.0 rule SDK
+# Brownie C 3.41.0 rule SDK
+
+## Execution targets in 3.41
+
+Read spec/targets.json (brownie.targets/1) for declared interfaces. Parameters
+are scalar slots. A nonzero bytes_capacity permits one exclusive bytes input.
+Policy lists describe document approval at the named entry point. An empty
+list means no document approval there. Required extension IDs apply to the
+base path. Reusable tick workspaces additionally require extension 12.
+See spec/target-matrix.json for parity eligibility by target and vector ID.
+A supported signature alone gives no evidence of execution.
 
 The experimental web companion is built separately on Ubuntu with
 `python3 -B tools/web/build.py` after the native SDK. It supports trusted

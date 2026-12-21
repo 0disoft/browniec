@@ -1,10 +1,18 @@
-# Brownie C 3.40.0 experimental browser SDK
+# Brownie C 3.41.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.41 · Target declarations
+
+Use targets.json and target-matrix.json from this build. The scalar and
+TypedWorker interfaces share type and input limits. Only TypedWorker accepts
+policy documents. The single Worker supports fixed add and subtract modes.
+The matrix describes signature eligibility. See bundle target_verification
+for actual vector coverage. Smoke checks do not establish parity.
 
 ## 3.40 · Verified bundle sessions
 

@@ -1,0 +1,32 @@
+{
+  "schema": "brownie.targets/1",
+  "web_features": ["movement", "typed-worker", "bytes", "single-worker", "movement-replay"],
+  "interfaces": {
+    "abi5": {
+      "scalars": ["bool", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "index"],
+      "parameters": 8, "bytes_capacity": 1048576,
+      "profiles": ["move_x", "checkout", "i64", "u64", "bool", "ledger", "probe"],
+      "unsupported": []
+    },
+    "typed": {
+      "scalars": ["i32", "bool", "i64"],
+      "parameters": 8, "bytes_capacity": 65536,
+      "profiles": ["move_x", "checkout", "i64", "bool", "ledger", "probe"],
+      "unsupported": ["u64"]
+    },
+    "movement": {
+      "scalars": ["i32"], "parameters": 2, "bytes_capacity": 0,
+      "profiles": ["move_x"],
+      "unsupported": ["checkout", "i64", "u64", "bool", "ledger", "probe"]
+    }
+  },
+  "targets": {
+    "native": {"interface":"abi5", "policy":[4,5], "generation":"u64", "interrupt":"cooperative", "required_extensions":[], "workspace_extension":12},
+    "reference": {"interface":"abi5", "policy":[], "generation":"engine-handle", "interrupt":"cooperative", "required_extensions":[], "workspace_extension":12},
+    "scalar": {"interface":"typed", "policy":[], "generation":"u32", "interrupt":"fuel", "required_extensions":[]},
+    "typed-worker": {"interface":"typed", "policy":[4], "generation":"safe-integer", "interrupt":"terminate", "required_extensions":[]},
+    "direct": {"interface":"movement", "policy":[], "generation":"u32", "interrupt":"fuel", "required_extensions":[]},
+    "worker": {"interface":"movement", "policy":[], "generation":"u32", "interrupt":"terminate", "required_extensions":[]},
+    "single-worker": {"interface":"movement", "policy":[], "generation":"u32", "interrupt":"terminate", "required_extensions":[], "fixed_sources":["add","subtract"]}
+  }
+}

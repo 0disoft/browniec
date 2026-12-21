@@ -338,6 +338,80 @@ def parity_spec(contract):
     }
 
 
+def target_matrix(spec, parity, contract):
+    if spec["schema"] != "brownie.targets/1" or set(spec["targets"]) != {
+        "native",
+        "reference",
+        "scalar",
+        "typed-worker",
+        "direct",
+        "worker",
+        "single-worker",
+    }:
+        raise ValueError("incomplete target declaration")
+    vectors = parity["vectors"]
+    if len({v["id"] for v in vectors}) != len(vectors):
+        raise ValueError("duplicate parity ID")
+    sources = {v["id"]: v["source"] for v in vectors}
+    matrix = {}
+    for name, target in spec["targets"].items():
+        for key in ("generation", "interrupt", "policy", "required_extensions"):
+            if key not in target:
+                raise ValueError(f"{name}: missing {key}")
+        if name in ("scalar", "typed-worker") and target["interface"] != "typed":
+            raise ValueError(f"{name}: expected shared typed interface")
+        interface = spec["interfaces"][target["interface"]]
+        if "profiles" not in interface or "unsupported" not in interface:
+            raise ValueError(f"{name}: missing profile declaration")
+        yes, no = set(interface["profiles"]), set(interface["unsupported"])
+        if yes & no or yes | no != set(parity["profiles"]):
+            raise ValueError(f"{name}: incomplete or conflicting profile declaration")
+        types = set(interface["scalars"])
+        capacity = interface["bytes_capacity"]
+        if name in ("native", "reference") and (
+            no
+            or types != set(contract["types"]) - {"bytes"}
+            or capacity != contract["execution"]["input_bytes"]
+            or interface["parameters"] != contract["language"]["parameters"]
+        ):
+            raise ValueError(f"{name}: incomplete ABI declaration")
+        if (
+            not types <= set(contract["types"]) - {"bytes"}
+            or not 0 <= capacity <= contract["execution"]["input_bytes"]
+            or not 0 < interface["parameters"] <= contract["language"]["parameters"]
+        ):
+            raise ValueError(f"{name}: invalid interface")
+        for key in yes:
+            p = parity["profiles"][key]
+            args = [t for _, t in p["params"]]
+            if (
+                p["output"] not in types
+                or len(args) > interface["parameters"]
+                or not (
+                    set(args) <= types
+                    or (args == ["bytes"] and interface["bytes_capacity"])
+                )
+            ):
+                raise ValueError(f"{name}: incompatible {key}")
+        matrix[name] = {}
+        modes = target.get("fixed_sources", [])
+        if (name == "single-worker") != bool(modes) or not set(modes) <= sources.keys():
+            raise ValueError(f"{name}: invalid fixed sources")
+        fixed = {sources[key] for key in modes}
+        for v in vectors:
+            profile = v["profile"]
+            if profile not in yes | no:
+                raise ValueError(f"unknown profile {profile}")
+            matrix[name][v["id"]] = (
+                "supported"
+                if profile in yes
+                and v.get("input_bytes", 0) <= capacity
+                and (not fixed or v["source"] in fixed)
+                else "unsupported"
+            )
+    return matrix
+
+
 def generate(write=False):
     contract = json.loads((SPEC / "contract.json").read_text())
     types = contract["types"]
@@ -350,7 +424,13 @@ def generate(write=False):
         raise ValueError("invalid or duplicate ABI type tag")
     table = json.loads((SPEC / "instructions.json").read_text())
     rows = [dict(zip(table[0], row, strict=True)) for row in table[1:]]
-    files = {SPEC / "parity.json": json.dumps(parity_spec(contract), indent=2) + "\n"}
+    parity = parity_spec(contract)
+    targets = json.loads((SPEC / "targets.json").read_text())
+    matrix = target_matrix(targets, parity, contract)
+    files = {
+        SPEC / "parity.json": json.dumps(parity, indent=2) + "\n",
+        SPEC / "target-matrix.json": json.dumps(matrix, indent=2) + "\n",
+    }
 
     def block(path, start, end, body):
         path = HERE / path
@@ -358,6 +438,47 @@ def generate(write=False):
         i = text.index(start)
         j = text.index(end, i + len(start))
         files[path] = text[:i] + body.rstrip() + "\n" + text[j:]
+
+    typed = targets["interfaces"]["typed"]
+    tags = [(t, ids[t]) for t in typed["scalars"]]
+    count = typed["parameters"]
+    capacity = typed["bytes_capacity"]
+    constants = ", ".join(f"{t.upper()} = {tag}" for t, tag in tags)
+    block(
+        "../web/scalar.c",
+        "enum { ",
+        "// ABI 5 wire",
+        f"""enum {{ {constants}, BYTES = {ids["bytes"]}, MAX_PARAMS = {count} }};
+_Static_assert(sizeof inputs == {capacity}, "typed input capacity");
+static uint32_t count, tags[MAX_PARAMS], output_tag, byte_limit;
+static int64_t cells[MAX_PARAMS];
+
+static int scalar_tag(uintptr_t tag) {{
+    return {" || ".join("tag == " + t.upper() for t, _ in tags)};
+}}
+""",
+    )
+    block(
+        "../web/scalar-session.js",
+        "    const tags =",
+        "    let active",
+        f"""    const tags = new Map({json.dumps(tags, separators=(",", ":"))});
+    const bytesTag = {ids["bytes"]}, maxParams = {count};
+    if (bytesCapacity !== {capacity}) throw Error("unexpected typed input capacity");""",
+    )
+    (policy,) = targets["targets"]["typed-worker"]["policy"]
+    block(
+        "../web/typed-worker.mjs",
+        "const policySchema =",
+        "async function approve",
+        f"""const policySchema = "brownie.policy/{policy}", maxParams = {count}, maxBytes = {capacity};""",
+    )
+    block(
+        "../web/typed-client.mjs",
+        "const maxBytes =",
+        "// End target",
+        f"const maxBytes = {capacity};",
+    )
 
     def update_json(path, change):
         obj = json.loads(path.read_text())
