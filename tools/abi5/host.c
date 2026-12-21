@@ -316,6 +316,10 @@ static uint32_t execute_batch(uint32_t mode,bc5_plan *plan,const bc5_limits *l,
 static uint32_t execute(bc5_plan *p,const bc5_limits *l,const uint8_t *input,size_t n,bc5_result *out){
     return bc5_execute_mode(0,p,l,input,n,out);
 }
+enum { TRACE_NODE_WORDS=4, TRACE_EXTRA_WORDS=130 };
+_Static_assert(sizeof(bc5_cost_node)==TRACE_NODE_WORDS*sizeof(uintptr_t),"analysis node layout");
+_Static_assert(sizeof(bc5_context)==(TRACE_NODE_WORDS+TRACE_EXTRA_WORDS)*sizeof(uintptr_t),
+               "analysis context layout");
 static uint32_t analyze_image(const bc5_image *im,size_t n,bc5_explanation *out,
                               bc5_cost_node *nodes,size_t capacity,const bc5_range *ranges,size_t count,
                               bc5_report *report,bc5_context *contexts){
@@ -337,7 +341,8 @@ static uint32_t analyze_image(const bc5_image *im,size_t n,bc5_explanation *out,
         bounds[3*r.field+2]=sign && r.maximum>INT64_MAX?0:bc5_bits(r.maximum);
     }
     if((nodes || contexts) && capacity<d->instructions)return BC5_LIMIT;
-    const size_t words=(contexts?134:nodes?4:0)*d->instructions;
+    const size_t node_words=(nodes || contexts)?TRACE_NODE_WORDS*d->instructions:0;
+    const size_t words=node_words+(contexts?TRACE_EXTRA_WORDS*d->instructions:0);
     uintptr_t *scratch=words?calloc(words,sizeof *scratch):NULL;
     if(words && !scratch)return BC5_LIMIT;
     __auto_type v=V5(im->code,im->constants,im->sites,im->functions,n,
@@ -345,12 +350,12 @@ static uint32_t analyze_image(const bc5_image *im,size_t n,bc5_explanation *out,
     *out=(bc5_explanation){{v.data[0],v.data[1],v.data[2],v.data[3],v.data[4],v.data[5],v.data[6],v.data[7],bc5_width()},
                            v.data[8],v.data[9],v.data[10],v.data[11],0};
     for(size_t pc=0;words && pc<d->instructions;pc++){
-        size_t i=4*pc;
+        size_t i=TRACE_NODE_WORDS*pc;
         if(!scratch[i])continue;
         bc5_cost_node node={scratch[i],scratch[i+1],scratch[i+2],scratch[i+3]};
         if(nodes)nodes[out->node_count]=node;
         if(contexts){
-            const uintptr_t *extra=scratch+4*d->instructions+130*pc;
+            const uintptr_t *extra=scratch+node_words+TRACE_EXTRA_WORDS*pc;
             bc5_context *c=contexts+out->node_count;
             *c=(bc5_context){.node=node,.field=extra[0],.depth=extra[1]};
             memcpy(c->calls,extra+2,c->depth*sizeof(uint64_t));

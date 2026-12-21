@@ -180,12 +180,14 @@ fn usize iterations(ref ir::Inst[] code,ref i64[] constants,usize pc,ref Interva
 }
 // One local summary per PC. Loop costs include nested work, so these
 // explanations are not additive. A zero-length buffer requests totals only.
+fn usize node_words(){return 4;}
+fn usize extra_words(){return 130;}
 fn void explain(ref mut usize[] trace,usize pc,usize kind,usize at,usize count,usize cost,usize field,ref usize[] path,usize slots){
     if(trace.len==0){return;}
-    let usize i=pc*4;
+    let usize i=pc*node_words();
     if(trace[i]!=0 && trace[i+3]>cost){return;}
-    if(trace.len>slots*4){
-        let usize j=slots*4+pc*130;
+    if(trace.len>slots*node_words()){
+        let usize j=slots*node_words()+pc*extra_words();
         trace[j]=field;trace[j+1]=path.len;
         var usize k=0;
         while(k<path.len){trace[j+2+k]=path[k];k+=1;}
@@ -267,7 +269,7 @@ fn usize specialize(ref ir::Inst[] code,ref i64[] constants,ref usize[] sites,re
         }
         if(cache.last[f]==0 && trace.len!=0){
             j=fun.start;
-            while(j<end){trace[j*4]=0;j+=1;}
+            while(j<end){trace[j*node_words()]=0;j+=1;}
         }
     }
     let Split split=infer(code,constants,fun.start,end,n,facts,written);
@@ -339,9 +341,9 @@ fn usize[14] analyze_logical(ref ir::Inst[] code,ref i64[] constants,ref usize[]
         }
         f+=1;
     }
-    if(trace.len>4*code.len){
+    if(trace.len>node_words()*code.len){
         var usize pos=0;
-        while(pos<code.len){trace[pos*4]=0;pos+=1;}
+        while(pos<code.len){trace[pos*node_words()]=0;pos+=1;}
     }
     let usize cost=specialize(code,constants,sites,functions,functions.len-1,0,0,n,ref mut facts[..],ref mut written[..],ref mut suffix[..],trace,ref mut cache,ref mut out);
     let usize entry_fee=ir::admission_cost(binary,entry.count,out.cap);

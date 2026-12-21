@@ -291,6 +291,23 @@ def generate(write=False):
         instructions(rows, types)
         + f"\npub fn usize fuel_max(){{return {caps['fuel']};}}\npub fn i64 loop_max(){{return {caps['fuel']};}}\npub fn usize over_budget(){{return {caps['fuel'] + 1};}}\npub fn usize unknown_bound(){{return {caps['fuel'] + 2};}}",
     )
+    # Analysis v2 stores cost nodes. V3 appends a separate plane of
+    # field, depth and call offsets for every instruction.
+    node_words = 4
+    extra_words = 2 + lang["functions"]
+    block(
+        "proof.fy",
+        "fn usize node_words()",
+        "fn void explain(",
+        f"fn usize node_words(){{return {node_words};}}\n"
+        f"fn usize extra_words(){{return {extra_words};}}",
+    )
+    block(
+        "host.c",
+        "enum { TRACE_NODE_WORDS",
+        "_Static_assert(sizeof(bc5_cost_node)",
+        f"enum {{ TRACE_NODE_WORDS={node_words}, TRACE_EXTRA_WORDS={extra_words} }};",
+    )
     checks, cases = scalar_checks(types)
     block("scalar.fy", "pub fn bool unsigned_type", "pub fn bool view", checks)
     block("host.c", "    case BC5_BOOL:", "    default: return 0;", cases)
