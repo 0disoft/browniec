@@ -88,6 +88,19 @@ def main():
         print("PASS 27 identical full-width engine events and error diagnostics")
         for name in ("abi5", "abi5_bulk", "abi5_engine", "abi5_tick", "abi5_proof"):
             print(run(ref, work, tests / f"{name}.c").decode(), end="")
+        subprocess.run(
+            ["cargo", "test", "--offline", "--locked", "--test", "tick", "--", "--test-threads=1"],
+            cwd=ref / "bindings/rust-v5",
+            env=dict(
+                os.environ,
+                LD_LIBRARY_PATH=str(ref / "lib"),
+                RUSTFLAGS=f"-L native={ref}/lib",
+                CARGO_TARGET_DIR=str(work / "rust"),
+            ),
+            check=True,
+            timeout=90,
+        )
+        print("PASS single-owner Rust reference ticks")
         for name, inputs in (("move_x_v1", ["move_x_v1.brc"]), ("game_tick_v1", [])):
 
             def example(sdk, name, inputs):

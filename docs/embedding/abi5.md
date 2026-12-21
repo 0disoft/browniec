@@ -1,4 +1,37 @@
-# Brownie C 3.46.0 rule SDK
+# Brownie C 3.47.0 rule SDK
+
+## Rust multi-plan ticks in 3.47
+
+Use `brownie_embed::tick` for ordered, independent requests on a single
+snapshot. From a Linux SDK directory run the packaged Rust game example.
+
+```sh
+LD_LIBRARY_PATH="$PWD/lib" RUSTFLAGS="-L native=$PWD/lib" \
+  cargo run --manifest-path bindings/rust-v5/Cargo.toml --locked --offline --example game_tick_v1
+```
+
+Supply a trusted Signature and Limits to TickPlan::prepare. The engine
+compares the exact rule, output and ordered parameter names and types.
+Drop releases the handle. A failed replace retains the current handle.
+Neither TickPlan nor TickWorkspace can cross threads. The reference
+library requires one owner thread across the entire process.
+
+Create TickWorkspace::new(rows, input_bytes) once with a total input
+capacity. The workspace uses extension 12 when advertised. Older
+engine v1 libraries with tick support use the allocating path. Inspect
+backend() or select TickWorkspace::legacy explicitly. A failed query for
+an advertised extension is an error. Libraries without tick symbols
+cannot link this API.
+
+Start each tick with begin(). Use push(plan, bytes, cap) for one packet
+or a sequence of little-endian 64-bit cells. Each push copies the input
+and snapshots a handle without pinning the plan. Propagate push errors.
+Dropping or replacing a queued plan causes a host stop at its stale row.
+Call run(total_fuel) once. Only TickResult::Committed lends the complete
+ordered events. Apply them together after checking the values.
+Stopped exposes a zero-based index, Stop cause, confirmed spent Fuel and
+an unknown flag for possible extra consumption. Never retry the prefix
+automatically. Finish using borrowed data before reusing the workspace.
 
 ## Worker range policies in 3.45
 

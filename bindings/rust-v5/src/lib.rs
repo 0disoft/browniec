@@ -1,5 +1,6 @@
 //! Linux AMD64 Brownie 3 typed host. Only trusted hosts issue approvals.
 mod composition;
+pub mod tick;
 pub use composition::{
     ContractChanges, Counters, FrameError, Pipeline, PipelineError, PipelineResult, Progress,
     Revision, Route, RouteInfo, Shadow, ShadowReport, StageDecision, Stream, StreamError,

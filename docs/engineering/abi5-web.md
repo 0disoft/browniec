@@ -1,4 +1,4 @@
-# Brownie C 3.46.0 experimental browser SDK
+# Brownie C 3.47.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,

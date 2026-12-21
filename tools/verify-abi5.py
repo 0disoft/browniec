@@ -164,6 +164,20 @@ def exercise(sdk, work):
         "stopped rule=cool budget spent=10 x=7 hp=80 cooldown=2",
         "stopped rule=hurt trap=6 spent=9 x=7 hp=80 cooldown=2",
     ], ticks
+    rust_ticks = subprocess.check_output(
+        ["cargo", "run", "--quiet", "--locked", "--offline", "--example", "game_tick_v1"],
+        cwd=sdk / "bindings/rust-v5",
+        env=dict(
+            os.environ,
+            LD_LIBRARY_PATH=str(sdk / "lib"),
+            RUSTFLAGS=f"-L native={sdk}/lib",
+            CARGO_TARGET_DIR=str(work / "rust"),
+        ),
+        text=True,
+        timeout=60,
+    )
+    assert rust_ticks == ticks, (rust_ticks, ticks)
+    print("PASS Rust and C game tick output matches byte for byte")
     print("PASS relocated game ticks commit once and preserve state on failure")
 
     movement = sdk / "examples/move_x_v1"

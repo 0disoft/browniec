@@ -1,4 +1,4 @@
-- Latest development checkpoint (2026-12-21): [Brownie C 3.46.0 rules, ABI 5](docs/embedding/abi5.md).
+- Latest development checkpoint (2026-12-21): [Brownie C 3.47.0 rules, ABI 5](docs/embedding/abi5.md).
   Build the new rule host with `python3 -B tools/build-abi5.py`. Run
   `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5` and use `./brownie`.
   Build the optional [web companion](docs/engineering/abi5-web.md) separately with
