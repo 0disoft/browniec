@@ -1,5 +1,7 @@
 # ABI 5 browser handoff for the proposed 3.28.0
 
+Historical baseline. See the [3.30 browser SDK and Chrome results](abi5-web.md) for the completed integration.
+
 Brownie C stays at 3.27.0. On 2026-12-21 the Ubuntu AMD64 probe used
 Fairy C commit `97faf323b2c0d0e151ae4e5b1e4f205e2ced8136`, Emscripten
 3.1.69 and headless Chrome 159.0.8154.112. Only the standalone Fairy

@@ -1,0 +1,11 @@
+{
+  "target": "wasm32-unknown-emscripten",
+  "emcc": "3.1.69",
+  "fairyRevision": "eb1c8ad86204201e0d34cfa7b3fdfc27e534012d",
+  "engineSHA256": "8cccdf55bd562df7d41eabcc0d9bd8b06e8986cdb30af1c13c1e550fec1b5ed1",
+  "language": 21,
+  "sdk": "2.0.0",
+  "memoryBytes": 16777216,
+  "stackBytes": 4194304,
+  "sources": ["host.c", "abi5_runtime.c", "stage0_text_view.c"]
+}

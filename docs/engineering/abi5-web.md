@@ -1,0 +1,153 @@
+# Brownie C 3.30.0 experimental browser SDK
+
+This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
+source in a browser. The compiler, verifier, Fuel analysis and VM share one
+Wasm module. There are no Wasm imports. No bytecode loader or guest file,
+network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
+This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.28 · Build and compare
+
+Use the Brownie repository with the adjacent Fairy C Git repository at
+the path in toolchain.json. Its object database must contain the Linux
+v3.19.0 candidate commit eb1c8ad86204201e0d34cfa7b3fdfc27e534012d.
+Use the normal native SDK prerequisites, Git, tar, Go 1.27.1, emcc and
+emar 3.1.69, Node.js 26, Chrome and Playwright (resolvable by Node).
+Run from the Brownie root.
+
+```sh
+python3 -B tools/build-abi5.py
+/usr/bin/python3 -B tools/verify-abi5.py build/sdk5
+python3 -B tools/web/build.py
+node tools/web/verify.cjs
+node tools/web/verify.cjs --bench
+```
+
+tools/web/target.json pins the target and source digest. The builder
+extracts the exact Fairy tree with git archive. In this private copy it
+updates the adapter's reviewed snapshot for Brownie's line-bound control
+headers, proof trace layout and new version. Both the adapter and builder
+check the input digest. Review changes before updating it. The private
+Go command `go run -mod=readonly ./tools/dev/fairyc-brownie ENGINE OUT`
+uses language 21 and SDK 2.0.0. Its wasm32 specialization removes an unused
+native vector import and the unreachable LP64 usize guard. Normal Fairy
+browser CLI admission is unchanged.
+
+The adapter emits engine.c and abi5_runtime.c. Emscripten compiles host.c
+(including engine.c), abi5_runtime.c and stage0_text_view.c into
+libbrownie_move.a. The matching brownie_move.h describes its functions.
+Link the archive once per instance with the args recorded in build.json.
+Keep the stack check and fixed memory limits. This private standalone
+profile owns its memory and initialization. Do not merge it into another
+host's linear memory without reviewing the startup and memory layout.
+
+A successful Node/native comparison switches build/web5 to a new bundle.
+Serve the six runtime files together on the same origin with JavaScript
+and application/wasm MIME types. Keep notices with the distribution.
+Roll back the complete directory and recreate Workers. Old handles expire.
+
+- brownie.mjs, fairyc.mjs, fairyc.wasm, client.mjs, worker.mjs, movement.mjs
+- move_x_v1.mjs is a one-shot integration example. Import moveSprite()
+  to get a 16-byte LE sprite record (7,20,8,8). The two input cells have
+  the same byte length but are signed i64 carriers of canonical i32s.
+  The browser test checks the resulting rectangle at (8,21) and (6,21).
+- For direct calls use `const vm = await load()`, `vm.prepare(rule,5)`
+  and `vm.tick(plan.generation,10,-3)`. Use tickCells for 16-byte input.
+  Keep numeric generations scoped to their own instance. Use BigInt for
+  64-bit values. Discard the instance on a Wasm runtime trap.
+
+## 3.29 · Worker ownership and recovery
+
+```js
+import {EngineWorker, rule} from "./brownie.mjs";
+const engine = new EngineWorker();
+try {
+    await engine.start();
+    const plan = await engine.prepare(rule, 5);
+    if (plan.status) throw Error("approval failed");
+    const result = await engine.tick(plan, 10, -3, {timeoutMs: 1000});
+    if (result.outcome === "return") console.log(result.x);
+} finally {
+    engine.close();
+}
+```
+
+Keep a Worker for repeated ticks. Use the current plan object. Every
+request has a sequence number, a Worker identity and a parent deadline.
+There is one in-flight request. Timeout or in-flight cancellation terminates
+the Worker. Calling recover() explicitly reapproves the last accepted source
+and Fuel in a new Worker. Use its new plan for future ticks only. Never
+replay the failed tick. reset() revokes the session and forgets approval.
+Rejected preparation keeps the previous plan. Brownie failure and overflow
+preserve x. Timeout is per dispatch, subject to browser scheduling. The
+16 MiB fixed linear memory includes a 4 MiB stack and excludes JS memory.
+
+## 3.30 · Ordered movement
+
+```js
+import {createMovement} from "./brownie.mjs";
+const game = await createMovement({worker:true});
+try {
+    const x = new Int32Array([10,20,30]);
+    const result = await game.advance(x, new Int32Array([-3,2,1]),
+        new Uint8Array([0,0,3]), 15, {grouped:true, timeoutMs:1000});
+    if (result.stop === "complete") console.log([...x]); // 7,22,21
+} finally {
+    game.close();
+}
+```
+
+Modes 0 and 1 add and subtract. Modes 2 and 3 use the preceding staged
+result. Only consecutive independent rows of one plan with safe results
+and sufficient worst-case Fuel are grouped. Otherwise execution is scalar.
+The two instances reserve 32 MiB in total. Keep positions exclusively
+owned until the promise settles. Only a complete tick commits. Close
+and recreate the game after Worker loss. For individual plans batchInto
+takes 1–4096 pairs in a BigInt64Array and a separate Uint32Array with
+six words per row (low, high, Fuel, offset, error, detail). It returns
+a completed prefix including a failing row. Never publish that prefix as
+a complete tick.
+
+## Ubuntu measurements
+
+Chrome 159.0.8154.112 headless, Core i5-12450H. Median of three run-level
+p50 / p95 values, microseconds per set of rows. Each run alternated four
+warmup pairs and 36 measured pairs using block averages. Preparation was
+measured separately after loading, ten approvals per sample. Direct
+preparation was 70 / 220 µs and Worker preparation 80 / 110 µs.
+The runtime files total 832,813 bytes uncompressed, including 811,970
+bytes of Wasm. The highest sampled Chrome process RSS sum was 1,099,228
+KiB at 250 ms intervals. This includes browser overhead and counts shared
+pages more than once. It is not an isolated VM allocation measurement.
+
+| Movement | Rows | Plans | Sequential | Grouping enabled |
+|---|---:|---|---:|---:|
+| Direct | 1 | add | 0.465 / 0.55 | 0.465 / 0.54 |
+| Direct | 100 | add | 13 / 13.5 | 7 / 7.5 |
+| Direct | 100 | alternating | 13 / 14 | 13.5 / 14.5 |
+| Direct | 1000 | add | 125 / 130 | 65 / 70 |
+| Direct | 1000 | alternating | 130 / 135 | 130 / 135 |
+| Worker | 1 | add | 14.6 / 25.6 | 14.6 / 20.6 |
+| Worker | 100 | add | 1440 / 2130 | 30 / 50 |
+| Worker | 100 | alternating | 1520 / 2180 | 1440 / 2280 |
+| Worker | 1000 | add | 13800 / 19200 | 100 / 300 |
+| Worker | 1000 | alternating | 15700 / 26300 | 15700 / 29700 |
+
+The separate single-plan API benchmark includes JS staging and, for
+Workers, message round trips. The movement measurements above also
+include state publication and mode dispatch.
+
+| API | Rows | tick loop | batchInto |
+|---|---:|---:|---:|
+| Direct | 1 | 0.13 / 0.21 | 0.15 / 0.195 |
+| Direct | 100 | 12.5 / 20.5 | 6 / 6.5 |
+| Direct | 1000 | 120 / 220 | 60 / 65 |
+| Worker | 1 | 15.1 / 32.4 | 19.1 / 28.2 |
+| Worker | 100 | 1400 / 1900 | 30 / 40 |
+| Worker | 1000 | 14100 / 23500 | 100 / 200 |
+
+Keep grouping opt-in. Same-plan movement at 1000 rows beat the 15%
+target in every run. The Worker gain includes replacing 1000 messages
+with one. One direct single-row run exceeded the 5% regression threshold
+(+8.3%) despite identical scalar dispatch. Alternating plans did not
+consistently benefit. No claim is made for other browsers or mobile.

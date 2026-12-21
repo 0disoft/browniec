@@ -1,0 +1,175 @@
+// Ubuntu integration runner. Serve only the generated module and test assets.
+const {chromium} = require("playwright");
+const assert = require("node:assert/strict");
+const {execFileSync} = require("node:child_process");
+const {createHash} = require("node:crypto");
+const fs = require("node:fs");
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const root = path.resolve(__dirname, "../..");
+const sdk = fs.realpathSync(path.join(root, "build/sdk5"));
+const web = fs.realpathSync(path.join(root, "build/web5"));
+const read = name => fs.readFileSync(path.join(web, name));
+const record = JSON.parse(read("build.json"));
+const digest = data => createHash("sha256").update(data).digest("hex");
+const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs"];
+const files = new Set([...runtime,"move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
+    "verify-movement.mjs","build.json","benchmark.mjs"]);
+for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
+    if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
+}
+assert.equal(digest(fs.readFileSync(sdk+"/lib/libbrownie.so.5")),record.nativeSHA256);
+assert.deepEqual(record.imports,[]);
+const source = read("move_x_v1.brc").toString();
+function nativeEvents() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-native-"));
+    try {
+        execFileSync("gcc",["-std=c11","-Wall","-Wextra","-Werror","-I"+sdk+"/include",
+            sdk+"/examples/move_x_v1.c",sdk+"/lib/libbrownie.so.5","-Wl,-rpath,"+sdk+"/lib","-o",dir+"/move"]);
+        execFileSync("gcc",["-std=c11","-Wall","-Wextra","-Werror","-I"+root+"/tools/abi5",
+            __dirname+"/cells.c","-o",dir+"/cells"]);
+        const bits = execFileSync(dir+"/cells",{encoding:"utf8"}).trim().split("\n").map(BigInt);
+        const events = execFileSync(dir+"/move",[web+"/move_x_v1.brc"],{encoding:"utf8"}).trim().split("\n").map(line=>JSON.parse(line));
+        return {bits,events};
+    } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+}
+const server = http.createServer(({url},res)=>{
+    res.setHeader("Cache-Control","no-store");
+    if (url==="/") return res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html>");
+    const name = url.slice(1);
+    if (!files.has(name)) return res.writeHead(404).end();
+    const mime = name.endsWith(".wasm") ? "application/wasm" :
+        name.endsWith(".json") ? "application/json" : "text/javascript";
+    res.writeHead(200,{"Content-Type":mime}).end(read(name));
+});
+
+async function verify({source, bits64}) {
+    const {load, EngineWorker, tickCells} = await import("./brownie.mjs");
+    const {verify} = await import("./verify.mjs");
+    const {verifyWorker} = await import("./verify-worker.mjs");
+    const {moveSprite} = await import("./move_x_v1.mjs");
+    const sprite = await moveSprite();
+    if (sprite.join()!=="7,0,0,0,20,0,0,0,8,0,0,0,8,0,0,0") throw Error("sprite wire layout");
+    const rect = new DataView(sprite.buffer);
+    const ctx = new OffscreenCanvas(64,64).getContext("2d");
+    ctx.fillStyle = "black";
+    ctx.fillRect(0,0,64,64);
+    ctx.fillStyle = "white";
+    ctx.fillRect(...[0,4,8,12].map(i=>rect.getInt32(i,true)));
+    if (ctx.getImageData(8,21,1,1).data.join()!=="255,255,255,255" ||
+        ctx.getImageData(6,21,1,1).data.join()!=="0,0,0,255") throw Error("sprite position");
+    const direct = await verify(undefined,source);
+    const worker = await verifyWorker();
+    const bytes = new Uint8Array(19).subarray(3);
+    const cells = new DataView(bytes.buffer,3);
+    cells.setBigInt64(0,10n,true);
+    cells.setBigInt64(8,-3n,true);
+    const events = [];
+    const isolated = new EngineWorker();
+    try {
+        await isolated.start();
+        for (const engine of [await load(), isolated]) {
+            const approval = await engine.prepare(source,5);
+            if (approval.status) throw Error("approval failed");
+            const plan = engine === isolated ? approval : approval.generation;
+            events.push(await tickCells(engine,plan,bytes));
+            for (const bad of [bytes.subarray(1),new Uint8Array(17),new Uint8Array(16).fill(128)]) {
+                try { await tickCells(engine,plan,bad); throw Error("invalid cells accepted"); }
+                catch (e) { if (!(e instanceof RangeError)) throw e; }
+            }
+            for (const bits of bits64) {
+                const actual = await engine.roundtrip(BigInt.asIntN(64,bits));
+                if (BigInt.asUintN(64,actual)!==bits) throw Error("64-bit mismatch");
+            }
+        }
+        for (const text of ["rule","rule move_x(x: i32, dx: i32): i32 { if x\n< 0 { fail Bad }\nreturn x }"]) {
+            if ((await isolated.prepare(text,5)).status!==3) throw Error("invalid source accepted");
+        }
+        try { await isolated.prepare("é".repeat(32769),5); throw Error("oversized source"); }
+        catch (e) { if (!(e instanceof RangeError)) throw e; }
+        events.push(await tickCells(isolated,isolated.plan,bytes));
+        const fail = await isolated.prepare("rule move_x(x: i32, dx: i32): i32 { fail Blocked }",5);
+        const result = await tickCells(isolated,fail,bytes);
+        if (result.outcome!=="fail" || result.x!==10 || result.error!==40 || result.fuel_used!==4)
+            throw Error("failure changed state");
+        // Exercise a real timer during a long VM batch without blocking the parent.
+        const long = await isolated.prepare(
+            "rule move_x(x: i32, dx: i32): i32 { var y := x\nfor i in 0..5000 { y += dx }\nreturn y }",
+            1000000);
+        if (long.status || long.bound > 1000000) throw Error("long plan rejected");
+        const output = new Uint32Array(4096*6).fill(17);
+        try {
+            await isolated.batchInto(long,new BigInt64Array(8192),output,4096000000,{timeoutMs:5});
+            throw Error("long batch did not time out");
+        } catch (e) { if (e.name!=="TimeoutError") throw e; }
+        if (isolated.plan || isolated.limits) throw Error("expired Worker retained");
+        const fresh = await isolated.recover();
+        if (fresh===long || (await isolated.tick(fresh,10,1)).x!==5010 ||
+            !output.every(n=>n===17)) throw Error("failed tick leaked into recovery");
+    } finally { isolated.close(); }
+    return {direct,worker:[worker.move,worker.trap],events};
+}
+
+async function bench() {
+    const {load,EngineWorker,rule} = await import("./brownie.mjs");
+    const {benchmark,benchmarkMovement} = await import("./benchmark.mjs");
+    const data = {};
+    for (const worker of [false,true]) {
+        const e = worker ? new EngineWorker() : await load();
+        const samples = [];
+        try {
+            if (worker) await e.start();
+            for (let i=-4;i<36;i++) {
+                const start = performance.now();
+                for (let j=0;j<10;j++) if ((await e.prepare(rule,5)).status) throw Error("prepare");
+                if (i>=0) samples.push((performance.now()-start)*100);
+            }
+        } finally { if (worker) e.close(); }
+        samples.sort((a,b)=>a-b);
+        data[worker?"worker":"direct"] = {prepareUs:{p50:samples[17],p95:samples[34]},
+            boundary:await benchmark(worker),movement:await benchmarkMovement(worker)};
+    }
+    return data;
+}
+
+async function main() {
+    const {bits,events:expected} = nativeEvents();
+    await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
+    const browser = await chromium.launch({channel:"chrome",headless:true});
+    try {
+        const page = await browser.newPage();
+        await page.goto("http://127.0.0.1:"+server.address().port);
+        const result = await page.evaluate(verify,{source,bits64:bits});
+        assert.deepEqual(result.direct,expected);
+        assert.deepEqual(result.worker,expected);
+        for (const event of result.events) assert.deepEqual(event,expected[0]);
+        const report = {chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+            memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
+            runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
+        if (process.argv.includes("--bench")) {
+            const cdp = await browser.newBrowserCDPSession();
+            let peak = 0;
+            const sample = async () => {
+                const {processInfo} = await cdp.send("SystemInfo.getProcessInfo");
+                let sum = 0;
+                for (const {id} of processInfo) {
+                    try {
+                        const status = fs.readFileSync("/proc/"+id+"/status","utf8");
+                        sum += Number(/^VmRSS:\s+(\d+)/m.exec(status)?.[1] ?? 0);
+                    } catch (err) { if (err.code !== "ENOENT") throw err; }
+                }
+                peak = Math.max(peak,sum);
+            };
+            await sample();
+            let error;
+            const timer = setInterval(()=>sample().catch(e=>{error=e;}),250);
+            try { report.timings = await page.evaluate(bench); }
+            finally { clearInterval(timer); }
+            if (error) throw error;
+            report.sampledChromeRssKiB = peak;
+        }
+        console.log(JSON.stringify(report,null,2));
+    } finally { await browser.close(); }
+}
+main().catch(err=>{console.error(err);process.exitCode=1;}).finally(()=>server.close());

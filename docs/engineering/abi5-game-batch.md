@@ -1,5 +1,7 @@
 # Game batching measurements for the proposed 3.30.0
 
+Historical baseline. See the [3.30 browser SDK and Chrome results](abi5-web.md) for the completed integration.
+
 **Keep sequential dispatch.** The native same-plan 1,000-row p95 fell
 by 4.1%, 0.8% and 4.8% in three runs. The target was a repeatable 15%.
 In the third run single-row p95 increased from 85.7 to 94.5 ns, above

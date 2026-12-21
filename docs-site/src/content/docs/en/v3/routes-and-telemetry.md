@@ -1,6 +1,6 @@
 ---
 title: Routes, Pipelines, and Telemetry
-description: Atomic snapshot switching, reapproved rollbacks, native 2–8 stage pipelines, resumable streams, and optional execution counters in ABI 5 (3.27.0).
+description: Atomic snapshot switching, reapproved rollbacks, native 2–8 stage pipelines, resumable streams, and optional execution counters in ABI 5 (3.30.0).
 ---
 
 In production native hosts embedding `libbrownie.so.5` (C or Rust `brownie_embed`), rules are managed through explicit approvals, generations, and optional ABI 5 extensions.
