@@ -1,4 +1,4 @@
-# Brownie C 3.45.0 rule SDK
+# Brownie C 3.46.0 rule SDK
 
 ## Worker range policies in 3.45
 
