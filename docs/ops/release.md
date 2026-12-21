@@ -2,6 +2,8 @@
 
 - Status: Draft
 
+See the [3.50.0 release notes](releases/v3.50.0.md) for the ABI 5 candidate, migration steps and verification limits.
+
 ## Contract
 
 Promote a known artifact through a deliberate release sequence and report what was actually published, activated, and verified.
