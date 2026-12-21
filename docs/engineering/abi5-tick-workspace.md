@@ -145,3 +145,130 @@ own process. It releases a pinned handle during the first row and
 checks rejection at the next lookup. It also forces a deadline and
 revokes an ABI plan during execution. Neither timing nor allocation
 measurements use that fixture.
+
+## Checked i32 arithmetic trial on the 3.50.0 SDK
+
+The 3.46 experiment saved one dispatch by combining arithmetic with a
+return. This trial keeps both instructions, both Fuel debits and all
+polls. The VM calls `numeric::calc`, then `arithmetic::signed` for signed
+addition and subtraction. This path tests for i64 overflow before computing
+the result, checks the i32 interval and calls `scalar::fits` again. Two
+verified i32 operands cannot overflow an i64 sum or difference. The trial
+handled just these operations directly in `vm::execute` and checked the
+i32 result once. Overflow still produces error 6 at the arithmetic site.
+
+### Phase measurements
+
+The [probe](../../tests/embed/abi5_tick_profile.py) ran on CPU 2 of an
+Intel Core i5-12450H under Ubuntu 26.04.1 LTS, GCC 15.2.0, Fairy C 3.19.0.
+The table uses the separate profiling run without a competing probe.
+Measurements are raw mean ns per invocation over 500 ticks after 100
+warmups. Final copy is per tick. The clock loop averaged 83.77 ns per
+read. These intervals include instrumentation and scheduling noise.
+Background load and frequency were uncontrolled.
+
+| Case | Rows | Acquire | Admit | Stack | Before VM | VM | After VM | Drop | Write | Copy |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| same | 1 | 143.67 | 149.81 | 100.50 | 281.15 | 503.84 | 228.46 | 116.51 | 154.05 | 105.97 |
+| same | 1000 | 100.49 | 95.19 | 71.33 | 180.69 | 265.71 | 169.99 | 88.13 | 109.21 | 9973.47 |
+| alternate | 1 | 143.28 | 159.55 | 100.27 | 274.65 | 443.72 | 223.60 | 115.03 | 177.99 | 107.58 |
+| alternate | 1000 | 138.98 | 138.08 | 93.33 | 242.80 | 419.26 | 212.00 | 107.85 | 146.86 | 14953.93 |
+| stop | 1 | 110.96 | 114.33 | 76.56 | 201.85 | 287.92 | 177.80 | 93.16 | 0.00 | 0.00 |
+| stop | 1000 | 105.23 | 102.98 | 74.03 | 189.15 | 287.21 | 173.67 | 91.03 | 114.25 | 0.00 |
+
+The VM interval, including its initial poll, was the largest per-row
+interval in each case. The probe does not isolate arithmetic from other
+VM work. The stop workload traps at index floor(N/2) and skips the final copy.
+
+### Paired tick durations
+
+The [benchmark](../../tests/embed/abi5_tick_bench.c) alternates the order
+of the two uninstrumented SDKs on each sample. Both use extension 12 with
+preallocated event storage. Each run uses 100 warmups and 10,001 samples
+per side for one row, 1,001 for 100 and 1,000 rows, and 501 for 4,096 rows.
+Times in ns are medians of five per-run percentiles, baseline / trial.
+Changes are medians of five paired percentage changes. Negative is faster.
+The gate requires at least 10% lower median paired p95 for each 1,000-row
+workload, no single-row or tail regression and the earlier 5% limit on
+individual p95 regressions.
+
+| Case | Rows | p95 ns | Δ p95 | p99 ns | Δ p99 | Five paired p95 changes |
+|---|---:|---:|---:|---:|---:|---|
+| same | 1 | 424 / 401 | -4.87% | 616 / 619 | -4.88% | -4.98%, -4.87%, -4.59%, -4.24%, -5.42% |
+| same | 100 | 52550 / 49686 | -5.45% | 65211 / 60476 | -5.85% | -4.37%, -7.76%, -6.71%, -5.45%, -3.42% |
+| same | 1000 | 543893 / 525085 | -3.51% | 630190 / 603095 | -4.30% | -4.63%, -3.15%, -3.59%, -3.46%, -3.51% |
+| same | 4096 | 1996635 / 1936262 | -4.01% | 2071635 / 1997391 | -4.56% | -3.63%, -4.55%, -3.02%, -4.01%, -6.07% |
+| alternate | 1 | 747 / 705 | -4.46% | 911 / 861 | -4.81% | -4.32%, -2.88%, -5.62%, -4.75%, -4.46% |
+| alternate | 100 | 53651 / 51435 | -4.13% | 59882 / 60229 | -2.13% | -6.22%, -4.44%, -4.13%, -4.10%, -1.06% |
+| alternate | 1000 | 515948 / 507650 | -4.12% | 555574 / 530657 | -3.56% | -4.23%, -4.12%, -1.61%, -4.06%, -5.25% |
+| alternate | 4096 | 3052585 / 2760626 | -3.51% | 3357468 / 3199069 | -2.68% | -3.92%, -3.51%, -2.32%, -9.56%, -0.55% |
+| stop | 1 | 733 / 708 | -3.34% | 821 / 779 | -2.82% | -3.10%, -3.41%, -3.34%, -2.03%, -4.92% |
+| stop | 100 | 29588 / 28144 | -4.56% | 36210 / 32065 | -4.28% | -4.56%, -4.88%, -4.48%, -3.93%, -5.83% |
+| stop | 1000 | 317783 / 307371 | -3.28% | 331162 / 320001 | -3.59% | -3.82%, -3.28%, -3.91%, -3.27%, -2.11% |
+| stop | 4096 | 1321498 / 1286615 | -3.77% | 1347213 / 1312749 | -3.58% | -5.51%, -2.64%, -2.74%, -4.08%, -3.77% |
+
+**Decision.** Discard the trial. None of the three 1,000-row workloads
+reached the 10% gate in any run. The largest median reduction among them
+was 4.12% for alternating handles. The shortcut still dispatches the
+return and pays for the initial poll, admission, event staging and release.
+A smaller arithmetic cost alone did not achieve the target.
+
+Two individual p99s increased. In run 3 the 100-row alternating case
+rose from 59,882 to 60,229 ns (+0.58%). In run 5 the single-row same case
+rose from 616 to 619 ns (+0.49%). These small changes are within the
+observed variability. The table's paired ratios can differ from the
+ratio of the two separate medians. The one-minute load average ranged
+from 9.39 to 10.81 at run starts.
+
+The paired fixture compared complete arenas including unpublished bytes,
+guest stops and stale handles. The separate interruption fixture passed
+deadline, mid-tick release and in-flight revocation checks. Fairy C
+verified the trial lock and type-checked 32 source files. The build
+wrapper terminated during GCC compilation. Its separate compiler process
+finished linking the trial library, which was used directly for the
+measurements. No candidate SDK was packaged or subjected to the full
+SDK suite. The temporary engine and trial library were removed.
+
+| Linux AMD64 library | SHA-256 |
+|---|---|
+| Unchanged baseline | `3dda70e8d4bff8f13191385b0d36eda07093cea6f911ebcb44a0875d2036740c` |
+| Discarded trial | `ec539fd9f44bd3c85541d7187011abaea42c47db00232a7bf75c1106e4f00527` |
+
+### Reproduction
+
+Use a disposable checkout of `c3850618` with the pinned toolchain and a
+verified baseline staged in `$base`. Build the phase probe from that
+baseline using the commands in the 3.46 section. For the candidate, replace
+the opening constant-load branch in `tools/abi5/vm.fy` immediately after
+the local variables dst, a and b with the following block.
+
+```text
+if((op==2 || op==3) && code[ins.logical_a as usize].tag==1){
+    // Both operands are verified i32 cells, so the intermediate fits i64.
+    let i64 x=r[a];
+    let i64 y=r[b];
+    let i64 sum=if(op==2){x+y}else{x-y};
+    if(!scalar::fits(sum,1)){return ir::event(0,used,sites[pc],6,0);}
+    r[dst]=sum;
+}else if(op==1){r[dst]=constants[ir::constant_slot(ins) as usize];}
+```
+
+Use a fresh output directory. The temporary measurement source extends
+the same sorted samples with p99 without changing the timed loop.
+
+```sh
+set -eu
+out=build/tick-i32
+mkdir -p "$out"
+python3 -B tools/build-abi5.py --candidate "$out/trial"
+export BC5_BASELINE="$PWD/$base/native/lib/libbrownie.so.5"
+export LD_LIBRARY_PATH="$PWD/$out/trial/native/lib"
+flags="-O2 -std=gnu11 -Wall -Wextra -Werror -Iinclude"
+gcc $flags tests/embed/abi5_tick_interrupt.c -L"$LD_LIBRARY_PATH" -lbrownie -o "$out/interrupt"
+"$out/interrupt"
+sed -e 's/change=%.2f%%/p99_ns=%lu\/%lu/' \
+    -e 's/100.0\*((double)samples.*-1));/samples[0][count*99\/100],samples[1][count*99\/100]);/' \
+    tests/embed/abi5_tick_bench.c > "$out/tail.c"
+gcc $flags -DPAIR_SDK "$out/tail.c" -L"$LD_LIBRARY_PATH" -lbrownie -ldl -o "$out/pair"
+for run in 1 2 3 4 5; do taskset -c 2 "$out/pair" > "$out/run$run.txt"; done
+```
