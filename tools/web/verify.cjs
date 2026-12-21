@@ -28,6 +28,10 @@ const files = new Set([...runtime,"movement-replay.mjs","movement-client.mjs","m
 for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
     if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
 }
+if (record.sha256["session.mjs"]) {
+    assert.equal(digest(read("session.mjs")),record.sha256["session.mjs"]);
+    files.add("session.mjs");
+}
 const receipt = JSON.parse(fs.readFileSync(sdk+"/receipt.json"));
 assert.equal(receipt.profile,"native");
 assert.equal(receipt.version,record.brownie);
@@ -744,6 +748,18 @@ async function main() {
             console.log(JSON.stringify({scalar,"typed-worker":events,...await page.evaluate(parity,spec)}));
             return;
         }
+        if (files.has("session.mjs")) await page.evaluate(async ()=>{
+            const {movementHost} = await import("./session.mjs");
+            const host = movementHost();
+            try {
+                for (let i=0;i<3;i++) {
+                    if (await host.change(i,"./brownie.mjs") !== i+1) throw Error("generation");
+                    const x = Int32Array.of(8);
+                    await host.advance(i+1,x,Int32Array.of(2),Uint8Array.of(0),5);
+                    if (x[0] !== 10) throw Error("session output");
+                }
+            } finally { host.close(); }
+        });
         const singleWorker = await page.evaluate(verifySingleWorker);
         replayMovementCases(await page.evaluate(captureMovementCases));
         const typedBatch = await page.evaluate(verifyTypedBatch,{move:approvalFixture("move_x_v1",5),

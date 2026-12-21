@@ -141,3 +141,98 @@ on each switched path. Mixed files, a stale verification fingerprint,
 pointer replacement failure and Worker startup failure all blocked
 activation. Development links stayed unchanged. Long-running host
 session draining and remote deployment were outside the rehearsal.
+
+## Optional guarded host transition (3.50)
+
+Use one long-lived owner per local deployment on Linux. Keep all sessions,
+prepared rules and suite files immutable. Never mix direct link management
+with a running host. The earlier activate and rollback commands manage files
+only. The opt-in Python host in `tools/abi5/session.py` runs one native tick
+shape in a separate process per session. It requires both SDKs to expose
+the packaged 3.49 replay runtime.
+
+1. Verify the candidate bundle. Use its CLI to run
+   `tick-replay --suite suite.json rules rules --active-sdk OLD --candidate-sdk NEW`.
+   Require native and select a required case with a committed result. Review the
+   suite, rule approvals, report and both manifests. Record the reverse report
+   separately with OLD and NEW exchanged for a possible rollback.
+2. Create a separate JSON plan like the following. The manifest digests are
+   SHA-256 of exact file bytes. The report field uses its canonical sha256.
+   Use the current session path and generation from status, defaulting to zero
+   for a legacy installation. Review the plan and supply its canonical SHA-256
+   from a trusted channel. Hashes alone do not establish trust.
+
+```json
+{
+  "schema": "brownie.transition/1",
+  "action": "activate",
+  "generation": 0,
+  "current_path": "releases/session-seed",
+  "current": "<current manifest digest>",
+  "target": "<candidate manifest digest>",
+  "report": "<approved SDK report digest>",
+  "case": "move",
+  "drain_ms": 1000
+}
+```
+
+3. With PYTHONPATH=tools, use the host API below. All path arguments are
+   pathlib paths. Canonical hashes use abi5.session.identity. The session
+   receipt stores the plan and report digests outside the bundle manifest.
+   The plan only covers this exact current session, including its path.
+
+```python
+from abi5.session import Host
+
+host = Host(root)
+try:
+    state = host.change(plan, approved_digest, report, suite, rules, candidate)
+    result = host.request(1, {"r0": {"x": 2}})
+    # Check generation again at any asynchronous external commit boundary.
+    print(result)
+finally:
+    host.close()
+```
+
+A single request may be in flight per process. Use strictly increasing
+integer IDs, including after a rejected execution. The host never retries
+or transfers a request. It checks current under the deployment lock, copies
+the verified payload, starts a fresh interpreter, prepares the reviewed rules
+and compares the probe including its event digest before replacing current.
+Failure before replacement discards the new session. Admission pauses at
+the pointer swap. A displaced process may finish within drain_ms (0–60000)
+or be killed. Its late replies are discarded. A 10-second transport watchdog
+terminates an unresponsive child.
+
+For compensation, review a new plan with action rollback, the updated path
+and generation, reversed digests and the reverse report. Call change without
+the candidate argument. This creates a new process with fresh approvals.
+After a crash inspect current and reconcile with external state before
+issuing a new transition. Request IDs are local to this host lifetime.
+File replacement, process routing and external writes do not form a single
+transaction. Persist deduplication keys and compensate external effects
+in the application when needed.
+
+The C and Rust game_tick_v1 examples accept --session. Launch a new binary
+with its library search path pinned to each immutable native/lib directory.
+Read the committed probe before sending tick lines. EOF retires the process.
+The probe runs against a disposable world. In a browser import movementHost
+from session.mjs, then call change(expectedGeneration, immutableModuleURL,
+drainMs) with the reviewed brownie.mjs URL. Use advance(id, positions,
+changes, modes, fuel) and close(). Rollback uses a fresh Worker at the
+previous URL. The examples illustrate independent session lifetimes. The
+application must check its reviewed plan before launching them. Native
+suite evidence does not certify a browser workload.
+
+### Ubuntu rehearsal, 3.50.0
+
+The Linux AMD64 candidate passed 57 SDK checks, the web build contract,
+Chrome 159.0.8154.112 and supported parity comparisons. A temporary deployment
+alternated between 3.49.0 and 3.50.0 for 100 guarded transitions using a
+synthetic increment rule. Each process mapped only the selected session's
+library. All 100 accepted requests had the expected generation and result.
+Duplicate IDs never reached the engine, and overflow, delayed and cancelled
+results were discarded. Two competing transitions produced one winner.
+Changed evidence, a rejected rule and a failed link replacement preserved
+the running path. The 100-switch measurement covers the native Python
+host. C, Rust and browser session examples have separate smoke checks.

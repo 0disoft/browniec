@@ -80,7 +80,7 @@ static int tick(world *state, const uint32_t handles[N], const int32_t delta[N],
     return (int)outcome;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
     if (bc5_engine_version() != 1 || !(bc5_engine_features() & BC5_ENGINE_TICK)) return 1;
     uint32_t handles[N] = {0};
     unsigned ready = 0;
@@ -95,6 +95,21 @@ int main(void) {
     }
     world state = {{10, 100, 3}};
     const int32_t delta[N] = {-3, 20, 1}, overflow[N] = {-3, INT32_MIN, 1};
+    if (argc == 2 && !strcmp(argv[1], "--session")) {
+        /* One process per pinned SDK. Probe on a disposable world. */
+        world probe = state;
+        if (tick(&probe, handles, delta, 15) != BC5_T_COMMITTED ||
+            probe.value[MOVE] != 7 || probe.value[HURT] != 80 ||
+            probe.value[COOL] != 2 || fflush(stdout)) goto close;
+        char line[16];
+        while (fgets(line, sizeof line, stdin)) {
+            if (strcmp(line, "tick\n") ||
+                tick(&state, handles, delta, 15) != BC5_T_COMMITTED ||
+                fflush(stdout)) goto close;
+        }
+        rc = ferror(stdin) != 0;
+        goto close;
+    }
     rc = tick(&state, handles, delta, 15) != BC5_T_COMMITTED ||
          tick(&state, handles, delta, 14) != BC5_T_DEFERRED ||
          tick(&state, handles, overflow, 15) != BC5_T_GUEST;

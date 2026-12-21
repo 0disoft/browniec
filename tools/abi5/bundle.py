@@ -337,13 +337,15 @@ def current(root):
     return state
 
 
-def switch(root, approved, candidate=None):
+def switch(root, approved, candidate=None, *, guard=None, prepare=None):
     root.mkdir(parents=True, exist_ok=True)
     with exclusive(root):
         releases = root / "releases"
         releases.mkdir(exist_ok=True)
         require(not releases.is_symlink(), "invalid release directory")
         old = current(root)
+        if guard is not None:
+            guard(old)
         if candidate is None:
             require(old and old["previous"], "no previous release")
             previous = old["previous"]
@@ -380,6 +382,8 @@ def switch(root, approved, candidate=None):
                     if old
                     else None,
                 }
+                if prepare is not None:
+                    prepare(dest, state)
                 (dest / "session.json").write_text(json.dumps(state, indent=2) + "\n")
                 pointer = dest / ".next"
                 pointer.symlink_to(state["path"])

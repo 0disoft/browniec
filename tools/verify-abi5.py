@@ -177,6 +177,15 @@ def exercise(sdk, work):
         timeout=60,
     )
     assert rust_ticks == ticks, (rust_ticks, ticks)
+    for executable in (game, work / "rust/debug/examples/game_tick_v1"):
+        session = subprocess.check_output(
+            [executable, "--session"], input="tick\ntick\n", text=True, timeout=10,
+            env=dict(os.environ, LD_LIBRARY_PATH=str(sdk / "lib")),
+        )
+        assert session.splitlines() == [ticks.splitlines()[0]] * 2 + [
+            "committed spent=15 x=4 hp=60 cooldown=1"
+        ], session
+    print("PASS C and Rust session probes leave live state untouched")
     print("PASS Rust and C game tick output matches byte for byte")
     print("PASS relocated game ticks commit once and preserve state on failure")
 

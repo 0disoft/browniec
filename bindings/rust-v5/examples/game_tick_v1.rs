@@ -78,6 +78,23 @@ fn main() -> Result<(), Error> {
     let plans = [prepare(0)?, prepare(1)?, prepare(2)?];
     let mut work = TickWorkspace::new(3, 48)?;
     let mut state = [10, 100, 3];
+    if std::env::args().nth(1).as_deref() == Some("--session") {
+        use std::io::{stdin, stdout, Write};
+        let mut probe = state;
+        tick(&mut work, &plans, &mut probe, [-3, 20, 1], 15)?;
+        if probe != [7, 80, 2] {
+            return Err(Error::Host(1));
+        }
+        stdout().flush().map_err(|_| Error::Host(1))?;
+        for line in stdin().lines() {
+            if line.as_deref().ok() != Some("tick") {
+                return Err(Error::Host(1));
+            }
+            tick(&mut work, &plans, &mut state, [-3, 20, 1], 15)?;
+            stdout().flush().map_err(|_| Error::Host(1))?;
+        }
+        return Ok(());
+    }
     tick(&mut work, &plans, &mut state, [-3, 20, 1], 15)?;
     tick(&mut work, &plans, &mut state, [-3, 20, 1], 14)?;
     tick(&mut work, &plans, &mut state, [-3, i32::MIN, 1], 15)?;
