@@ -16,13 +16,20 @@ def library_rows(sdk, spec):
             profile = spec["profiles"][vector["profile"]]
             source = vector["source"].encode()
             signature = bytes.fromhex(profile["signature"])
-            cells = b"".join(
-                int(x).to_bytes(8, "little", signed=int(x) < 0) for x in vector["cells"]
+            cells = (
+                bytes.fromhex(vector["hex"]) * vector.get("repeat", 1)
+                if "hex" in vector
+                else b"".join(
+                    int(x).to_bytes(8, "little", signed=int(x) < 0)
+                    for x in vector["cells"]
+                )
             )
             fuel = vector["fuel"]
             # Request, cells, staged event and report precede the source.
             event, report, start = 96, 200, 328
-            data = bytearray(start) + source + signature
+            limit = vector.get("input_bytes", len(cells))
+            payload = start + len(source) + len(signature)
+            data = bytearray(start) + source + signature + cells
             arena = (ctypes.c_uint8 * len(data)).from_buffer(data)
             status = lib.bc5_engine_prepare(
                 previous,
@@ -34,7 +41,7 @@ def library_rows(sdk, spec):
                 len(signature),
                 fuel,
                 1000,
-                len(cells),
+                limit,
                 event,
             )
             if status:
@@ -44,14 +51,13 @@ def library_rows(sdk, spec):
             assert handle and handle != old
             if old:
                 stale = lib.bc5_engine_execute(
-                    old, arena, len(data), 16, len(cells), event
+                    old, arena, len(data), payload, len(cells), event
                 )
                 if stale != 4:
                     raise ValueError(
                         (vector["id"], "expected stale handle denial", stale)
                     )
-            struct.pack_into("<IIII", data, 0, handle, 16, len(cells), fuel)
-            data[16 : 16 + len(cells)] = cells
+            struct.pack_into("<IIII", data, 0, handle, payload, len(cells), fuel)
             sentinel = bytes([165]) * 104
             data[event:report] = sentinel
             status = lib.bc5_engine_tick(
@@ -61,6 +67,24 @@ def library_rows(sdk, spec):
             state, index, status, unknown, spent = struct.unpack_from(
                 "<IIIIQ", data, report
             )
+            if len(cells) > limit:
+                assert (state, index, status, unknown, spent) == (3, 0, 4, 1, 0)
+                assert data[event:report] == sentinel
+                rows.append(
+                    {
+                        "output": profile["output"],
+                        "outcome": "denied",
+                        "value": None,
+                        "error": status,
+                        "reason": None,
+                        "fuel_used": None,
+                        "offset": None,
+                        "completed": 0,
+                        "committed": False,
+                        "generation_change": "replaced" if old else "initial",
+                    }
+                )
+                continue
             assert state in (0, 2) and not status and not unknown
             committed = state == 0
             if not committed:
@@ -142,6 +166,27 @@ def compare(spec, baseline, rows, supported):
 def check_comparison(spec, baseline):
     """Exercise same-outcome differences using actual engine events."""
     indexes = {v["id"]: i for i, v in enumerate(spec["vectors"])}
+    for name, reason in [
+        ("empty", "Truncated"),
+        ("short-header", "Truncated"),
+        ("checksum", "InvalidChecksum"),
+        ("duplicate", "InvalidOrder"),
+        ("too-many", "TooManyItems"),
+        ("partial", "InvalidLength"),
+        ("rule-length", "InvalidLength"),
+    ]:
+        event = baseline[indexes[name]]
+        assert event["outcome"] == "fail" and event["reason"] == reason
+        assert (
+            event["offset"]
+            == spec["vectors"][indexes[name]]["source"].index("fail " + reason) + 5
+        )
+    assert baseline[indexes["ledger-ok"]]["value"] == "18640"
+    assert baseline[indexes["full"]]["value"] == "596480"
+    assert baseline[indexes["host-limit"]]["outcome"] == "denied"
+    assert baseline[indexes["web-limit"]]["value"] == str(65536 * 255)
+    trap = baseline[indexes["bounds-trap"]]
+    assert trap["outcome"] == "trap" and trap["error"] == 14 and trap["offset"] > 0
     for kind in ("i64", "u64"):
         i = indexes[kind]
         assert baseline[i]["value"] == spec["vectors"][i]["cells"][0]
@@ -207,7 +252,10 @@ def verify(native, reference, web):
             subprocess.check_output(["node", runner, "--vectors", native], timeout=90)
         )
         reports["scalar"] = compare(
-            spec, baseline, result["scalar"], {"move_x", "checkout", "i64", "bool"}
+            spec,
+            baseline,
+            result["scalar"],
+            {"move_x", "checkout", "i64", "bool", "ledger", "probe"},
         )
         for target in ("direct", "worker"):
             reports[target] = compare(spec, baseline, result[target], {"move_x"})

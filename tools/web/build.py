@@ -288,6 +288,7 @@ def build():
         for ext in ("wasm", "mjs"):
             shutil.copy(scalar / f"fairyc.{ext}", out / f"scalar.{ext}")
         shutil.copy(sdk / "examples/checkout.brc", out)
+        shutil.copy(sdk / "examples/ledger.brc", out)
         for name in [
             archive,
             "brownie_move.h",

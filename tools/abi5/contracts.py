@@ -246,8 +246,56 @@ def parity_spec(contract):
                 "fuel": 100,
             }
         )
+
+    def packet(ids):
+        items = b"".join(bytes([i, 2, 0x34, 0x12]) for i in ids)
+        body = b"FB\x01" + bytes([len(ids)]) + items
+        return body + bytes([sum(body) % 251])
+
+    ledger = (ROOT / "examples/v3/ledger.brc").read_text()
+    normal = packet([1, 2])
+    maximum = packet(range(1, 65))
+    for name, data, limit in [
+        ("ledger-ok", normal, 261),
+        ("empty", b"", 261),
+        ("short-header", b"FB\x01", 261),
+        ("checksum", normal[:-1] + bytes([normal[-1] ^ 1]), 261),
+        ("duplicate", packet([1, 1]), 261),
+        ("full", maximum, 261),
+        ("partial", maximum[:-1], 261),
+        ("too-many", packet(range(1, 66)), 512),
+        ("host-limit", maximum + b"!", 261),
+        ("rule-length", maximum + b"!", 512),
+    ]:
+        vectors.append(
+            {
+                "id": name,
+                "profile": "ledger",
+                "source": ledger,
+                "hex": data.hex(),
+                "input_bytes": limit,
+                "fuel": 100000,
+            }
+        )
+    for name, expr, pattern, repeat in [
+        ("bounds-trap", "i32(packet[0])", "", 1),
+        ("web-limit", "sum(i32, packet)", "ff", 65536),
+    ]:
+        vectors.append(
+            {
+                "id": name,
+                "profile": "probe",
+                "source": f"rule probe(packet: bytes): i32 {{ return {expr} }}",
+                "hex": pattern,
+                "repeat": repeat,
+                "input_bytes": 65536,
+                "fuel": 1000000,
+            }
+        )
     profiles = {}
     for key, rule, kind, params in [
+        ("ledger", "ledger", "i64", [("packet", "bytes")]),
+        ("probe", "probe", "i32", [("packet", "bytes")]),
         ("move_x", "move_x", "i32", [("x", "i32"), ("dx", "i32")]),
         (
             "checkout",
@@ -272,6 +320,7 @@ def parity_spec(contract):
         "cost_model": contract["cost_model"],
         "encoding": {
             "cells": "decimal strings",
+            "hex": "byte pattern repeated repeat times (default 1)",
             "value": "decimal string or null",
             "signature": "hex",
             "fuel_used": "decimal string",

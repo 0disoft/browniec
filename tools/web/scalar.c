@@ -2,8 +2,8 @@
 // polling callbacks and image layout. The movement entry points stay private.
 #include "host.c"
 
-enum { I32 = 1, BOOL = 2, I64 = 9 };
-static uint32_t count, tags[8], output_tag;
+enum { I32 = 1, BOOL = 2, BYTES = 7, I64 = 9 };
+static uint32_t count, tags[8], output_tag, byte_limit;
 static int64_t cells[8];
 
 static int scalar_tag(uintptr_t tag) {
@@ -11,14 +11,15 @@ static int scalar_tag(uintptr_t tag) {
 }
 
 // ABI 5 wire signature in the input staging buffer, before cells are written.
-static int signature(const uintptr_t *meta, uint32_t size) {
+static int signature(const uintptr_t *meta, uint32_t size, uint32_t limit) {
     const uint8_t *wire = (const uint8_t *)&inputs;
     if (size < 2 || size > sizeof inputs || meta[2] > 8 ||
         wire[0] != meta[3] || wire[1] != meta[2]) return 0;
+    if (limit && (meta[2] != 1 || meta[6] != BYTES)) return 0;
     uint32_t pos = 2;
     for (uint32_t i = 0; i <= meta[2]; ++i) {
         const uintptr_t *field = meta + 3 + 3*i;
-        if (!scalar_tag(field[0])) return 0;
+        if (!(limit && i == 1) && !scalar_tag(field[0])) return 0;
         if (i && (pos >= size || wire[pos++] != field[0])) return 0;
         uintptr_t start = field[1], end = field[2];
         if (start >= end || end > length || pos >= size ||
@@ -29,7 +30,7 @@ static int signature(const uintptr_t *meta, uint32_t size) {
     return pos == size;
 }
 
-uint32_t scalar_prepare(uint32_t fuel, uint32_t size) {
+static uint32_t prepare_plan(uint32_t fuel, uint32_t size, uint32_t limit) {
     memset(event, 0, sizeof event);
     if (!length || !fuel || fuel > 16000000 || generation == UINT32_MAX) return ARGUMENT;
     static __typeof__(engine_empty()) workspace;
@@ -42,7 +43,7 @@ uint32_t scalar_prepare(uint32_t fuel, uint32_t size) {
     uint8_t digest[64];
     p->constants = engine_describe(&workspace, (fy_mut_usize_slice){meta,30},
                                     (fy_mut_byte_slice){digest,64});
-    if (!signature(meta, size)) return ARGUMENT;
+    if (!signature(meta, size, limit)) return ARGUMENT;
     p->count = meta[0];
     p->nf = meta[1];
     if (!p->count || p->count > 4096 || p->constants > p->count ||
@@ -53,16 +54,28 @@ uint32_t scalar_prepare(uint32_t fuel, uint32_t size) {
         (fy_mut_struct_slice){p->functions,p->nf}, (fy_mut_usize_slice){p->sizes,4})) return LIMIT;
     if (p->sizes[0] > 4096 || p->sizes[1] > 4096 || p->sizes[2] > 4096 ||
         p->sizes[3] > p->sizes[0] || meta[2] > p->sizes[0]-p->sizes[3]) return LIMIT;
-    __auto_type proof = engine_prove(IMAGE(p), meta[2]*8, (fy_mut_usize_slice){0,0},
+    __auto_type proof = engine_prove(IMAGE(p), limit ? limit : meta[2]*8, (fy_mut_usize_slice){0,0},
                                      (fy_i64_slice){0,0});
     p->bound = proof.data[0];
     if (!p->bound || p->bound > fuel) return DENIED;
     p->fuel = fuel;
+    byte_limit = limit;
     count = meta[2];
     output_tag = meta[3];
     for (uint32_t i = 0; i < count; ++i) tags[i] = meta[6+3*i];
     ++generation;
     return OK;
+}
+
+uint32_t scalar_prepare(uint32_t fuel, uint32_t size) {
+    return prepare_plan(fuel, size, 0);
+}
+
+uint32_t bytes_capacity(void) { return sizeof inputs; }
+
+uint32_t bytes_prepare(uint32_t fuel, uint32_t size, uint32_t limit) {
+    if (!limit || limit > sizeof inputs) return ARGUMENT;
+    return prepare_plan(fuel, size, limit);
 }
 
 static int canonical(uint32_t tag, int64_t value) {
@@ -71,18 +84,9 @@ static int canonical(uint32_t tag, int64_t value) {
     return tag == I64;
 }
 
-uint32_t scalar_tick(uint32_t expected, uint32_t n) {
-    memset(event, 0, sizeof event);
-    if (!generation || expected != generation) return REVOKED;
-    if (n != count) return ARGUMENT;
-    const Plan *p = &slots[generation&1];
-    memcpy(cells, &inputs, count*8);
-    for (uint32_t i = 0; i < count; ++i) {
-        if (!canonical(tags[i], cells[i])) return ARGUMENT;
-        values[p->sizes[3]+i] = cells[i];
-    }
+static uint32_t execute_plan(const Plan *p, const uint8_t *data, uint32_t size) {
     polls = 0;
-    __auto_type result = engine_execute(IMAGE(p), (const uint8_t*)cells, count*8,
+    __auto_type result = engine_execute(IMAGE(p), data, size,
         p->fuel, (int64_t)p->fuel+1, 1, 0,
         (fy_mut_i64_slice){values,p->sizes[0]}, (fy_mut_usize_slice){bases,p->sizes[1]},
         (fy_mut_usize_slice){lengths,p->sizes[1]}, (fy_mut_byte_slice){flags,p->sizes[2]},
@@ -91,4 +95,25 @@ uint32_t scalar_tick(uint32_t expected, uint32_t n) {
     if (event[USED] > p->bound || (!event[ERROR] &&
         !canonical(output_tag, bc5_cell_from_words(event[LOW], event[HIGH])))) return DENIED;
     return event[ERROR] == 30 ? DEADLINE : OK;
+}
+
+uint32_t scalar_tick(uint32_t expected, uint32_t n) {
+    memset(event, 0, sizeof event);
+    if (!generation || expected != generation) return REVOKED;
+    if (byte_limit || n != count) return ARGUMENT;
+    const Plan *p = &slots[generation&1];
+    memcpy(cells, &inputs, count*8);
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!canonical(tags[i], cells[i])) return ARGUMENT;
+        values[p->sizes[3]+i] = cells[i];
+    }
+    return execute_plan(p, (const uint8_t*)cells, count*8);
+}
+
+uint32_t bytes_tick(uint32_t expected, uint32_t size) {
+    memset(event, 0, sizeof event);
+    if (!generation || expected != generation) return REVOKED;
+    if (!byte_limit) return ARGUMENT;
+    if (size > byte_limit) return DENIED;
+    return execute_plan(&slots[generation&1], (const uint8_t*)&inputs, size);
 }

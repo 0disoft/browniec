@@ -3,6 +3,7 @@
   "cost_model": "brownie.fuel/4",
   "encoding": {
     "cells": "decimal strings",
+    "hex": "byte pattern repeated repeat times (default 1)",
     "value": "decimal string or null",
     "signature": "hex",
     "fuel_used": "decimal string"
@@ -22,6 +23,28 @@
     "generation_change"
   ],
   "profiles": {
+    "ledger": {
+      "output": "i64",
+      "signature": "0901066c656467657207067061636b6574",
+      "rule": "ledger",
+      "params": [
+        [
+          "packet",
+          "bytes"
+        ]
+      ]
+    },
+    "probe": {
+      "output": "i32",
+      "signature": "01010570726f626507067061636b6574",
+      "rule": "probe",
+      "params": [
+        [
+          "packet",
+          "bytes"
+        ]
+      ]
+    },
     "move_x": {
       "output": "i32",
       "signature": "0102066d6f76655f7801017801026478",
@@ -306,6 +329,104 @@
         "1"
       ],
       "fuel": 100
+    },
+    {
+      "id": "ledger-ok",
+      "profile": "ledger",
+      "source": "layout Header {\n    magic: u16be\n    version: u8\n    count: u8\n}\n\nlayout Item {\n    id: u8\n    quantity: u8\n    price: u16le\n}\n\nrule ledger(packet: bytes): i64 {\n    if packet.len < size[Header] + 1 {\n        fail Truncated\n    }\n    header := read[Header](packet, 0)\n    if header.magic != 0x4642 {\n        fail InvalidMagic\n    }\n    if header.version != 1 {\n        fail InvalidVersion\n    }\n    if header.count > 64 {\n        fail TooManyItems\n    }\n    end := size[Header] + index(header.count) * size[Item]\n    if packet.len != end + 1 {\n        fail InvalidLength\n    }\n    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {\n        fail InvalidChecksum\n    }\n    var total: i64 = 0\n    var previous: u8 = 0\n    for item in records[Item](packet[size[Header]..end]) {\n        if item.id <= previous {\n            fail InvalidOrder\n        }\n        if item.quantity == 0 {\n            fail InvalidQuantity\n        }\n        previous = item.id\n        total += i64(item.quantity) * i64(item.price)\n    }\n    return total\n}\n",
+      "hex": "46420102010234120202341223",
+      "input_bytes": 261,
+      "fuel": 100000
+    },
+    {
+      "id": "empty",
+      "profile": "ledger",
+      "source": "layout Header {\n    magic: u16be\n    version: u8\n    count: u8\n}\n\nlayout Item {\n    id: u8\n    quantity: u8\n    price: u16le\n}\n\nrule ledger(packet: bytes): i64 {\n    if packet.len < size[Header] + 1 {\n        fail Truncated\n    }\n    header := read[Header](packet, 0)\n    if header.magic != 0x4642 {\n        fail InvalidMagic\n    }\n    if header.version != 1 {\n        fail InvalidVersion\n    }\n    if header.count > 64 {\n        fail TooManyItems\n    }\n    end := size[Header] + index(header.count) * size[Item]\n    if packet.len != end + 1 {\n        fail InvalidLength\n    }\n    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {\n        fail InvalidChecksum\n    }\n    var total: i64 = 0\n    var previous: u8 = 0\n    for item in records[Item](packet[size[Header]..end]) {\n        if item.id <= previous {\n            fail InvalidOrder\n        }\n        if item.quantity == 0 {\n            fail InvalidQuantity\n        }\n        previous = item.id\n        total += i64(item.quantity) * i64(item.price)\n    }\n    return total\n}\n",
+      "hex": "",
+      "input_bytes": 261,
+      "fuel": 100000
+    },
+    {
+      "id": "short-header",
+      "profile": "ledger",
+      "source": "layout Header {\n    magic: u16be\n    version: u8\n    count: u8\n}\n\nlayout Item {\n    id: u8\n    quantity: u8\n    price: u16le\n}\n\nrule ledger(packet: bytes): i64 {\n    if packet.len < size[Header] + 1 {\n        fail Truncated\n    }\n    header := read[Header](packet, 0)\n    if header.magic != 0x4642 {\n        fail InvalidMagic\n    }\n    if header.version != 1 {\n        fail InvalidVersion\n    }\n    if header.count > 64 {\n        fail TooManyItems\n    }\n    end := size[Header] + index(header.count) * size[Item]\n    if packet.len != end + 1 {\n        fail InvalidLength\n    }\n    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {\n        fail InvalidChecksum\n    }\n    var total: i64 = 0\n    var previous: u8 = 0\n    for item in records[Item](packet[size[Header]..end]) {\n        if item.id <= previous {\n            fail InvalidOrder\n        }\n        if item.quantity == 0 {\n            fail InvalidQuantity\n        }\n        previous = item.id\n        total += i64(item.quantity) * i64(item.price)\n    }\n    return total\n}\n",
+      "hex": "464201",
+      "input_bytes": 261,
+      "fuel": 100000
+    },
+    {
+      "id": "checksum",
+      "profile": "ledger",
+      "source": "layout Header {\n    magic: u16be\n    version: u8\n    count: u8\n}\n\nlayout Item {\n    id: u8\n    quantity: u8\n    price: u16le\n}\n\nrule ledger(packet: bytes): i64 {\n    if packet.len < size[Header] + 1 {\n        fail Truncated\n    }\n    header := read[Header](packet, 0)\n    if header.magic != 0x4642 {\n        fail InvalidMagic\n    }\n    if header.version != 1 {\n        fail InvalidVersion\n    }\n    if header.count > 64 {\n        fail TooManyItems\n    }\n    end := size[Header] + index(header.count) * size[Item]\n    if packet.len != end + 1 {\n        fail InvalidLength\n    }\n    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {\n        fail InvalidChecksum\n    }\n    var total: i64 = 0\n    var previous: u8 = 0\n    for item in records[Item](packet[size[Header]..end]) {\n        if item.id <= previous {\n            fail InvalidOrder\n        }\n        if item.quantity == 0 {\n            fail InvalidQuantity\n        }\n        previous = item.id\n        total += i64(item.quantity) * i64(item.price)\n    }\n    return total\n}\n",
+      "hex": "46420102010234120202341222",
+      "input_bytes": 261,
+      "fuel": 100000
+    },
+    {
+      "id": "duplicate",
+      "profile": "ledger",
+      "source": "layout Header {\n    magic: u16be\n    version: u8\n    count: u8\n}\n\nlayout Item {\n    id: u8\n    quantity: u8\n    price: u16le\n}\n\nrule ledger(packet: bytes): i64 {\n    if packet.len < size[Header] + 1 {\n        fail Truncated\n    }\n    header := read[Header](packet, 0)\n    if header.magic != 0x4642 {\n        fail InvalidMagic\n    }\n    if header.version != 1 {\n        fail InvalidVersion\n    }\n    if header.count > 64 {\n        fail TooManyItems\n    }\n    end := size[Header] + index(header.count) * size[Item]\n    if packet.len != end + 1 {\n        fail InvalidLength\n    }\n    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {\n        fail InvalidChecksum\n    }\n    var total: i64 = 0\n    var previous: u8 = 0\n    for item in records[Item](packet[size[Header]..end]) {\n        if item.id <= previous {\n            fail InvalidOrder\n        }\n        if item.quantity == 0 {\n            fail InvalidQuantity\n        }\n        previous = item.id\n        total += i64(item.quantity) * i64(item.price)\n    }\n    return total\n}\n",
+      "hex": "46420102010234120102341222",
+      "input_bytes": 261,
+      "fuel": 100000
+    },
+    {
+      "id": "full",
+      "profile": "ledger",
+      "source": "layout Header {\n    magic: u16be\n    version: u8\n    count: u8\n}\n\nlayout Item {\n    id: u8\n    quantity: u8\n    price: u16le\n}\n\nrule ledger(packet: bytes): i64 {\n    if packet.len < size[Header] + 1 {\n        fail Truncated\n    }\n    header := read[Header](packet, 0)\n    if header.magic != 0x4642 {\n        fail InvalidMagic\n    }\n    if header.version != 1 {\n        fail InvalidVersion\n    }\n    if header.count > 64 {\n        fail TooManyItems\n    }\n    end := size[Header] + index(header.count) * size[Item]\n    if packet.len != end + 1 {\n        fail InvalidLength\n    }\n    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {\n        fail InvalidChecksum\n    }\n    var total: i64 = 0\n    var previous: u8 = 0\n    for item in records[Item](packet[size[Header]..end]) {\n        if item.id <= previous {\n            fail InvalidOrder\n        }\n        if item.quantity == 0 {\n            fail InvalidQuantity\n        }\n        previous = item.id\n        total += i64(item.quantity) * i64(item.price)\n    }\n    return total\n}\n",
+      "hex": "464201400102341202023412030234120402341205023412060234120702341208023412090234120a0234120b0234120c0234120d0234120e0234120f023412100234121102341212023412130234121402341215023412160234121702341218023412190234121a0234121b0234121c0234121d0234121e0234121f023412200234122102341222023412230234122402341225023412260234122702341228023412290234122a0234122b0234122c0234122d0234122e0234122f023412300234123102341232023412330234123402341235023412360234123702341238023412390234123a0234123b0234123c0234123d0234123e0234123f0234124002341270",
+      "input_bytes": 261,
+      "fuel": 100000
+    },
+    {
+      "id": "partial",
+      "profile": "ledger",
+      "source": "layout Header {\n    magic: u16be\n    version: u8\n    count: u8\n}\n\nlayout Item {\n    id: u8\n    quantity: u8\n    price: u16le\n}\n\nrule ledger(packet: bytes): i64 {\n    if packet.len < size[Header] + 1 {\n        fail Truncated\n    }\n    header := read[Header](packet, 0)\n    if header.magic != 0x4642 {\n        fail InvalidMagic\n    }\n    if header.version != 1 {\n        fail InvalidVersion\n    }\n    if header.count > 64 {\n        fail TooManyItems\n    }\n    end := size[Header] + index(header.count) * size[Item]\n    if packet.len != end + 1 {\n        fail InvalidLength\n    }\n    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {\n        fail InvalidChecksum\n    }\n    var total: i64 = 0\n    var previous: u8 = 0\n    for item in records[Item](packet[size[Header]..end]) {\n        if item.id <= previous {\n            fail InvalidOrder\n        }\n        if item.quantity == 0 {\n            fail InvalidQuantity\n        }\n        previous = item.id\n        total += i64(item.quantity) * i64(item.price)\n    }\n    return total\n}\n",
+      "hex": "464201400102341202023412030234120402341205023412060234120702341208023412090234120a0234120b0234120c0234120d0234120e0234120f023412100234121102341212023412130234121402341215023412160234121702341218023412190234121a0234121b0234121c0234121d0234121e0234121f023412200234122102341222023412230234122402341225023412260234122702341228023412290234122a0234122b0234122c0234122d0234122e0234122f023412300234123102341232023412330234123402341235023412360234123702341238023412390234123a0234123b0234123c0234123d0234123e0234123f02341240023412",
+      "input_bytes": 261,
+      "fuel": 100000
+    },
+    {
+      "id": "too-many",
+      "profile": "ledger",
+      "source": "layout Header {\n    magic: u16be\n    version: u8\n    count: u8\n}\n\nlayout Item {\n    id: u8\n    quantity: u8\n    price: u16le\n}\n\nrule ledger(packet: bytes): i64 {\n    if packet.len < size[Header] + 1 {\n        fail Truncated\n    }\n    header := read[Header](packet, 0)\n    if header.magic != 0x4642 {\n        fail InvalidMagic\n    }\n    if header.version != 1 {\n        fail InvalidVersion\n    }\n    if header.count > 64 {\n        fail TooManyItems\n    }\n    end := size[Header] + index(header.count) * size[Item]\n    if packet.len != end + 1 {\n        fail InvalidLength\n    }\n    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {\n        fail InvalidChecksum\n    }\n    var total: i64 = 0\n    var previous: u8 = 0\n    for item in records[Item](packet[size[Header]..end]) {\n        if item.id <= previous {\n            fail InvalidOrder\n        }\n        if item.quantity == 0 {\n            fail InvalidQuantity\n        }\n        previous = item.id\n        total += i64(item.quantity) * i64(item.price)\n    }\n    return total\n}\n",
+      "hex": "464201410102341202023412030234120402341205023412060234120702341208023412090234120a0234120b0234120c0234120d0234120e0234120f023412100234121102341212023412130234121402341215023412160234121702341218023412190234121a0234121b0234121c0234121d0234121e0234121f023412200234122102341222023412230234122402341225023412260234122702341228023412290234122a0234122b0234122c0234122d0234122e0234122f023412300234123102341232023412330234123402341235023412360234123702341238023412390234123a0234123b0234123c0234123d0234123e0234123f0234124002341241023412fa",
+      "input_bytes": 512,
+      "fuel": 100000
+    },
+    {
+      "id": "host-limit",
+      "profile": "ledger",
+      "source": "layout Header {\n    magic: u16be\n    version: u8\n    count: u8\n}\n\nlayout Item {\n    id: u8\n    quantity: u8\n    price: u16le\n}\n\nrule ledger(packet: bytes): i64 {\n    if packet.len < size[Header] + 1 {\n        fail Truncated\n    }\n    header := read[Header](packet, 0)\n    if header.magic != 0x4642 {\n        fail InvalidMagic\n    }\n    if header.version != 1 {\n        fail InvalidVersion\n    }\n    if header.count > 64 {\n        fail TooManyItems\n    }\n    end := size[Header] + index(header.count) * size[Item]\n    if packet.len != end + 1 {\n        fail InvalidLength\n    }\n    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {\n        fail InvalidChecksum\n    }\n    var total: i64 = 0\n    var previous: u8 = 0\n    for item in records[Item](packet[size[Header]..end]) {\n        if item.id <= previous {\n            fail InvalidOrder\n        }\n        if item.quantity == 0 {\n            fail InvalidQuantity\n        }\n        previous = item.id\n        total += i64(item.quantity) * i64(item.price)\n    }\n    return total\n}\n",
+      "hex": "464201400102341202023412030234120402341205023412060234120702341208023412090234120a0234120b0234120c0234120d0234120e0234120f023412100234121102341212023412130234121402341215023412160234121702341218023412190234121a0234121b0234121c0234121d0234121e0234121f023412200234122102341222023412230234122402341225023412260234122702341228023412290234122a0234122b0234122c0234122d0234122e0234122f023412300234123102341232023412330234123402341235023412360234123702341238023412390234123a0234123b0234123c0234123d0234123e0234123f023412400234127021",
+      "input_bytes": 261,
+      "fuel": 100000
+    },
+    {
+      "id": "rule-length",
+      "profile": "ledger",
+      "source": "layout Header {\n    magic: u16be\n    version: u8\n    count: u8\n}\n\nlayout Item {\n    id: u8\n    quantity: u8\n    price: u16le\n}\n\nrule ledger(packet: bytes): i64 {\n    if packet.len < size[Header] + 1 {\n        fail Truncated\n    }\n    header := read[Header](packet, 0)\n    if header.magic != 0x4642 {\n        fail InvalidMagic\n    }\n    if header.version != 1 {\n        fail InvalidVersion\n    }\n    if header.count > 64 {\n        fail TooManyItems\n    }\n    end := size[Header] + index(header.count) * size[Item]\n    if packet.len != end + 1 {\n        fail InvalidLength\n    }\n    if sum(i32, packet[0..end]) % 251 != i32(packet[end]) {\n        fail InvalidChecksum\n    }\n    var total: i64 = 0\n    var previous: u8 = 0\n    for item in records[Item](packet[size[Header]..end]) {\n        if item.id <= previous {\n            fail InvalidOrder\n        }\n        if item.quantity == 0 {\n            fail InvalidQuantity\n        }\n        previous = item.id\n        total += i64(item.quantity) * i64(item.price)\n    }\n    return total\n}\n",
+      "hex": "464201400102341202023412030234120402341205023412060234120702341208023412090234120a0234120b0234120c0234120d0234120e0234120f023412100234121102341212023412130234121402341215023412160234121702341218023412190234121a0234121b0234121c0234121d0234121e0234121f023412200234122102341222023412230234122402341225023412260234122702341228023412290234122a0234122b0234122c0234122d0234122e0234122f023412300234123102341232023412330234123402341235023412360234123702341238023412390234123a0234123b0234123c0234123d0234123e0234123f023412400234127021",
+      "input_bytes": 512,
+      "fuel": 100000
+    },
+    {
+      "id": "bounds-trap",
+      "profile": "probe",
+      "source": "rule probe(packet: bytes): i32 { return i32(packet[0]) }",
+      "hex": "",
+      "repeat": 1,
+      "input_bytes": 65536,
+      "fuel": 1000000
+    },
+    {
+      "id": "web-limit",
+      "profile": "probe",
+      "source": "rule probe(packet: bytes): i32 { return sum(i32, packet) }",
+      "hex": "ff",
+      "repeat": 65536,
+      "input_bytes": 65536,
+      "fuel": 1000000
     }
   ]
 }

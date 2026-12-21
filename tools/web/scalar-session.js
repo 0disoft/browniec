@@ -8,12 +8,17 @@ async function openModule(module) {
     e.__set_stack_limits(base, 16);
     e._initialize();
     const staging = e.fairy_inputs() >>> 0;
+    const bytesCapacity = e.bytes_capacity() >>> 0;
+    const buffer = new Uint8Array(e.memory.buffer,staging,bytesCapacity);
+    const typed = Object.getPrototypeOf(Uint8Array.prototype);
+    const byteLength = Object.getOwnPropertyDescriptor(typed,"byteLength").get;
+    const backing = Object.getOwnPropertyDescriptor(typed,"buffer").get;
     const encoder = new TextEncoder();
     const tags = new Map([["i32",1],["bool",2],["i64",9]]);
     let active, kinds, output, source;
     const diagnostic = () => ({error:e.fairy_event(4) >>> 0, offset:e.fairy_event(3) >>> 0});
 
-    function prepare(text, signature, fuel) {
+    function prepare(text, signature, fuel, inputBytes) {
         if (typeof text !== "string" || text.length > 65536 ||
             !Number.isInteger(fuel) || fuel < 1 || fuel > 16000000)
             throw RangeError("invalid source or fuel");
@@ -30,24 +35,32 @@ async function openModule(module) {
         }
         name(rule);
         const types = [];
+        const binary = inputBytes !== undefined;
+        if (binary && (!Number.isInteger(inputBytes) || inputBytes < 1 || inputBytes > bytesCapacity))
+            throw RangeError("invalid bytes limit");
+        if (binary && params.length !== 1) throw TypeError("expected one bytes parameter");
         for (const pair of params) {
-            if (!Array.isArray(pair) || pair.length !== 2 || !tags.has(pair[1]))
+            if (!Array.isArray(pair) || pair.length !== 2)
                 throw TypeError("invalid parameter");
             const [key,type] = pair;
+            if (binary ? type !== "bytes" : !tags.has(type))
+                throw TypeError("bytes requires a single parameter and an explicit limit");
             types.push(type);
-            wire.push(tags.get(type));
+            wire.push(binary ? 7 : tags.get(type));
             name(key);
         }
+        if (binary && types.length !== 1) throw TypeError("expected one bytes parameter");
         e.fairy_begin();
         for (let i=0; i<bytes.length; ++i)
             if (e.fairy_push(bytes[i]) !== i+1) throw Error("source copy failed");
         new Uint8Array(e.memory.buffer,staging,wire.length).set(wire);
-        const status = e.scalar_prepare(fuel,wire.length);
+        const status = binary ? e.bytes_prepare(fuel,wire.length,inputBytes) :
+            e.scalar_prepare(fuel,wire.length);
         if (status) return {status,...diagnostic()};
         source = bytes;
         kinds = types;
         output = result;
-        active = Object.freeze({status,generation:e.fairy_generation() >>> 0,bound:e.fairy_bound() >>> 0});
+        active = Object.freeze({status,...(binary ? {inputBytes} : {}),generation:e.fairy_generation() >>> 0,bound:e.fairy_bound() >>> 0});
         return active;
     }
 
@@ -61,12 +74,32 @@ async function openModule(module) {
     function tick(plan,args) {
         if (!active || active !== plan) throw Error("stale or unapproved plan");
         if (!Array.isArray(args) || args.length !== kinds.length) throw TypeError("wrong cell count");
+        if (kinds[0] === "bytes") {
+            const input = args[0];
+            const storage = backing.call(input);
+            if (!(input instanceof Uint8Array) || !(storage instanceof ArrayBuffer) ||
+                storage.resizable || storage.detached)
+                throw TypeError("expected fixed Uint8Array");
+            const size = byteLength.call(input);
+            if (active !== plan) throw Error("stale or unapproved plan");
+            if (size <= plan.inputBytes) buffer.set(input);
+            const status = e.bytes_tick(plan.generation,Math.min(size,bytesCapacity+1));
+            if (status === 4 && size > plan.inputBytes)
+                return {generation:plan.generation,output,outcome:"denied",value:null,
+                    error:status,reason:null,offset:null,fuel_used:null};
+            if (status) throw Error("bytes tick rejected: "+status);
+            return result(plan);
+        }
         const cells = kinds.map((kind,i)=>encode(kind,args[i]));
         if (active !== plan) throw Error("stale or unapproved plan");
         const view = new DataView(e.memory.buffer,staging,cells.length*8);
         cells.forEach((cell,i)=>view.setBigInt64(i*8,cell,true));
         const status = e.scalar_tick(plan.generation,cells.length);
         if (status) throw Error("scalar tick rejected: "+status);
+        return result(plan);
+    }
+
+    function result(plan) {
         const {error,offset} = diagnostic();
         const outcome = error === 40 ? "fail" : error ? "trap" : "return";
         const reason = error === 40 ? new TextDecoder().decode(source.subarray(offset,offset+(e.fairy_event(5)>>>0))) : null;
@@ -74,7 +107,7 @@ async function openModule(module) {
         const value = error ? null : output === "bool" ? bits === 1n : output === "i64" ? bits : Number(bits);
         return {generation:plan.generation,output,outcome,value,error,reason,offset,fuel_used:e.fairy_event(2)>>>0};
     }
-    return Object.freeze({prepare,tick});
+    return Object.freeze({prepare,tick,bytesCapacity});
 }
 
 export function loadScalar() { return load(); }

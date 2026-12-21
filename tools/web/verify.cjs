@@ -14,7 +14,7 @@ const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
 const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs"];
-const files = new Set([...runtime,"scalar.mjs","scalar.wasm","parity.json","checkout.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
+const files = new Set([...runtime,"scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
 for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
     if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
@@ -166,6 +166,32 @@ async function verifyScalarCells(spec) {
     assert.equal(e.scalar_tick(active,0),1);
     assert.equal(e.scalar_tick(active,1),0);
     assert.equal(e.fairy_event(0),1);
+    const capacity = e.bytes_capacity();
+    assert.equal(capacity,65536);
+    assert.equal(buffer.byteLength,16777216);
+    assert.equal(e.emscripten_stack_get_base()-e.emscripten_stack_get_end(),4194304);
+    const sum = spec.vectors.find(v=>v.id==="web-limit");
+    const wire = Buffer.from(spec.profiles.probe.signature,"hex");
+    e.fairy_begin();
+    for (const byte of Buffer.from(sum.source)) e.fairy_push(byte);
+    const area = new Uint8Array(buffer,start,capacity);
+    area.set(wire);
+    assert.equal(e.scalar_prepare(sum.fuel,wire.length),1);
+    assert.equal(e.bytes_prepare(sum.fuel,wire.length,capacity+1),1);
+    assert.equal(e.bytes_prepare(sum.fuel,wire.length,capacity),0);
+    const binary = e.fairy_generation();
+    assert.equal(e.bytes_tick(active,0),5);
+    assert.equal(e.scalar_tick(binary,1),1);
+    area.fill(255);
+    assert.equal(e.bytes_tick(binary,capacity),0);
+    assert.equal(e.fairy_event(4),0);
+    assert.equal(e.fairy_event(0),capacity*255);
+    assert.equal(e.bytes_tick(binary,capacity+1),4);
+    assert.equal(e.bytes_tick(binary,0),0);
+    assert.equal(e.fairy_event(0),0);
+    assert.equal(e.fairy_inputs(),start);
+    assert.equal(e.memory.buffer,buffer);
+    return {capacity,stagingOffset:start,memoryBytes:buffer.byteLength,stackBytes:e.emscripten_stack_get_base()};
 }
 
 async function scalarParity({vectors,profiles}) {
@@ -184,11 +210,11 @@ async function scalarParity({vectors,profiles}) {
             continue;
         }
         const profile = profiles[v.profile];
-        const plan = vm.prepare(v.source,profile,v.fuel);
+        const plan = vm.prepare(v.source,profile,v.fuel,v.input_bytes);
         if (plan.status || !plan.bound || plan.bound > v.fuel)
             throw Error("scalar approval "+v.id+" "+JSON.stringify(plan));
         if (previous) rejects(()=>vm.tick(previous,[]),Error,"stale or unapproved plan");
-        const args = profile.params.map(([,kind],i)=>kind === "bool" ? v.cells[i]==="1" :
+        const args = v.hex !== undefined ? [Uint8Array.fromHex(v.hex.repeat(v.repeat ?? 1))] : profile.params.map(([,kind],i)=>kind === "bool" ? v.cells[i]==="1" :
             kind === "i64" ? BigInt(v.cells[i]) : Number(v.cells[i]));
         const {generation,value,fuel_used,...event} = vm.tick(plan,args);
         if (generation !== plan.generation || (previous && generation===previous.generation))
@@ -196,7 +222,7 @@ async function scalarParity({vectors,profiles}) {
         if (event.outcome==="return" && typeof value !==
             ({bool:"boolean",i32:"number",i64:"bigint"})[profile.output]) throw Error("output type");
         rows.push({...event,value:value===null ? null : String(typeof value==="boolean" ? +value : value),
-            fuel_used:String(fuel_used),completed:1,committed:event.outcome==="return",
+            fuel_used:fuel_used===null ? null : String(fuel_used),completed:event.outcome==="denied" ? 0 : 1,committed:event.outcome==="return",
             generation_change:previous ? "replaced" : "initial"});
         previous = plan;
     }
@@ -227,6 +253,31 @@ async function scalarParity({vectors,profiles}) {
     const active = vm.prepare(src,sig,1000);
     if (vm.prepare("rule",sig,1000).status!==3 ||
         vm.tick(active,[-1n,false,0n]).reason!=="InvalidSubtotal") throw Error("lost source span");
+    if (vm.bytesCapacity!==65536) throw Error("unexpected bytes capacity");
+    const ledger = vectors.find(v=>v.id==="full");
+    const binary = vm.prepare(ledger.source,profiles.ledger,ledger.fuel,261);
+    if (binary.status || binary.inputBytes!==261) throw Error("bytes limit");
+    for (const limit of [0,-1,1.5,65537]) {
+        rejects(()=>vm.prepare(ledger.source,profiles.ledger,ledger.fuel,limit),RangeError);
+    }
+    rejects(()=>vm.prepare(ledger.source,profiles.ledger,ledger.fuel),TypeError);
+    rejects(()=>vm.prepare(ledger.source,profiles.checkout,ledger.fuel,261),TypeError);
+    rejects(()=>vm.tick(binary,[new Uint16Array(1)]),TypeError);
+    rejects(()=>vm.tick(binary,[new Uint8Array(new ArrayBuffer(2,{maxByteLength:8}))]),TypeError);
+    const detached = new Uint8Array(2);
+    structuredClone(detached,{transfer:[detached.buffer]});
+    rejects(()=>vm.tick(binary,[detached]),TypeError);
+    if (vm.prepare(ledger.source,profiles.ledger,1,512).status!==4) throw Error("unproven grant");
+    const full = Uint8Array.fromHex(ledger.hex);
+    const storage = new Uint8Array(265).fill(255);
+    storage.set(full,2);
+    const view = storage.subarray(2,263);
+    if (vm.tick(binary,[view]).value!==596480n || view.toHex()!==ledger.hex)
+        throw Error("ledger subarray");
+    if (vm.tick(binary,[new Uint8Array(65537)]).outcome!=="denied" ||
+        vm.tick(binary,[view.subarray(0,0)]).reason!=="Truncated" ||
+        vm.tick(binary,[Uint8Array.of(70,66,1,0,137)]).value!==0n ||
+        vm.tick(binary,[view]).value!==596480n) throw Error("staging reuse");
     return rows;
 }
 
@@ -287,7 +338,8 @@ async function main() {
         const spec = JSON.parse(read("parity.json"));
         assert.deepEqual(record.scalar.imports,[]);
         assert.equal(read("checkout.brc").toString(),spec.vectors.find(v=>v.id==="below").source);
-        await verifyScalarCells(spec);
+        assert.equal(read("ledger.brc").toString(),spec.vectors.find(v=>v.id==="full").source);
+        const bytesProfile = await verifyScalarCells(spec);
         const scalar = await page.evaluate(scalarParity,spec);
         if (process.argv[2] === "--vectors") {
             assert.equal(fs.realpathSync(process.argv[3]),sdk);
@@ -300,7 +352,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

@@ -1,10 +1,43 @@
-# Brownie C 3.34.0 experimental browser SDK
+# Brownie C 3.35.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
-and typed scalar source in a browser. Each module contains the compiler,
+and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.35 · Bytes and records
+
+The direct typed session also accepts **one** bytes parameter with an explicit
+positive byte limit. The returned scalar is still i32, i64 or bool. Serve
+`ledger.brc` alongside the typed module for this example.
+
+```js
+import {loadScalar} from "./scalar.mjs";
+const vm = await loadScalar();
+const source = await (await fetch("./ledger.brc")).text();
+const plan = vm.prepare(source, {
+    rule: "ledger", params: [["packet","bytes"]], output: "i64"
+}, 100000, 261);
+if (plan.status) throw Error("ledger approval failed");
+const packet = Uint8Array.of(0x46,0x42,1,0,137);
+const event = vm.tick(plan,[packet]); // returns 0n for zero records
+```
+
+The web limit is `vm.bytesCapacity` (65,536 bytes), independent of the Linux
+1 MiB maximum. Each instance reuses the existing 4,096 × 16-byte staging
+area within fixed 16 MiB memory with a 4 MiB stack. The verifier exercises
+all 65,536 bytes with a sum of 0xff bytes and checks rejection at 65,537.
+Approval still requires a Fuel proof for the requested maximum. The VM uses
+scalar reductions. A call accepts a fixed, non-shared Uint8Array including
+a subarray or an empty view. It copies only the view for synchronous use,
+retains no caller buffer and can overwrite staging on the next call.
+
+With a 261-byte ledger grant, 262 bytes produce `outcome: "denied"` and host
+code 4 before execution. Offset, reason, value and Fuel are null. With a
+512-byte grant the same extra byte after 64 records reaches the rule and
+fails with InvalidLength. An empty ledger input reaches Truncated. Guest
+failures and traps include the source byte offset and actual Fuel.
 
 ## 3.34 · Typed scalar rules
 

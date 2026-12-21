@@ -1,8 +1,8 @@
-# Brownie C 3.34.0 rule SDK
+# Brownie C 3.35.0 rule SDK
 
 The experimental web companion is built separately on Ubuntu with
 `python3 -B tools/web/build.py` after the native SDK. It supports trusted
-move_x and separate i32, i64 and bool scalar rules. See docs/engineering/abi5-web.md in the repository for
+move_x, typed scalar rules and single bytes inputs up to 65,536 bytes. See docs/engineering/abi5-web.md in the repository for
 the static archive, Worker recovery and opt-in ordered movement batches.
 The Linux ABI and deployment formats are unchanged.
 The 3.31 web builder checks the staged engine, reviewed adapter and native
