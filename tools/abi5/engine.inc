@@ -12,7 +12,8 @@ _Static_assert(BC5_ENGINE_SLOTS == 256, "eight slot bits");
 uint32_t bc5_engine_version(void) { return BC5_ENGINE_VERSION; }
 uint32_t bc5_engine_features(void) {
     if (!bc5_has_clock()) return 0;
-    return BC5_ENGINE_PROVEN | BC5_ENGINE_REPLACE | BC5_ENGINE_BYTES | BC5_ENGINE_TICK;
+    return BC5_ENGINE_PROVEN | BC5_ENGINE_REPLACE | BC5_ENGINE_BYTES | BC5_ENGINE_TICK |
+           BC5_ENGINE_TICK_WORKSPACE;
 }
 
 static int engine_span(uint32_t size, uint32_t offset, uint32_t length) {
@@ -148,19 +149,36 @@ static uint32_t engine_u32(const uint8_t *data) {
     return value;
 }
 
-uint32_t bc5_engine_tick(uint8_t *arena, uint32_t size, uint32_t requests,
-                         uint32_t count, uint64_t fuel, uint32_t events, uint32_t report) {
-    if (bc5_busy()) return BC5_DENIED;
-    if (!arena || !count) return BC5_ARGUMENT;
+static uint32_t tick_workspace_size(uint32_t count, size_t *bytes) {
+    if (!bytes || !count) return BC5_ARGUMENT;
     if (count > BC5_BATCH_MAX) return BC5_LIMIT;
-    uint32_t bytes = count * BC5_E_SIZE;
+    *bytes = count * BC5_E_SIZE;
+    return BC5_OK;
+}
+
+static uint32_t engine_tick_run(uint8_t *arena, uint32_t size, uint32_t requests,
+                                uint32_t count, uint64_t fuel, uint32_t events,
+                                uint32_t report, uint8_t *scratch, size_t capacity) {
+    if (bc5_busy()) return BC5_DENIED;
+    if (!arena) return BC5_ARGUMENT;
+    size_t bytes;
+    uint32_t check = tick_workspace_size(count, &bytes);
+    if (check) return check;
     if (!engine_span(size, requests, count * BC5_T_REQUEST_SIZE) ||
         !engine_span(size, events, bytes) || !engine_span(size, report, BC5_T_REPORT_SIZE) ||
         (events < report + BC5_T_REPORT_SIZE && report < events + bytes))
         return BC5_ARGUMENT;
 
-    uint8_t *staged = malloc(bytes);
-    if (!staged) return BC5_LIMIT;
+    uint8_t *staged = scratch;
+    if (scratch) {
+        if (capacity < bytes) return BC5_LIMIT;
+        uintptr_t a = (uintptr_t)arena, b = (uintptr_t)scratch;
+        if (capacity > UINTPTR_MAX - b || (a <= b ? b - a < size : a - b < capacity))
+            return BC5_ARGUMENT;
+    } else {
+        staged = malloc(bytes);
+        if (!staged) return BC5_LIMIT;
+    }
     uint64_t spent = 0;
     uint32_t i = 0, state = BC5_T_COMMITTED, status = BC5_OK, unknown = 0, handle = 0;
     bc5_result event;
@@ -217,6 +235,18 @@ uint32_t bc5_engine_tick(uint8_t *arena, uint32_t size, uint32_t requests,
     } else {
         engine_write(out + BC5_T_EVENT, handle, state == BC5_T_GUEST ? &event : NULL);
     }
-    free(staged);
+    if (!scratch) free(staged);
     return BC5_OK;
+}
+
+static uint32_t engine_tick_into(uint8_t *arena, uint32_t size, uint32_t requests,
+                                 uint32_t count, uint64_t fuel, uint32_t events,
+                                 uint32_t report, uint8_t *scratch, size_t capacity) {
+    if (!scratch) return BC5_ARGUMENT;
+    return engine_tick_run(arena, size, requests, count, fuel, events, report, scratch, capacity);
+}
+
+uint32_t bc5_engine_tick(uint8_t *arena, uint32_t size, uint32_t requests,
+                         uint32_t count, uint64_t fuel, uint32_t events, uint32_t report) {
+    return engine_tick_run(arena, size, requests, count, fuel, events, report, NULL, 0);
 }

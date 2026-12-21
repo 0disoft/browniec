@@ -6,6 +6,8 @@
 enum { REQS = 1, INPUT = 51, EVENTS = 101, REPORT = EVENTS + 3 * BC5_E_SIZE,
        SIZE = REPORT + BC5_T_REPORT_SIZE, STOP = REPORT + BC5_T_EVENT };
 static uint8_t arena[SIZE];
+static bc5_engine_tick_v1 ticks;
+static uint8_t scratch[3 * BC5_E_SIZE + 2];
 
 static uint32_t word(unsigned at) {
     uint32_t v;
@@ -35,6 +37,14 @@ static void check(uint64_t fuel, unsigned state, unsigned index, uint64_t spent,
                   unsigned status, unsigned unknown) {
     memset(arena + EVENTS, 0xa5, SIZE - EVENTS);
     assert(bc5_engine_tick(arena, SIZE, REQS, 3, fuel, EVENTS, REPORT) == BC5_OK);
+    uint8_t expected[SIZE];
+    memcpy(expected, arena, SIZE);
+    memset(arena + EVENTS, 0xa5, SIZE - EVENTS);
+    memset(scratch, 0x5a, sizeof scratch);
+    assert(ticks.tick_into(arena, SIZE, REQS, 3, fuel, EVENTS, REPORT,
+                           scratch+1, sizeof scratch-2) == BC5_OK);
+    assert(scratch[0] == 0x5a && scratch[sizeof scratch-1] == 0x5a);
+    assert(!memcmp(expected, arena, SIZE));
     assert(word(REPORT + BC5_T_STATE) == state);
     assert(word(REPORT + BC5_T_INDEX) == index);
     assert(word(REPORT + BC5_T_STATUS) == status);
@@ -48,13 +58,43 @@ static void check(uint64_t fuel, unsigned state, unsigned index, uint64_t spent,
 
 int main(void) {
     assert(bc5_engine_features() & BC5_ENGINE_TICK);
+    assert(bc5_engine_features() & BC5_ENGINE_TICK_WORKSPACE);
+    assert(bc5_query_extension(BC5_EXT_ENGINE_TICK, 2, sizeof ticks, &ticks) == BC5_ARGUMENT);
+    assert(bc5_query_extension(BC5_EXT_ENGINE_TICK, 1, sizeof ticks-1, &ticks) == BC5_LIMIT);
+    assert(!ticks.workspace_size && !ticks.tick_into);
+    assert(!bc5_query_extension(BC5_EXT_ENGINE_TICK, 1, sizeof ticks, &ticks));
+    assert(ticks.header.features & BC5_FEATURE(BC5_EXT_ENGINE_TICK));
+    assert(ticks.header.size == sizeof ticks && ticks.header.version == 1);
+    size_t bytes = 123;
+    assert(ticks.workspace_size(1, NULL) == BC5_ARGUMENT);
+    assert(ticks.workspace_size(0, &bytes) == BC5_ARGUMENT);
+    assert(ticks.workspace_size(BC5_BATCH_MAX+1, &bytes) == BC5_LIMIT && bytes == 123);
+    assert(!ticks.workspace_size(3, &bytes) && bytes == 3*BC5_E_SIZE);
     uint32_t add = prepare("rule f(x: i32, y: i32): i32 { return x + y }");
     uint32_t fail = prepare("rule f(x: i32, y: i32): i32 { fail Blocked }");
     uint32_t branch = prepare("rule f(x: i32, y: i32): i32 { if x < 0 { return x }\nreturn x + y }");
     row(0, add, 10, -3, 10);
     row(1, add, 1, 2, 5);
     row(2, add, 0, -2, 100);
+    uint8_t before[SIZE];
+    memcpy(before, arena, SIZE);
+    assert(ticks.tick_into(arena,SIZE,REQS,3,15,EVENTS,REPORT,NULL,bytes)==BC5_ARGUMENT);
+    assert(ticks.tick_into(arena,SIZE,REQS,3,15,EVENTS,REPORT,scratch,bytes-1)==BC5_LIMIT);
+    uint8_t shared[SIZE + 2*3*BC5_E_SIZE];
+    uint8_t *base = shared + bytes;
+    memcpy(base, arena, SIZE);
+    const int overlap[] = {1-3*BC5_E_SIZE, REQS, INPUT, EVENTS, REPORT, SIZE-1};
+    for (size_t i=0; i<sizeof overlap/sizeof *overlap; ++i) {
+        assert(ticks.tick_into(base,SIZE,REQS,3,15,EVENTS,REPORT,
+                               base+overlap[i],bytes)==BC5_ARGUMENT);
+        assert(!memcmp(base,before,SIZE));
+    }
+    assert(!memcmp(arena,before,SIZE));
     check(15, BC5_T_COMMITTED, 3, 15, 0, 0);
+    assert(!ticks.tick_into(base,SIZE,REQS,3,15,EVENTS,REPORT,shared,bytes));
+    assert(!memcmp(base,arena,SIZE));
+    assert(!ticks.tick_into(base,SIZE,REQS,3,15,EVENTS,REPORT,base+SIZE,bytes));
+    assert(!memcmp(base,arena,SIZE));
     assert(cell(EVENTS + BC5_E_VALUE) == 7);
     assert(cell(EVENTS + BC5_E_SIZE + BC5_E_VALUE) == 3);
     assert(cell(EVENTS + 2*BC5_E_SIZE + BC5_E_VALUE) == UINT64_MAX-1);

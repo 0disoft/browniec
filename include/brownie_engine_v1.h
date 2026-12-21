@@ -11,6 +11,7 @@ extern "C" {
 #define BC5_ENGINE_REPLACE 2u
 #define BC5_ENGINE_BYTES 4u
 #define BC5_ENGINE_TICK 8u
+#define BC5_ENGINE_TICK_WORKSPACE 16u
 #define BC5_ENGINE_SLOTS 256u
 
 /* Little-endian byte offsets. No alignment or native struct layout required.
@@ -58,6 +59,17 @@ enum {
    EVENT includes the stopped handle and, for GUEST, the full fail/trap. */
 uint32_t bc5_engine_tick(uint8_t *arena, uint32_t size, uint32_t requests,
                          uint32_t count, uint64_t fuel, uint32_t events, uint32_t report);
+
+/* BC5_EXT_ENGINE_TICK v1. Workspace is private to one call, unaligned,
+   writable and disjoint from the entire arena. Contents are unspecified
+   after use. Only consume the published events on COMMITTED. */
+typedef struct {
+    bc5_extension_header header;
+    uint32_t (*workspace_size)(uint32_t count, size_t *bytes);
+    uint32_t (*tick_into)(uint8_t *arena, uint32_t size, uint32_t requests,
+                          uint32_t count, uint64_t fuel, uint32_t events,
+                          uint32_t report, uint8_t *workspace, size_t capacity);
+} bc5_engine_tick_v1;
 
 #ifdef __cplusplus
 }

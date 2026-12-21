@@ -1,4 +1,4 @@
-# Brownie C 3.36.0 rule SDK
+# Brownie C 3.37.0 rule SDK
 
 The experimental web companion is built separately on Ubuntu with
 `python3 -B tools/web/build.py` after the native SDK. It supports trusted
@@ -151,7 +151,7 @@ execution queries and new approvals are denied, and an existing plan
 fails with BC5_DEADLINE rather than running without a deadline.
 
 Reference extension tables are analysis, execution, named input and
-layouts. Query capabilities before use. Pipeline, streams, routes,
+layouts plus the optional tick workspace. Query capabilities before use. Pipeline, streams, routes,
 telemetry, strict compatibility and shadow tables are unavailable.
 Only automatic and scalar modes (0 and 1) are accepted. Analysis reports
 a maximum lane width of one. The engine supports single calls and ticks.
@@ -209,6 +209,35 @@ third rule is deferred after 10 Fuel. Overflow in damage consumes four
 more units after movement, for nine total. Both stopped ticks preserve
 the last committed values (7, 80, 2).
 
+## Optional tick workspace in 3.37
+
+Include `brownie_engine_v1.h`. Query `BC5_EXT_ENGINE_TICK` version 1 once
+per library. Check `BC5_ENGINE_TICK_WORKSPACE` (16) before use. On older
+SDKs use the existing `bc5_engine_tick` entry point.
+
+```c
+bc5_engine_tick_v1 ticks;
+size_t bytes;
+if (bc5_query_extension(BC5_EXT_ENGINE_TICK, 1, sizeof ticks, &ticks) ||
+    ticks.workspace_size(max_rows, &bytes)) return BC5_ARGUMENT;
+uint8_t *scratch = malloc(bytes);
+if (!scratch) return BC5_LIMIT;
+/* Repeat with count <= max_rows. Check status and report on each call. */
+uint32_t status = ticks.tick_into(arena, size, requests, count, fuel,
+                                  events, report, scratch, bytes);
+free(scratch);
+return status;
+```
+
+Reserve one exclusive writable buffer per concurrent call outside the
+entire declared arena. Unaligned storage is valid. The current size is
+104 bytes per row (1–4096 rows). A null or overlapping region returns
+BC5_ARGUMENT and a short buffer returns BC5_LIMIT before execution.
+Scratch contents are private, may include uncommitted results and need
+no initialization. Never publish from scratch. The final copy, ordered
+handle checks, stop report and actual Fuel accounting follow the existing
+tick contract. This extension removes the event allocation only.
+
 ## Engine adapter in 3.22
 
 Include `brownie_engine_v1.h` and link libbrownie.so.5. This optional Linux
@@ -218,7 +247,7 @@ No image, plan, C struct or function table crosses the adapter boundary.
 Use the original API with SDK 3.21 if rolling back.
 
 1. Check `bc5_engine_version() == 1` and the bits in `bc5_engine_features()`
-   (1 proven execution, 2 replacement, 4 byte inputs, 8 game ticks).
+   (1 proven execution, 2 replacement, 4 byte inputs, 8 game ticks, 16 caller-owned tick workspace).
    Browser execution and asynchronous cancellation are not provided.
 2. Pass a live writable arena, its actual size and byte offsets. The caller
    owns this memory throughout the call and must not mutate it concurrently.

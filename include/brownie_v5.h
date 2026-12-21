@@ -61,7 +61,7 @@ uint32_t bc5_analyze(const bc5_image *,size_t n,bc5_proof *);
 uint32_t bc5_execute_mode(uint32_t,bc5_plan *,const bc5_limits *,const uint8_t *,size_t,bc5_result *);
 /* SDK 3.4 extensions. Query version 1 with sizeof the matching table.
    Unknown IDs/versions and insufficient capacity leave the output untouched. */
-enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4, BC5_EXT_PIPELINE=5, BC5_EXT_STREAM=6, BC5_EXT_ROUTE=7, BC5_EXT_TELEMETRY=8, BC5_EXT_COMPATIBILITY=9, BC5_EXT_PIPELINE_STREAM=10, BC5_EXT_SHADOW=11 };
+enum bc5_extension { BC5_EXT_ANALYSIS=1, BC5_EXT_EXECUTION=2, BC5_EXT_INPUT=3, BC5_EXT_LAYOUTS=4, BC5_EXT_PIPELINE=5, BC5_EXT_STREAM=6, BC5_EXT_ROUTE=7, BC5_EXT_TELEMETRY=8, BC5_EXT_COMPATIBILITY=9, BC5_EXT_PIPELINE_STREAM=10, BC5_EXT_SHADOW=11, BC5_EXT_ENGINE_TICK=12 };
 #define BC5_FEATURE(id) (UINT64_C(1) << ((id)-1))
 typedef struct {
     uint32_t version,size;

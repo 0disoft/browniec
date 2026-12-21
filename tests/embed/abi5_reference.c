@@ -39,7 +39,8 @@ static void reference_checks(bc5_image *image) {
     bc5_analysis_v1 analysis;
     bc5_execution_v4 execution;
     const uint64_t supported = BC5_FEATURE(BC5_EXT_ANALYSIS) | BC5_FEATURE(BC5_EXT_EXECUTION)
-                             | BC5_FEATURE(BC5_EXT_INPUT) | BC5_FEATURE(BC5_EXT_LAYOUTS);
+                             | BC5_FEATURE(BC5_EXT_INPUT) | BC5_FEATURE(BC5_EXT_LAYOUTS)
+                             | BC5_FEATURE(BC5_EXT_ENGINE_TICK);
     assert(!bc5_query_extension(BC5_EXT_ANALYSIS, 1, sizeof analysis, &analysis));
     assert(analysis.header.features == supported);
     assert(!bc5_query_extension(BC5_EXT_EXECUTION, 4, sizeof execution, &execution));
@@ -54,8 +55,10 @@ static void reference_checks(bc5_image *image) {
     missing = 1;
     assert(!bc5_engine_features());
     assert(!bc5_query_extension(BC5_EXT_ANALYSIS, 1, sizeof analysis, &analysis));
-    assert(analysis.header.features == (supported & ~BC5_FEATURE(BC5_EXT_EXECUTION)));
+    assert(analysis.header.features == (supported & ~(BC5_FEATURE(BC5_EXT_EXECUTION) | BC5_FEATURE(BC5_EXT_ENGINE_TICK))));
     assert(bc5_query_extension(BC5_EXT_EXECUTION, 4, sizeof execution, &execution) == BC5_DENIED);
+    bc5_engine_tick_v1 tick;
+    assert(bc5_query_extension(BC5_EXT_ENGINE_TICK, 1, sizeof tick, &tick) == BC5_DENIED);
     bc5_plan *denied = NULL;
     assert(api.approve(image, &grant, &denied) == BC5_DENIED && !denied);
     assert(api.execute(plan, &grant.limits, packet, 8, &event) == BC5_DEADLINE);

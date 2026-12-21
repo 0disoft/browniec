@@ -499,11 +499,14 @@ static uint32_t describe_layouts(const bc5_image *im,bc5_catalog *out){
 #include "shadow.inc"
 #endif
 
+#include "engine.inc"
+
 uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *out){
     if(!out)return BC5_ARGUMENT;
     const int timed=bc5_has_clock();
-    if(!timed && id==BC5_EXT_EXECUTION)return BC5_DENIED;
-    const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|(timed?BC5_FEATURE(BC5_EXT_EXECUTION):0)|
+    if(!timed && (id==BC5_EXT_EXECUTION || id==BC5_EXT_ENGINE_TICK))return BC5_DENIED;
+    const uint64_t features=BC5_FEATURE(BC5_EXT_ANALYSIS)|(timed?(BC5_FEATURE(BC5_EXT_EXECUTION)|
+                            BC5_FEATURE(BC5_EXT_ENGINE_TICK)):0)|
                             BC5_FEATURE(BC5_EXT_INPUT)|BC5_FEATURE(BC5_EXT_LAYOUTS)
 #ifndef BC5_REFERENCE
                             |BC5_FEATURE(BC5_EXT_PIPELINE)|BC5_FEATURE(BC5_EXT_STREAM)|
@@ -598,19 +601,18 @@ uint32_t bc5_query_extension(uint32_t id,uint32_t version,size_t capacity,void *
         return BC5_OK;
     }
 #endif
-#define PUBLISH(table,fn) do { \
+#define PUBLISH(table,...) do { \
     if(capacity<sizeof(table))return BC5_LIMIT; \
-    const table ext={{1,sizeof(table),features},fn}; \
+    const table ext={{1,sizeof(table),features},__VA_ARGS__}; \
     memcpy(out,&ext,sizeof ext); return BC5_OK; \
 } while(0)
     switch(id){
     case BC5_EXT_ANALYSIS: PUBLISH(bc5_analysis_v1,bc5_analyze);
     case BC5_EXT_EXECUTION: PUBLISH(bc5_execution_v1,bc5_execute_mode);
+    case BC5_EXT_ENGINE_TICK: PUBLISH(bc5_engine_tick_v1,tick_workspace_size,engine_tick_into);
     case BC5_EXT_LAYOUTS: PUBLISH(bc5_layouts_v1,describe_layouts);
     case BC5_EXT_INPUT: PUBLISH(bc5_input_v1,encode);
     default: return BC5_ARGUMENT;
     }
 #undef PUBLISH
 }
-
-#include "engine.inc"
