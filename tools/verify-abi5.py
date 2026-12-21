@@ -197,6 +197,20 @@ def exercise(sdk, work):
     print("PASS relocated move_x_v1, signed cells, overflow, sprite bytes and plan reuse")
 
     cli = runpy.run_path(str(sdk / "bin/brownie"))
+    corpus_args = argparse.Namespace(format="framed", max_differences=None, corpus=work)
+    for name, args in (
+        ("read", (work,)),
+        ("feed_frames", (None, None, work, 1, cli["Result"], None)),
+        ("compare_corpus", (None, None, None, corpus_args, None)),
+    ):
+        before = set(os.listdir("/proc/self/fd"))
+        try:
+            cli[name](*args)
+        except IsADirectoryError:
+            pass
+        else:
+            raise AssertionError(f"{name} accepted a directory")
+        assert set(os.listdir("/proc/self/fd")) == before, name
     assert ctypes.sizeof(cli["Api"]) == 64
     assert ctypes.sizeof(cli["Descriptor"]) == 684
     assert cli["Descriptor"].fields.offset == 156

@@ -171,10 +171,13 @@ def require(ok, message):
         raise ValueError(message)
 
 
+def open_input(path, flags):
+    return os.open(path, flags | os.O_NOFOLLOW | os.O_NONBLOCK)
+
+
 def read(path, cap=SOURCE_MAX):
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as file:
-        require(stat.S_ISREG(os.fstat(fd).st_mode), "expected regular file")
+    with open(path, "rb", opener=open_input) as file:
+        require(stat.S_ISREG(os.fstat(file.fileno()).st_mode), "expected regular file")
         data = file.read(cap + 1)
         require(len(data) <= cap, "input too large")
         return data
@@ -686,9 +689,8 @@ def feed_frames(api, handle, path, batch_size, event_type, describe):
     progress = Progress()
     chunk = bytearray(65536)
     buffer = (c.c_uint8 * len(chunk)).from_buffer(chunk)
-    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as source:
-        require(stat.S_ISREG(os.fstat(fd).st_mode), "regular file required")
+    with open(path, "rb", opener=open_input) as source:
+        require(stat.S_ISREG(os.fstat(source.fileno()).st_mode), "regular file required")
         while True:
             size = source.readinto(chunk)
             offset = 0
@@ -1228,9 +1230,8 @@ def compare_corpus(api, left, right, args, encode):
     counts = {"matched": 0, "different": 0, "incomparable": 0, "invalid": 0}
     samples = []
     delta = 0
-    fd = os.open(args.corpus, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    with os.fdopen(fd, "rb") as source:
-        require(stat.S_ISREG(os.fstat(fd).st_mode), "expected regular file")
+    with open(args.corpus, "rb", opener=open_input) as source:
+        require(stat.S_ISREG(os.fstat(source.fileno()).st_mode), "expected regular file")
         records = corpus_rows(source, encode)
         for index, (rows, error) in enumerate(records, 1):
             if error:
