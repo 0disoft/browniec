@@ -11,6 +11,10 @@ Brownie C (`.brc`) से आप छूट की गणना या बाइ�
 [दस्तावेज़ (EN)](docs-site/src/content/docs/en/index.md) ·
 [रिलीज़](https://github.com/0disoft/browniec/releases)
 
+> [!WARNING]
+> `v7.7.0` आने से पहले Brownie C का उपयोग महत्वपूर्ण प्रोजेक्ट्स में करने की सलाह नहीं दी जाती है।
+> `v7.0.0` रिलीज़ होने पर पहले की सभी रिलीज़ और डाउनस्ट्रीम निर्भरताएँ हटा दी जाएँगी।
+
 ## डिज़ाइन के लक्ष्य
 
 होस्ट प्रोग्राम में नियमों को सुरक्षित रूप से जोड़ना और उनकी लागत का अनुमान लगाना आसान होना चाहिए। होस्ट इनपुट की शर्तें मंज़ूर करता है और Fuel बजट तय करता है। नियम बिना गार्बेज कलेक्शन, फ़्लोटिंग-पॉइंट गणना या बाहरी इनपुट और आउटपुट तक सीधी पहुँच के चलते हैं।
@@ -193,7 +197,7 @@ C प्रोग्राम में Brownie C जोड़ने के ल�
 | --- | --- |
 | वर्तमान 3.50.0 SDK और भाषा | [ABI 5 गाइड](docs/embedding/abi5.md) · [भाषा गाइड](tools/abi5/spec/language.md) · [व्याकरण](tools/abi5/grammar.ebnf) · [v3 उदाहरण](examples/v3) |
 | पिछले SDK | [ABI 4 गाइड](docs/embedding/abi4.md) · [ABI 3 गाइड](docs/embedding/abi3.md) |
-| दस्तावेज़ साइट (EN) | [docs-site](docs-site/src/content/docs/en/index.md) · [v0.39.0 नोट्स](docs/ops/releases/v0.39.0.md) |
+| दस्तावेज़ साइट (EN) | [docs-site](docs-site/src/content/docs/en/index.md) · [v3.50.0 नोट्स](docs/ops/releases/v3.50.0.md) · [v0.39.0 (लेगेसी)](docs/ops/releases/v0.39.0.md) |
 | आर्किटेक्चर और ट्रस्ट सीमाएँ | [ARCHITECTURE.md](ARCHITECTURE.md) · [उत्पाद विनिर्देश](docs/product/02-spec.md) · [डिज़ाइन बेसलाइन](docs/design-baseline.md) |
 | लेगेसी CLI और एम्बेडिंग अनुबंध | [कमांड अनुबंध](docs/cli/command-contract.md) · [आउटपुट और एग्ज़िट कोड](docs/cli/output-and-exit-codes.md) · [Linux CLI नोट्स](docs/engineering/linux-native-cli.md) |
 | इंजीनियरिंग इंडेक्स और स्थिति | [docs/README.md](docs/README.md) · [रोडमैप](docs/product/01-roadmap.md) · [शेष कार्य](docs/product/04-remaining-work.md) |

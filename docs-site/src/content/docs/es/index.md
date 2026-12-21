@@ -7,6 +7,8 @@ Brownie C es un pequeño **lenguaje embebido de reglas y transformación de byte
 
 El **SDK en desarrollo 3.50.0 (ABI 5)** usa `./brownie` en Linux AMD64. La etiqueta pública [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) tiene su propia CLI y documentación.
 
+> **Advertencia**: No se recomienda usar Brownie C en proyectos críticos antes de `v7.7.0`. Cuando se publique `v7.0.0`, todas las versiones anteriores y sus dependencias descendentes serán eliminadas.
+
 ## Por dónde empezar
 
 - **Brownie C 3.50.0 (ABI 5, recomendado)**: [Primera regla v3](./v3/first-rule/) · [Guía del lenguaje v3](./v3/language-guide/) · [Flujo CLI de brownie](./v3/cli-workflow/) · [Rutas, pipelines y telemetría](./v3/routes-and-telemetry/)

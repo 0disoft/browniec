@@ -7,6 +7,8 @@ Brownie C 刻意保持严格的编译期与运行期边界，使 Guest 求值保
 
 > **验证基线**：`2026-12-21` · 提交 [`11f8dc08`](https://github.com/0disoft/browniec/commit/11f8dc08)
 
+> <strong>警告</strong>：在 `v7.7.0` 发布之前，不建议将 Brownie C 用于重要项目。`v7.0.0` 发布后，之前的所有版本及其下游依赖将被移除。
+
 ## 当前主线：Brownie C 3.50.0 (`ABI 5`)
 
 Linux AMD64 规则 SDK 包含 `./brownie`、`libbrownie.so.5`、C/Rust 绑定、7 个 JSON Schema 文件 以及 `brownie.fuel/4` 成本模型，使用锁定的 Linux Fairy C `v3.29.0` 工具链（`toolchain.json`）构建。运行 `./brownie limits --json` 可查看实时限制。

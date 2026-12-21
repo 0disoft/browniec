@@ -7,6 +7,8 @@ Brownie C mantiene límites estrictos de compilación y tiempo de ejecución a p
 
 > **Referencia verificada**: `2026-12-21` · commit [`11f8dc08`](https://github.com/0disoft/browniec/commit/11f8dc08)
 
+> **Advertencia**: No se recomienda usar Brownie C en proyectos críticos antes de `v7.7.0`. Cuando se publique `v7.0.0`, todas las versiones anteriores y sus dependencias descendentes serán eliminadas.
+
 ## Línea actual: Brownie C 3.50.0 (`ABI 5`)
 
 El SDK de reglas para Linux AMD64 incluye `./brownie`, `libbrownie.so.5`, enlaces para C y Rust, siete archivos de esquema JSON y el modelo de costos `brownie.fuel/4`. Se compila con la cadena de herramientas fijada de Fairy C `v3.29.0` para Linux (`toolchain.json`). Consulta los límites activos con `./brownie limits --json`.

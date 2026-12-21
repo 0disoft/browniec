@@ -11,6 +11,10 @@ Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은
 [문서 사이트](docs-site/src/content/docs/ko/index.md) ·
 [릴리스](https://github.com/0disoft/browniec/releases)
 
+> [!WARNING]
+> `v7.7.0` 버전이 나오기 전까지는 중요한 프로젝트에 사용하는 것을 권장하지 않습니다.
+> `v7.0.0`이 릴리스되면 이전의 모든 릴리스와 하위 의존성은 제거됩니다.
+
 ## 지향점
 
 호스트가 규칙을 안전하게 내장하고 실행 비용을 예측할 수 있도록 설계합니다. 호스트가 입력 조건을 승인하고 Fuel 예산을 정합니다. 규칙은 가비지 컬렉션, 부동소수점 연산, 외부 입출력 없이 실행됩니다.
@@ -118,7 +122,7 @@ python3 -B tools/build-abi5.py
 ## 레거시 CLI 및 언어 (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> 루트 `fairy.toml` 매니페스트, 기존 예제(`examples/*.brc`), `browniec` CLI는 `brownie` 3.50.0(ABI 5)과 분리된 레거시 `brownie.safe/0.3` / `0.73` 라인을 유지합니다. [문서 사이트](docs-site/src/content/docs/ko/index.md) 역시 이전 기준선에서 갱신이 예정되어 있습니다.
+> 루트 `fairy.toml` 매니페스트, 기존 예제(`examples/*.brc`), `browniec` CLI는 `brownie` 3.50.0(ABI 5)과 분리된 레거시 `brownie.safe/0.3` / `0.73` 라인을 유지합니다. [문서 사이트](docs-site/src/content/docs/ko/index.md)에는 3.50.0(ABI 5) 트랙과 레거시 챕터가 함께 정리돼 있습니다.
 
 ### 한눈에 보기
 
@@ -226,7 +230,7 @@ Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 
 | --- | --- |
 | 최신 3.50.0 SDK 및 언어 | [ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
 | 이전 SDK | [ABI 4 가이드](docs/embedding/abi4.md) · [ABI 3 가이드](docs/embedding/abi3.md) |
-| 튜토리얼 사이트 (레거시 기준선) | [docs-site](docs-site/src/content/docs/ko/index.md) · [v0.39.0 릴리스 노트](docs/ops/releases/v0.39.0.md) |
+| 튜토리얼 사이트 및 릴리스 노트 | [docs-site](docs-site/src/content/docs/ko/index.md) · [v3.50.0 노트](docs/ops/releases/v3.50.0.md) · [v0.39.0 (레거시)](docs/ops/releases/v0.39.0.md) |
 | 아키텍처 및 신뢰 경계 | [ARCHITECTURE.md](ARCHITECTURE.md) · [제품 명세](docs/product/02-spec.md) · [설계 기준선](docs/design-baseline.md) |
 | 레거시 CLI 및 임베딩 계약 | [명령어 계약](docs/cli/command-contract.md) · [출력 및 종료 코드](docs/cli/output-and-exit-codes.md) · [Linux CLI 참고](docs/engineering/linux-native-cli.md) |
 | 엔지니어링 색인 및 현황 | [docs/README.md](docs/README.md) · [로드맵](docs/product/01-roadmap.md) · [남은 작업](docs/product/04-remaining-work.md) |

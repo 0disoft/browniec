@@ -7,6 +7,8 @@ Brownie C keeps strict compile and runtime boundaries on purpose so guest evalua
 
 > **Verified snapshot**: `2026-12-21` · commit [`11f8dc08`](https://github.com/0disoft/browniec/commit/11f8dc08)
 
+> **Warning**: Do not use Brownie C for critical projects before `v7.7.0`. Once `v7.0.0` is released, all prior releases and downstream dependencies will be removed.
+
 ## Current Line: Brownie C 3.50.0 (`ABI 5`)
 
 The Linux AMD64 rule SDK ships `./brownie`, `libbrownie.so.5`, C and Rust bindings, seven JSON schema files, and the `brownie.fuel/4` cost model. It is built with the pinned Linux Fairy C `v3.29.0` toolchain (`toolchain.json`). Query live limits with `./brownie limits --json`.

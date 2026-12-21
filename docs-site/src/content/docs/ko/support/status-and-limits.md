@@ -7,6 +7,8 @@ Brownie C는 가볍고 예측 가능한 임베디드 규칙 실행을 위해 엄
 
 > **검증 기준**: `2026-12-21` · 커밋 [`11f8dc08`](https://github.com/0disoft/browniec/commit/11f8dc08)
 
+> **주의**: `v7.7.0` 버전이 나오기 전까지는 중요한 프로젝트에 사용하는 것을 권장하지 않습니다. `v7.0.0`이 릴리스되면 이전의 모든 릴리스와 하위 의존성은 제거됩니다.
+
 ## 최신 라인: Brownie C 3.50.0 (`ABI 5`)
 
 Linux AMD64 규칙 SDK는 `./brownie`, `libbrownie.so.5`, C·Rust 바인딩, JSON 스키마 파일 7개, `brownie.fuel/4` 비용 모델을 포함합니다. 고정된 Linux Fairy C `v3.29.0` 툴체인(`toolchain.json`)으로 빌드하며, 현재 제한값은 `./brownie limits --json`으로 조회할 수 있습니다.

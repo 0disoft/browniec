@@ -7,6 +7,8 @@ Brownie C 是一门小巧的<strong>嵌入式规则与字节转换语言及受�
 
 Linux AMD64 上的 **3.50.0 开发版 SDK（ABI 5）** 使用 `./brownie`。公开标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 有独立的命令行工具和文档。
 
+> <strong>警告</strong>：在 `v7.7.0` 发布之前，不建议将 Brownie C 用于重要项目。`v7.0.0` 发布后，之前的所有版本及其下游依赖将被移除。
+
 ## 从哪里开始
 
 - <strong>Brownie C 3.50.0（ABI 5，推荐）</strong>：[第一个 v3 规则](./v3/first-rule/) · [v3 语言指南](./v3/language-guide/) · [brownie CLI 工作流](./v3/cli-workflow/) · [路由、流水线与遥测](./v3/routes-and-telemetry/)

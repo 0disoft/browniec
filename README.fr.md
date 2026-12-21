@@ -11,6 +11,10 @@ Brownie C (`.brc`) permet d’intégrer des règles dans une application pour ca
 [Documentation (EN)](docs-site/src/content/docs/en/index.md) ·
 [Versions](https://github.com/0disoft/browniec/releases)
 
+> [!WARNING]
+> Il n'est pas recommandé d'utiliser Brownie C pour des projets critiques avant `v7.7.0`.
+> À la sortie de `v7.0.0`, toutes les versions précédentes et leurs dépendances aval seront supprimées.
+
 ## Objectifs de conception
 
 L’application hôte doit pouvoir intégrer les règles en toute sécurité et prévoir leur coût. Elle approuve les conditions d’entrée et fixe le budget de Fuel. Les règles s’exécutent sans ramasse-miettes, calcul en virgule flottante ni accès direct aux entrées et sorties externes.
@@ -193,7 +197,7 @@ Les exécutions CLI ordinaires s'appliquent uniquement aux **sources locales de 
 | --- | --- |
 | SDK 3.50.0 et langage actuel | [Guide ABI 5](docs/embedding/abi5.md) · [Guide du langage](tools/abi5/spec/language.md) · [Grammaire](tools/abi5/grammar.ebnf) · [Exemples v3](examples/v3) |
 | SDK précédents | [Guide ABI 4](docs/embedding/abi4.md) · [Guide ABI 3](docs/embedding/abi3.md) |
-| Site de documentation (EN) | [docs-site](docs-site/src/content/docs/en/index.md) · [Notes v0.39.0](docs/ops/releases/v0.39.0.md) |
+| Site de documentation (EN) | [docs-site](docs-site/src/content/docs/en/index.md) · [Notes v3.50.0](docs/ops/releases/v3.50.0.md) · [v0.39.0 (hérité)](docs/ops/releases/v0.39.0.md) |
 | Architecture et frontières de confiance | [ARCHITECTURE.md](ARCHITECTURE.md) · [Spécification produit](docs/product/02-spec.md) · [Référence de conception](docs/design-baseline.md) |
 | Contrats CLI et intégration hérités | [Contrat de commandes](docs/cli/command-contract.md) · [Sorties et codes de retour](docs/cli/output-and-exit-codes.md) · [Notes CLI Linux](docs/engineering/linux-native-cli.md) |
 | Index d'ingénierie et avancement | [docs/README.md](docs/README.md) · [Feuille de route](docs/product/01-roadmap.md) · [Travaux restants](docs/product/04-remaining-work.md) |

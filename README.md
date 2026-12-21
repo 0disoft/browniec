@@ -11,6 +11,10 @@ Brownie C (`.brc`) lets applications embed rules for tasks such as calculating a
 [Docs Site](docs-site/src/content/docs/en/index.md) ·
 [Releases](https://github.com/0disoft/browniec/releases)
 
+> [!WARNING]
+> Do not use Brownie C for critical projects before `v7.7.0`.
+> Once `v7.0.0` is released, all prior releases and downstream dependencies will be removed.
+
 ## Design Goals
 
 Hosts should be able to embed rules safely and predict their cost. The host approves inputs and sets a Fuel budget. Rules run without garbage collection, floating-point operations or direct access to external I/O.
@@ -118,7 +122,7 @@ See [examples/v3](examples/v3), the [compact language guide](tools/abi5/spec/lan
 ## Legacy CLI and Language (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> The root `fairy.toml` manifest, older examples (`examples/*.brc`), and the `browniec` CLI stay on the legacy `brownie.safe/0.3` / `0.73` line (separate from `brownie` 3.50.0 / ABI 5). The [docs site](docs-site/src/content/docs/en/index.md) is also being updated from that earlier baseline.
+> The root `fairy.toml` manifest, older examples (`examples/*.brc`), and the `browniec` CLI stay on the legacy `brownie.safe/0.3` / `0.73` line (separate from `brownie` 3.50.0 / ABI 5). The [docs site](docs-site/src/content/docs/en/index.md) covers both the 3.50.0 (ABI 5) track and legacy chapters.
 
 ### At a Glance
 
@@ -275,7 +279,7 @@ Ordinary CLI runs are for **trusted local source** only; untrusted source requir
 | --- | --- |
 | Current 3.50.0 SDK & language | [ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
 | Previous SDKs | [ABI 4 Guide](docs/embedding/abi4.md) · [ABI 3 Guide](docs/embedding/abi3.md) |
-| Tutorial site (legacy baseline) | [docs-site](docs-site/src/content/docs/en/index.md) · [v0.39.0 Release Notes](docs/ops/releases/v0.39.0.md) |
+| Tutorial site & release notes | [docs-site](docs-site/src/content/docs/en/index.md) · [v3.50.0 Notes](docs/ops/releases/v3.50.0.md) · [v0.39.0 (legacy)](docs/ops/releases/v0.39.0.md) |
 | Architecture & trust boundaries | [ARCHITECTURE.md](ARCHITECTURE.md) · [Product Specification](docs/product/02-spec.md) · [Design Baseline](docs/design-baseline.md) |
 | Legacy CLI & embedding contracts | [Command Contract](docs/cli/command-contract.md) · [Output & Exit Codes](docs/cli/output-and-exit-codes.md) · [Linux CLI Notes](docs/engineering/linux-native-cli.md) |
 | Engineering index & status | [docs/README.md](docs/README.md) · [Roadmap](docs/product/01-roadmap.md) · [Remaining Work](docs/product/04-remaining-work.md) |

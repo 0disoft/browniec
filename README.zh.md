@@ -11,6 +11,10 @@ Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制�
 [文档站点](docs-site/src/content/docs/zh/index.md) ·
 [发布版本](https://github.com/0disoft/browniec/releases)
 
+> [!WARNING]
+> 在 `v7.7.0` 发布之前，不建议将 Brownie C 用于重要项目。
+> `v7.0.0` 发布后，之前的所有版本及其下游依赖将被移除。
+
 ## 设计目标
 
 让宿主程序能够安全地嵌入规则并预估执行成本。宿主程序审核输入条件并设置 Fuel 预算。规则运行时不使用垃圾回收或浮点运算，也不能直接访问外部输入输出资源。
@@ -193,7 +197,7 @@ fn i32 evaluate(i32 order_total) {
 | --- | --- |
 | 当前 3.50.0 SDK 与语言 | [ABI 5 指南](docs/embedding/abi5.md) · [语言指南](tools/abi5/spec/language.md) · [语法](tools/abi5/grammar.ebnf) · [v3 示例](examples/v3) |
 | 旧版 SDK | [ABI 4 指南](docs/embedding/abi4.md) · [ABI 3 指南](docs/embedding/abi3.md) |
-| 文档站点 | [docs-site](docs-site/src/content/docs/zh/index.md) · [v0.39.0 发布说明](docs/ops/releases/v0.39.0.md) |
+| 文档站点 | [docs-site](docs-site/src/content/docs/zh/index.md) · [v3.50.0 说明](docs/ops/releases/v3.50.0.md) · [v0.39.0（遗留）](docs/ops/releases/v0.39.0.md) |
 | 架构与信任边界 | [ARCHITECTURE.md](ARCHITECTURE.md) · [产品规格](docs/product/02-spec.md) · [设计基线](docs/design-baseline.md) |
 | 遗留 CLI 与嵌入契约 | [命令契约](docs/cli/command-contract.md) · [输出与退出码](docs/cli/output-and-exit-codes.md) · [Linux CLI 说明](docs/engineering/linux-native-cli.md) |
 | 工程索引与进展 | [docs/README.md](docs/README.md) · [路线图](docs/product/01-roadmap.md) · [待完成工作](docs/product/04-remaining-work.md) |

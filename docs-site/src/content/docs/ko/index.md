@@ -7,6 +7,8 @@ Brownie C는 프로그램 안에 끼워 넣어 **작은 규칙 계산이나 바�
 
 Linux AMD64용 **개발 SDK 3.50.0(ABI 5)**은 `./brownie`를 사용합니다. 공개 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)를 사용한다면 해당 태그의 CLI와 문서를 참고하세요.
 
+> **주의**: `v7.7.0` 버전이 나오기 전까지는 중요한 프로젝트에 사용하는 것을 권장하지 않습니다. `v7.0.0`이 릴리스되면 이전의 모든 릴리스와 하위 의존성은 제거됩니다.
+
 ## 어디부터 볼까요?
 
 - **Brownie C 3.50.0 (ABI 5, 권장)**: [첫 v3 규칙 실행](./v3/first-rule/) · [v3 언어 가이드](./v3/language-guide/) · [brownie CLI 워크플로](./v3/cli-workflow/) · [라우트·파이프라인·텔레메트리](./v3/routes-and-telemetry/)
