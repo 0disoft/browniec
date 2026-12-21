@@ -1,6 +1,6 @@
 ---
 title: brownie CLI Workflow
-description: Subcommand reference and end-to-end project setup, preparation, analysis, execution, and comparison workflow for Brownie C 3.54.0 (ABI 5).
+description: Subcommand reference and end-to-end project setup, preparation, analysis, execution, and comparison workflow for Brownie C 3.55.0 (ABI 5).
 ---
 
 The `./brownie` launcher runs the ABI 5 trusted command-line host built into `build/sdk5/bin/brownie`. Build it with `python3 -B tools/build-abi5.py` first.

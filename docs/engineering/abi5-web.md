@@ -1,10 +1,37 @@
-# Brownie C 3.54.0 experimental browser SDK
+# Brownie C 3.55.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.55 · Stopping and recovering a multi-plan tick
+
+Only a complete, ordered result from the active request and snapshot can
+publish events. The total tick deadline includes staging and publication.
+The earliest plan deadline also applies from dispatch through publication.
+Preparing another snapshot while a tick is active rejects with busy.
+A rejected replacement leaves the previous snapshot usable.
+
+A known stop resolves with committed false, the snapshot generation,
+zero-based index, key, status, reason, stopping event, spent (BigInt)
+and unknown false. The reason is the rule failure name, numeric engine
+error or the stop status. No earlier events are returned.
+
+Cancellation, close and revocation reject with AbortError. A deadline
+rejects with TimeoutError. Inspect error.report on these interruptions
+or a Worker error. Status is cancelled, closed, revoked, timeout or
+worker_error. The report contains no events. The key and index are null.
+Before dispatch spent is 0n and unknown is false. After dispatch spent
+is null and unknown is true because termination can race execution.
+Input, stale handle and busy errors remain ordinary rejections.
+
+After an in-flight interruption, discard that tick and its remaining
+budget. Call recover() for a new handle only if the session still has
+a trusted approval. Recovery sends only that approval. It never resends
+steps or resumes the interrupted tick. Revocation and close discard the
+approval. Cancellation before dispatch leaves the live Worker usable.
 
 ## 3.54 · Ordered ticks across one or two plans
 

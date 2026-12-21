@@ -1,5 +1,5 @@
 // Ubuntu integration runner. Serve only the generated module and test assets.
-const {verifyPlanSession} = require("./verify-plan-session.cjs");
+const {verifyPlanSession,verifyRecovery} = require("./verify-plan-session.cjs");
 const {captureFuel,compareFuel} = require("./verify-fuel.cjs");
 const {verifySingleWorker,measureSingleWorker} = require("./verify-single-worker.cjs");
 const {verifyTypedBatch,measureTypedBatch} = require("./verify-typed-batch.cjs");
@@ -70,7 +70,11 @@ if (typedBaseline || process.argv[2]==="--movement-baseline") {
 }
 const server = http.createServer(({url},res)=>{
     res.setHeader("Cache-Control","no-store");
-    if (url==="/") return res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html>");
+    if (url==="/gate" || (url==="/typed-worker.mjs" && baseline.has("typed-batch.mjs"))) {
+        res.setHeader("Cross-Origin-Opener-Policy","same-origin");
+        res.setHeader("Cross-Origin-Embedder-Policy","require-corp");
+    }
+    if (url==="/" || url==="/gate") return res.writeHead(200,{"Content-Type":"text/html"}).end("<!doctype html>");
     const name = url.slice(1);
     if (!files.has(name) && !baseline.has(name)) return res.writeHead(404).end();
     const mime = name.endsWith(".wasm") ? "application/wasm" :
@@ -828,6 +832,25 @@ async function main() {
         try {
             planSession.preparations = await page.evaluate(verifyPlanSession,{...multi,probe:true});
         } finally { baseline.delete("scalar.mjs"); }
+        planSession.recovery = await page.evaluate(verifyRecovery,multi);
+        // Only this isolated test page pauses a real Worker between VM calls.
+        const isolated = await browser.newPage();
+        const charge = "spent += BigInt(event.fuel_used ?? 0);";
+        const batches = read("typed-batch.mjs").toString();
+        assert.ok(batches.includes(charge));
+        baseline.set("typed-batch.mjs",batches.replace(charge,charge+`
+            if (i===0 && key!==undefined) {
+                const gate = new Int32Array(new SharedArrayBuffer(4));
+                self.postMessage({firstStep:true});
+                Atomics.wait(gate,0,0,5000);
+            }`));
+        try {
+            await isolated.goto(page.url()+"gate");
+            planSession.cancelAfterFirst = await isolated.evaluate(verifyRecovery,{...multi,gate:true});
+        } finally {
+            baseline.delete("typed-batch.mjs");
+            await isolated.close();
+        }
         const singleWorker = await page.evaluate(verifySingleWorker);
         replayMovementCases(await page.evaluate(captureMovementCases));
         const typedBatch = await page.evaluate(verifyTypedBatch,{move:approvalFixture("move_x_v1",5),

@@ -14,6 +14,41 @@ function freeze(obj) {
 function timeout() { return new DOMException("worker deadline exceeded","TimeoutError"); }
 function abort() { return new DOMException("session cancelled","AbortError"); }
 
+function interruption(status,generation,sent) {
+    const report = {generation,committed:false,index:null,key:null,status,reason:status,
+        spent:sent ? null : 0n,unknown:sent};
+    const error = status==="timeout" ? timeout() :
+        ["cancelled","closed","revoked"].includes(status) ? abort() : Error("Worker "+status);
+    return Object.assign(error,{report});
+}
+
+function checkReport(result,snapshot,slots,budget) {
+    if (result.generation!==snapshot.generation || result.unknown!==false ||
+        typeof result.spent!=="bigint" || result.spent<0n || result.spent>budget)
+        throw Error("invalid tick report");
+    function matches(event,i) {
+        const plan = snapshot.plans[slots[i]];
+        return event?.key===plan.key && event.generation===plan.generation;
+    }
+    if (result.committed===true) {
+        if (!Array.isArray(result.events) || result.events.length!==slots.length)
+            throw Error("incomplete tick");
+        let spent = 0n;
+        for (const [i,event] of result.events.entries()) {
+            if (!matches(event,i) || event.outcome!=="return") throw Error("wrong step");
+            spent += BigInt(event.fuel_used);
+        }
+        if (spent!==result.spent) throw Error("invalid tick charge");
+        return result;
+    }
+    const {index,event} = result;
+    if (result.committed!==false || "events" in result || !Number.isInteger(index) ||
+        index<0 || index>=slots.length || !matches(event,index) || result.key!==event.key ||
+        !["fail","trap","denied","deferred"].includes(event.outcome))
+        throw Error("invalid tick stop");
+    return {...result,status:event.outcome,reason:event.reason ?? event.error ?? event.outcome};
+}
+
 // One active approval. Every candidate gets its own Wasm instance so rejection
 // cannot overwrite the live plan. Recovery never stores or resends tick inputs.
 const multi = Symbol();
@@ -50,6 +85,7 @@ export class TypedWorker {
     cancel() {
         const op = this.#operation;
         if (!op) return;
+        op.stop ??= "cancelled";
         this.#end(op);
         op.reject?.(abort());
         op.worker?.terminate();
@@ -63,6 +99,7 @@ export class TypedWorker {
                 this.#revoked.set(item.deployment_digest,Math.max(item.generation,this.#revoked.get(item.deployment_digest) ?? 0));
         }
         this.#trusted = undefined;
+        if (this.#operation) this.#operation.stop = this.#closed ? "closed" : "revoked";
         this.cancel();
         this.#live?.worker.terminate();
         this.#live = undefined;
@@ -74,9 +111,14 @@ export class TypedWorker {
         const id = ++this.#sequence;
         const end = performance.now()+ms;
         op.worker = worker;
+        op.id = id;
+        op.end = end;
         return new Promise((resolve,reject)=>{
             const timer = setTimeout(()=>finish(timeout()),Math.ceil(ms));
+            let settled = false;
             const finish = (error,result)=>{
+                if (settled) return;
+                settled = true;
                 clearTimeout(timer);
                 worker.onmessage = worker.onerror = worker.onmessageerror = null;
                 op.reject = undefined;
@@ -86,7 +128,7 @@ export class TypedWorker {
             op.reject = finish;
             worker.onerror = worker.onmessageerror = ()=>finish(Error("worker failure"));
             worker.onmessage = ({data})=>{
-                if (this.#operation!==op || data?.id!==id) return;
+                if (settled || this.#operation!==op || data?.id!==id) return;
                 if (performance.now()>=end) return finish(timeout());
                 if (!data.result || data.failure) {
                     const error = Error(data.failure || "invalid response");
@@ -94,12 +136,13 @@ export class TypedWorker {
                         Object.assign(error,{outcome:"denied",error:4});
                     return finish(error);
                 }
-                finish(null,data.result);
+                finish(null,action==="steps" ? data : data.result);
             };
             try {
                 const message = {id,op:action,args};
                 if (action==="batch" || action==="fuelBatch" || action==="steps") worker.postMessage(message,[args.buffer]);
                 else worker.postMessage(message);
+                op.sent = true;
             }
             catch (err) { finish(err); }
         });
@@ -156,19 +199,28 @@ export class TypedWorker {
         const remaining = tickDeadline(tickTimeoutMs);
         const live = this.#live;
         if (!this.#multi || !live || live.plan!==snapshot) throw Error("stale snapshot");
+        if (signal instanceof AbortSignal && signal.aborted)
+            throw interruption("cancelled",snapshot.generation,false);
         const op = this.#begin(signal);
         try {
-            const packed = packSteps(snapshot,steps,tickFuel,maxBytes);
+            const {request,slots} = packSteps(snapshot,steps,tickFuel,maxBytes);
             const ms = Math.min(...snapshot.plans.map(p=>p.limits.deadline_ms),remaining());
-            const result = await this.#request(op,live.worker,"steps",packed,ms);
+            const reply = await this.#request(op,live.worker,"steps",request,ms);
+            const report = checkReport(reply.result,snapshot,slots,tickFuel);
             this.#check(op);
+            if (live!==this.#live || reply.id!==op.id || report.generation!==snapshot.generation)
+                throw Error("stale result");
             remaining();
-            if (result.generation!==snapshot.generation || live!==this.#live) throw Error("stale result");
-            return result;
+            if (performance.now()>=op.end) throw timeout();
+            return report;
         } catch (err) {
             if (op.worker && this.#live===live) {
                 live.worker.terminate();
                 this.#live = undefined;
+            }
+            if (op.stop || op.worker || err?.name==="TimeoutError") {
+                const status = op.stop ?? (err?.name==="TimeoutError" ? "timeout" : "worker_error");
+                throw interruption(status,snapshot.generation,op.sent===true);
             }
             throw err;
         } finally { this.#end(op); }

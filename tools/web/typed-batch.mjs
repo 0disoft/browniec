@@ -174,7 +174,9 @@ export function packSteps(snapshot,steps,tickFuel,maxBytes) {
             pos += 8;
         }
     }
-    return {generation:snapshot.generation,buffer,count,tickFuel};
+    // Retain only slot identities for publication checks after transfer.
+    return {request:{generation:snapshot.generation,buffer,count,tickFuel},
+        slots:Uint8Array.from(staged,step=>step.slot)};
 }
 
 export function executeSteps(snapshot,{generation,buffer,count,tickFuel},engines,maxBytes) {

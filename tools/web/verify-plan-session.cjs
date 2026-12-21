@@ -38,6 +38,8 @@ async function verifyPlanSession({move,damage,ledger,cases,probe=false}) {
             check(result.committed===complete && bytes===72,"publication");
             if (!complete) check(!result.events && result.index===index && result.key===steps[index].key &&
                 (events.length || result.event.outcome==="deferred"),"stop");
+            if (!complete) check(result.status===result.event.outcome &&
+                result.reason===(result.status==="trap" ? 6 : "deferred"),"stop reason");
             const actual = complete ? result.events : [result.event];
             check(actual.length===(complete ? steps.length : 1),"event count");
             actual.forEach((event,i)=>{
@@ -85,3 +87,141 @@ async function verifyPlanSession({move,damage,ledger,cases,probe=false}) {
     }
 }
 module.exports = {verifyPlanSession};
+
+// Intercept real replies at the boundary between delivery and publication.
+async function verifyRecovery({move,damage,gate=false}) {
+    const {TypedPlanSession} = await import("./brownie.mjs");
+    const check = (ok,label)=>{ if (!ok) throw Error("recovery: "+label); };
+    const session = new TypedPlanSession();
+    const plans = [{key:"move",bundle:move},{key:"damage",bundle:damage}];
+    const approval = {generation:1,plans};
+    const steps = [{key:"move",args:[10,-3]},{key:"damage",args:[80,12]}];
+    const options = {tickTimeoutMs:2000,tickFuel:10n};
+    const Native = window.Worker;
+    let now = 0, requests = 0, preparations = 0, onReply, onStep;
+    window.Worker = class extends Native {
+        constructor(...args) {
+            super(...args);
+            this.addEventListener("message",e=>{
+                if (e.data.firstStep && onStep) onStep();
+                if (!e.data.result?.events || !onReply) return;
+                e.stopImmediatePropagation();
+                const hook = onReply;
+                onReply = undefined;
+                hook(this.onmessage,e.data,this);
+            });
+        }
+        postMessage(message,...rest) {
+            if (message.op==="steps") requests++;
+            if (message.op==="prepareSession") preparations++;
+            super.postMessage(message,...rest);
+        }
+    };
+    async function rejected(task) {
+        try { await task; } catch (err) { return err; }
+        throw Error("unexpected success");
+    }
+    async function interrupted(task,status,unknown=true) {
+        const err = await rejected(task);
+        const r = err.report;
+        check(err.name===(status==="timeout" ? "TimeoutError" :
+            status==="worker_error" ? "Error" : "AbortError"),"exception "+status);
+        check(r && r.committed===false && r.generation===1 && r.status===status &&
+            r.reason===status && r.index===null && r.key===null && r.unknown===unknown &&
+            r.spent===(unknown ? null : 0n) && !("events" in r) && !("event" in r),"report "+status);
+    }
+    let active;
+    const tick = (opts={})=>session.tick(active,steps,{...options,...opts});
+    async function recover() {
+        check(!session.snapshot,"discard interrupted Worker");
+        const before = requests, old = active;
+        active = await session.recover();
+        check(active!==old && requests===before,"replay");
+        await rejected(session.tick(old,steps,options));
+    }
+    try {
+        active = await session.prepare(approval);
+        if (gate) {
+            const controller = new AbortController();
+            let paused = false;
+            onStep = ()=>{
+                paused = true;
+                controller.abort();
+            };
+            await interrupted(tick({signal:controller.signal}),"cancelled");
+            check(paused && requests===1 && !session.snapshot,"abort after first step");
+            await recover();
+            check(requests===1 && preparations===2,"no replay after first step");
+            return true;
+        }
+        await interrupted(tick({signal:AbortSignal.abort()}),"cancelled",false);
+        check(!requests && session.snapshot===active,"early abort");
+        Object.defineProperty(performance,"now",{configurable:true,value:()=>now});
+        const slow = {get key(){ now+=2100; return "move"; },args:[10,-3]};
+        await interrupted(session.tick(active,[slow],options),"timeout",false);
+        check(!requests && session.snapshot===active,"staging timeout");
+        const stopped = await tick({tickFuel:9n});
+        check(stopped.status==="deferred" && stopped.reason==="deferred" && stopped.index===1 &&
+            stopped.key==="damage" && stopped.spent===5n && !stopped.unknown && !stopped.events,"known stop");
+        const invalid = structuredClone(approval);
+        invalid.plans[1].bundle.source+=" ";
+        await rejected(session.prepare(invalid));
+        check(active===session.snapshot,"replacement rollback");
+        let late;
+        onReply = (deliver,data)=>{
+            late = ()=>deliver({data});
+            session.cancel();
+        };
+        const pending = tick();
+        check((await rejected(session.prepare(approval))).message==="busy","replacement lock");
+        await interrupted(pending,"cancelled");
+        await recover();
+        const fresh = session.tick(active,[{key:"damage",args:[99,3]}],options);
+        late();
+        const result = await fresh;
+        check(result.events.length===1 && result.events[0].value===96,"late response");
+        onReply = (deliver,data)=>{
+            deliver({data});
+            session.cancel();
+        };
+        await interrupted(tick(),"cancelled");
+        await recover();
+        for (const [limit,elapsed] of [[2000,1000],[500,500]]) {
+            // Ack before expiry, then cross the plan or total deadline before publication.
+            onReply = (deliver,data)=>{ deliver({data}); now+=elapsed; };
+            await interrupted(tick({tickTimeoutMs:limit}),"timeout");
+            await recover();
+        }
+        for (const corrupt of [data=>data.id++,data=>data.result.generation++,
+            data=>data.result.events.reverse(),data=>data.result.events.pop(),
+            data=>data.result.events[0].generation++]) {
+            onReply = (deliver,data)=>{ deliver({data}); corrupt(data); };
+            await interrupted(tick(),"worker_error");
+            await recover();
+        }
+        // Exercise the actual timer separately by withholding a completed reply.
+        onReply = ()=>{};
+        await interrupted(tick({tickTimeoutMs:100}),"timeout");
+        onReply = undefined;
+        await recover();
+        onReply = (_,__,worker)=>worker.dispatchEvent(new Event("error"));
+        await interrupted(tick(),"worker_error");
+        await recover();
+        const closing = new TypedPlanSession();
+        const handle = await closing.prepare(approval);
+        onReply = ()=>closing.close();
+        await interrupted(closing.tick(handle,steps,options),"closed");
+        await rejected(closing.recover());
+        await rejected(closing.prepare(approval));
+        onReply = ()=>session.revoke();
+        await interrupted(tick(),"revoked");
+        await rejected(session.recover());
+        return {requests,preparations};
+    } finally {
+        session.close();
+        delete performance.now;
+        window.Worker = Native;
+    }
+}
+
+module.exports.verifyRecovery = verifyRecovery;
