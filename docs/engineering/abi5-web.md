@@ -1,10 +1,34 @@
-# Brownie C 3.38.0 experimental browser SDK
+# Brownie C 3.39.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.39 · Selected movement tick replay
+
+Import `movementCase` and `movementSources` from `movement-replay.mjs`.
+Call the helper only for selected ticks after settlement. Supply the
+original operation modes and budget. It returns two JSON objects for the
+Linux CLI and performs no storage or retries.
+
+```js
+const {tick,observed} = movementCase(["r0","r1"],modes,budget,report,positions);
+```
+
+Use the committed positions only for successful ticks. For a timeout,
+pass the caught TimeoutError instead of the report. Confirmed spending
+is then zero with unknown additional consumption. For a failed rule
+only the stopping error is retained. Keep inputs separately under the
+references r0 and r1 as objects with x and dx. Dependent rows take x
+from the preceding result. Use the exact add and sub strings exported
+by movementSources (including newlines) to prepare reviewed Linux
+plans in active/add and active/sub with five Fuel. Record with
+`brownie tick-record tick.json active --observed observed.json`.
+The approval generation belongs to the supplied Linux snapshot. Worker
+instance handles are local and never become offline authorizations.
+See the Linux SDK guide for tick-replay and candidate comparisons.
 
 ## 3.38 · One Worker request per movement tick
 

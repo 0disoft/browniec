@@ -1145,7 +1145,7 @@ def prepare(lib, im, d, dep, args):
     }
 
 
-def prepared(lib, api, stack, folder, execute_rules, strict):
+def prepared(lib, api, stack, folder, execute_rules, strict, *, approval_proof=False):
     im, d, dep = compile_rule(api, stack, folder / "project.json")
     require(load(folder / "deployment.json") == dep, "stale deployment")
     run = load(folder / "run.json")
@@ -1161,7 +1161,8 @@ def prepared(lib, api, stack, folder, execute_rules, strict):
         reviewed = False
     validate_policy(d, dep, policy, run)
     ranges = scalar_ranges(policy["ranges"], dep) if "ranges" in policy else None
-    proof = analyze(lib, im, d, run["limits"]["input_bytes"], ranges)
+    bound = policy if approval_proof else run
+    proof = analyze(lib, im, d, bound["limits"]["input_bytes"], ranges)
     summary = {
         "program_digest": dep["program_digest"],
         "deployment_digest": identity(dep),
@@ -1377,7 +1378,41 @@ def compare_corpus(api, left, right, args, encode):
     }
 
 
+def replay_command(lib, api, stack, args):
+    import tick_replay
+
+    def document(path):
+        obj = json.loads(read(path, 8 * 1024 * 1024).decode(), object_pairs_hook=unique)
+        require(type(obj) is dict, "expected tick JSON object")
+        return obj
+
+    def resolve(folder):
+        require(not folder.is_symlink(), "expected prepared directory")
+        meta, _, job = prepared(lib, api, stack, folder, True, True, approval_proof=True)
+        require(meta["fuel_upper"] is not None, "tick requires a proven bound")
+        meta["generation"] = str(meta["generation"])
+        return meta, job
+
+    def run(job, cap, row):
+        plan, limits, dep = job
+        if dep["inputs"] and dep["inputs"][0]["type"] == "bytes":
+            fields(row, "hex")
+            require(type(row["hex"]) is str and len(row["hex"]) <= CAPS["input_bytes"] * 2
+                    and len(row["hex"]) % 2 == 0 and re.fullmatch(r"[0-9A-Fa-f]*", row["hex"]), "expected hex bytes")
+            data = bytes.fromhex(row["hex"])
+        else:
+            data = scalar_row(dep["inputs"], row)
+        grant = Limits(cap, limits.deadline_ms, limits.input_bytes)
+        result = Result()
+        status = api.execute(plan, c.byref(grant), data, len(data), c.byref(result))
+        return status, None if status else describe_result(result, dep)
+
+    return tick_replay.process(args, document, resolve, run, identity, BATCH_MAX)
+
+
 def invoke(lib, api, stack, args):
+    if args.command in ("tick-record", "tick-replay"):
+        return replay_command(lib, api, stack, args)
     if args.command in ("diff", "compare"):
         return compare_prepared(lib, api, stack, args)
     if args.command == "init":
@@ -1505,6 +1540,15 @@ def main():
         )
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    for action in ("tick-record", "tick-replay"):
+        tick = commands.add_parser(action, help="record or compare a selected offline tick")
+        tick.add_argument("case", type=Path)
+        tick.add_argument("active", type=Path)
+        tick.add_argument("--inputs", type=Path)
+        if action == "tick-record":
+            tick.add_argument("--observed", type=Path)
+        else:
+            tick.add_argument("candidate", type=Path)
     for action in ("diff", "compare"):
         pair = commands.add_parser(action)
         pair.add_argument("old", type=Path)

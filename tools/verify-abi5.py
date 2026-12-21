@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import jsonschema
 from referencing import Registry, Resource
+from verify_tick_replay import verify_tick_replay
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -377,7 +378,7 @@ def exercise(sdk, work):
         proc = subprocess.run(
             [sdk / "bin/brownie", "compare", *folders, "--corpus", path,
              "--format", fmt, "--max-differences", str(limit), "--strict-contract"],
-            cwd=work, capture_output=True, text=True, timeout=20,
+            cwd=work, capture_output=True, text=True, timeout=20, check=False,
         )
         assert proc.returncode == rc, (proc.returncode, proc.stderr)
         result = json.loads(proc.stdout)["corpus"]
@@ -499,8 +500,8 @@ def exercise(sdk, work):
         b"rule f(): i32 { for i\nin 0..2 {}\nreturn 0 }",
         b"rule f(): i32 { while false limit // stop\r\n1 {}\nreturn 0 }",
         b"rule f(): i32 { while false\nlimit 1 {}\nreturn 0 }",
-        b"fn g(): maybe[i32] { return some(1) }\n"
-        b"rule f(): i32 { match g\n() { some(y) { return y } none { return 0 } } }",
+        (b"fn g(): maybe[i32] { return some(1) }\n"
+         b"rule f(): i32 { match g\n() { some(y) { return y } none { return 0 } } }"),
     ):
         diag = issue(source)
         assert diag["code"] == "E0002"
@@ -1095,7 +1096,7 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         proc = subprocess.run(
             [sdk / "bin/brownie", "pipeline", "guarded.json", "--input", chain_frames,
              "--stream", "--batch-size", str(capacity)],
-            cwd=work, capture_output=True, text=True, timeout=10,
+            cwd=work, capture_output=True, text=True, timeout=10, check=False,
         )
         assert proc.returncode == (2 if suffix else 0), proc.stderr
         assert [json.loads(line) for line in proc.stdout.splitlines()] == expected
@@ -1427,6 +1428,7 @@ def main():
             check=True,
         )
         exercise(sdk, work)
+        verify_tick_replay(sdk)
 
 
 if __name__ == "__main__":

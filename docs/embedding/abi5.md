@@ -1,4 +1,4 @@
-# Brownie C 3.38.0 rule SDK
+# Brownie C 3.39.0 rule SDK
 
 The experimental web companion is built separately on Ubuntu with
 `python3 -B tools/web/build.py` after the native SDK. It supports trusted
@@ -1654,3 +1654,57 @@ Strict comparison adds Fuel, source byte offset, completed count, commit decisio
 and generation transition. Local handle numbers can differ. Each replacement must
 invalidate the old plan. Unsupported profiles are listed separately.
 The verifier fails on strict differences. CLI compare and shadow decisions are unchanged.
+
+## Offline tick replay in 3.39
+
+Use the Linux CLI on trusted local cases. A plan key identifies a prepared
+subdirectory of each root, with reviewed policy.json and a proven bound.
+Never pass a draft as approval. Select a case explicitly. Nothing in the
+live engine, telemetry or shadow comparison records or promotes candidates.
+
+```json
+{"schema":"brownie.tick/1","fuel":"10","steps":[
+  {"plan":"add","input":"a","cap":5,"previous":null},
+  {"plan":"sub","input":"b","cap":5,"previous":"x"}
+]}
+```
+
+Here both rules take x and dx. The separate inputs.json can contain
+`{"a":{"x":10,"dx":3},"b":{"dx":2}}`. A non-null previous field takes
+the preceding staged return value. For a bytes argument use an object
+such as `{"hex":"4642010089"}`. Use exact JSON integers for scalar inputs.
+Input keys are opaque references. Each case supports 1–4096 steps and
+up to 256 plans. Case and input documents are limited to 8 MiB each.
+
+```sh
+brownie tick-record tick.json active --observed observed.json > case.json
+brownie tick-replay case.json active candidate --inputs inputs.json
+```
+
+The first command binds a trusted host report to the supplied active
+plans without running the tick. Supply the exact plan snapshots used by
+the host. For a new offline baseline, replace --observed observed.json
+with --inputs inputs.json to execute once and bind the selected input digest.
+Store stdout privately. It includes approval metadata, reference names,
+output values on commit and diagnostics. Outputs can disclose input data.
+No input payload is included. Use fresh output paths.
+
+Example observed report for a budget stop after one successful row:
+
+```json
+{"stop":"deferred","index":1,"spent":5,"unknown":false,"committed":false,
+ "error":0,"reason":null,"offset":null,"values":[]}
+```
+
+Index is zero-based, or the step count for complete. Use decimal strings
+for total Fuel, recorded generation and integer outputs. Boolean outputs
+stay boolean. Steps use unsigned 32-bit caps. A fail or trap preserves the
+guest code and byte offset. A host failure records status and whether
+additional Fuel is unknown. A deadline can have a null index. It is an
+observation only. The verifier never attempts to reproduce wall time.
+
+Replay checks active metadata and observation before running the candidate.
+Missing inputs, changed inputs and incomparable cases are distinct from
+an equal result. Compare the first stopping stage, output values, failure,
+source location and confirmed Fuel. Execution is sequential and in memory.
+It does not recreate concurrent host state, external effects or Worker timing.

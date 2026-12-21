@@ -15,7 +15,7 @@ const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
 const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","deadline.mjs"];
-const files = new Set([...runtime,"movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
+const files = new Set([...runtime,"movement-replay.mjs","movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
 for (const name of [...files,"move_x_v1.brc","libbrownie_move.a"]) {
     if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
@@ -486,6 +486,55 @@ async function verifyTyped({checkout,ledger}) {
     }
 }
 
+async function captureMovementCases() {
+    const {createMovement} = await import("./brownie.mjs");
+    const {movementCase,movementSources} = await import("./movement-replay.mjs");
+    const game = await createMovement({worker:true,singleWorker:true});
+    const modes = Uint8Array.of(0,1,2);
+    const refs = ["r0","r1","r2"];
+    const cases = [];
+    try {
+        for (const [budget,last] of [[15,1],[15,2147483647],[14,1]]) {
+            const positions = Int32Array.of(10,20,30);
+            const report = await game.advance(positions,Int32Array.of(-3,2,last),modes,budget);
+            cases.push(movementCase(refs,modes,budget,report,positions));
+        }
+        cases.push(movementCase(refs,modes,15,new DOMException("expired","TimeoutError")));
+    } finally { game.close(); }
+    return {cases,movementSources};
+}
+
+function replayMovementCases({cases,movementSources}) {
+    const cwd = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-replay-"));
+    function call(...args) {
+        return JSON.parse(execFileSync(sdk+"/bin/brownie",args,{cwd,timeout:10000}));
+    }
+    function save(name,obj) { fs.writeFileSync(path.join(cwd,name),JSON.stringify(obj)); }
+    try {
+        for (const [key,src] of Object.entries(movementSources)) {
+            fs.writeFileSync(path.join(cwd,key+".brc"),src);
+            call("prepare",key+".brc","--output",key,"--fuel","5","--require-proof");
+            const {policy} = JSON.parse(fs.readFileSync(path.join(cwd,key,"policy.draft.json")));
+            assert.deepEqual(policy.capabilities,[]);
+            assert.equal(policy.limits.fuel,5);
+            save(key+"/policy.json",policy);
+        }
+        assert.deepEqual(cases.map(c=>c.observed.stop),["complete","trap","deferred","deadline"]);
+        for (const {tick,observed} of cases) {
+            save("tick.json",tick);
+            save("host.json",observed);
+            const record = call("tick-record","tick.json",".","--observed","host.json");
+            assert.equal(record.input_digest,null);
+            save("case.json",record);
+            save("inputs.json",{r0:{x:10,dx:-3},r1:{x:20,dx:2},r2:{dx:observed.stop==="trap" ? 2147483647 : 1}});
+            const result = call("tick-replay","case.json",".",".","--inputs","inputs.json");
+            const expected = {complete:"equal",trap:"equal",deferred:"budget_deferred",deadline:"observed_deadline"};
+            assert.equal(result.classification,expected[observed.stop],JSON.stringify(result));
+            assert.equal(result.reproduced,observed.stop!=="deadline");
+        }
+    } finally { fs.rmSync(cwd,{recursive:true,force:true}); }
+}
+
 async function main() {
     const {bits,events:expected} = nativeEvents();
     await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
@@ -512,6 +561,7 @@ async function main() {
             return;
         }
         const singleWorker = await page.evaluate(verifySingleWorker);
+        replayMovementCases(await page.evaluate(captureMovementCases));
         await page.evaluate(verifyTyped,{checkout:approvalFixture("checkout",7),
             ledger:approvalFixture("ledger",9,"--input-bytes","261")});
         const result = await page.evaluate(verify,{source,bits64:bits});

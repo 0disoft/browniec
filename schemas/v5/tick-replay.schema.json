@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Brownie offline tick record",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "tick", "observed", "plans", "input_digest"],
+  "properties": {
+    "schema": {"const": "brownie.tick-replay/1"},
+    "tick": {"$ref": "#/$defs/tick"},
+    "observed": {"$ref": "#/$defs/observation"},
+    "input_digest": {"anyOf": [{"type": "null"}, {"$ref": "#/$defs/digest"}]},
+    "plans": {
+      "type": "object", "minProperties": 1, "maxProperties": 256,
+      "propertyNames": {"$ref": "#/$defs/ref"},
+      "additionalProperties": {
+        "type": "object",
+        "required": ["program_digest", "deployment_digest", "generation", "approval_limits", "run_limits", "inputs", "output", "fuel_upper", "reviewed"],
+        "properties": {
+          "program_digest": {"$ref": "#/$defs/digest"},
+          "deployment_digest": {"$ref": "#/$defs/digest"},
+          "generation": {"type": "string", "pattern": "^[1-9][0-9]{0,19}$"},
+          "reviewed": {"const": true},
+          "fuel_upper": {"type": "integer", "minimum": 1},
+          "approval_limits": {"$ref": "#/$defs/limits"},
+          "run_limits": {"$ref": "#/$defs/limits"},
+          "inputs": {"type": "array"},
+          "output": {"type": "string"}
+        }
+      }
+    }
+  },
+  "$defs": {
+    "ref": {"type": "string", "pattern": "^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,95}$"},
+    "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "limits": {
+      "type": "object", "additionalProperties": false,
+      "required": ["fuel", "deadline_ms", "input_bytes"],
+      "properties": {
+        "fuel": {"type": "integer", "minimum": 1, "maximum": 16000000},
+        "deadline_ms": {"type": "integer", "minimum": 1, "maximum": 60000},
+        "input_bytes": {"type": "integer", "minimum": 0, "maximum": 1048576}
+      }
+    },
+    "tick": {
+      "type": "object", "additionalProperties": false,
+      "required": ["schema", "fuel", "steps"],
+      "properties": {
+        "schema": {"const": "brownie.tick/1"},
+        "fuel": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
+        "steps": {
+          "type": "array", "minItems": 1, "maxItems": 4096,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["plan", "input", "cap", "previous"],
+            "properties": {
+              "plan": {"$ref": "#/$defs/ref"},
+              "input": {"$ref": "#/$defs/ref"},
+              "cap": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+              "previous": {"type": ["null", "string"], "pattern": "^[a-zA-Z_][a-zA-Z_0-9]{0,63}$"}
+            }
+          }
+        }
+      }
+    },
+    "observation": {
+      "type": "object", "additionalProperties": false,
+      "required": ["stop", "index", "spent", "unknown", "committed", "error", "reason", "offset", "values"],
+      "properties": {
+        "stop": {"enum": ["complete", "deferred", "fail", "trap", "host", "deadline"]},
+        "index": {"type": ["integer", "null"], "minimum": 0, "maximum": 4096},
+        "spent": {"type": "integer", "minimum": 0},
+        "unknown": {"type": "boolean"},
+        "committed": {"type": "boolean"},
+        "error": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "reason": {"type": ["string", "null"], "minLength": 1, "maxLength": 64},
+        "offset": {"type": ["integer", "null"], "minimum": 0, "maximum": 65536},
+        "values": {
+          "type": "array", "maxItems": 4096,
+          "items": {"type": ["boolean", "string"], "pattern": "^(0|-?[1-9][0-9]{0,19})$"}
+        }
+      }
+    }
+  }
+}

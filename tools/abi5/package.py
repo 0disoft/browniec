@@ -10,6 +10,7 @@ def package(sdk):
     shutil.copy(ROOT / "include/brownie_engine_v1.h", sdk / "include")
     (sdk / "bin").mkdir()
     shutil.copy(ROOT / "tools/abi5/cli.py", sdk / "bin/brownie")
+    shutil.copy(ROOT / "tools/abi5/tick_replay.py", sdk / "bin")
     shutil.copytree(ROOT / "examples/v3", sdk / "examples")
     shutil.copytree(ROOT / "schemas/v4", sdk / "schemas/v4")
     shutil.copytree(ROOT / "schemas/v5", sdk / "schemas/v5")
