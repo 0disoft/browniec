@@ -18,14 +18,14 @@ cd browniec
 
 ### 前置条件
 
-1. **锁定的 Linux Fairy C `v3.19.0` (Linux 候选版, Git + Go 1.27.1)**：位于 `build/toolchain`（配置见 `toolchain.json`）。
+1. **锁定的 Linux Fairy C `v3.19.0`**：位于 `build/toolchain`（配置见 `toolchain.json`）。
 2. **Python 3.10+**（`python3`）：用于运行 SDK 构建与验证脚本。
 3. **GCC、Cargo 以及 Python `jsonschema` / `referencing`**：运行完整 SDK 验证套件时需要。
 
 ### 构建与验证
 
 ```sh
-python3 -B tools/setup-toolchain.py --from-source
+python3 -B tools/setup-toolchain.py --from-release
 python3 -B tools/build-abi5.py
 ./brownie check examples/v3/checkout.brc
 ./brownie limits --json

@@ -18,14 +18,14 @@ cd browniec
 
 ### 필요한 도구
 
-1. **고정된 Linux Fairy C `v3.19.0` (리눅스 후보판, Git + Go 1.27.1)** (`toolchain.json` 기준, `build/toolchain` 경로)
+1. **고정된 Linux Fairy C `v3.19.0`** (`toolchain.json` 기준, `build/toolchain` 경로)
 2. **Python 3.10+** (`python3`): SDK 빌드 및 검증 스크립트 실행용
 3. **GCC, Cargo, Python `jsonschema` / `referencing`**: 전체 SDK 검증 스크립트 실행 시 필요
 
 ### 빌드와 확인
 
 ```sh
-python3 -B tools/setup-toolchain.py --from-source
+python3 -B tools/setup-toolchain.py --from-release
 python3 -B tools/build-abi5.py
 ./brownie check examples/v3/checkout.brc
 ./brownie limits --json

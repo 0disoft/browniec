@@ -91,7 +91,7 @@ def load_config(root):
     archive = config['platforms'][target].get('releaseArchive')
     if archive:
         suffix = 'zip' if target.startswith('windows/') else 'tar.gz'
-        if (not isinstance(archive.get('candidate', False), bool) or tag is None or not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', compiler.get('bundledSdkVersion', ''))
+        if (tag is None or not re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+', compiler.get('bundledSdkVersion', ''))
                 or not re.fullmatch(r'[a-z0-9][a-z0-9-]*[.]' + re.escape(suffix), archive['name'])
                 or not re.fullmatch('[0-9a-f]{64}', archive['sha256'])):
             raise SetupError('Invalid release archive identity.')
@@ -195,10 +195,6 @@ def build_source(config, root, scratch, target, source_repository=None):
         raise SetupError(f"Source bootstrap requires {config['bootstrap']['goVersion']}; install it separately or supply --compiler-file.")
     tag = config['compiler'].get('tag')
     local_tag = config['bootstrap'].get('localVersionTag', False)
-    # An unpublished candidate has a release identity but no public Git tag.
-    # Fetch the exact revision and the module base tag, then check the binary digest.
-    if config['platforms'][target].get('releaseArchive', {}).get('candidate'):
-        tag = None
     if source_repository:
         source = Path(source_repository).resolve()
         if not source.is_dir():
@@ -438,8 +434,7 @@ def setup(root, compiler_file=None, source_repository=None, from_source=False, f
                 mode = 'file'
                 candidate = scratch / config['platforms'][target]['executable']
                 shutil.copyfile(Path(compiler_file).resolve(), candidate)
-            elif from_release or ('releaseArchive' in entry and not entry['releaseArchive'].get('candidate')
-                                  and not (from_source or source_repository)):
+            elif from_release or ('releaseArchive' in entry and not (from_source or source_repository)):
                 if 'releaseArchive' not in entry:
                     raise SetupError('No pinned compiler release for this host.')
                 mode = 'release'

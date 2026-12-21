@@ -12,7 +12,7 @@ Brownie C (`.brc`) is an embedded rule and byte-transformation language with a b
 
 ## Current Release: Brownie C 3.30.0 (ABI 5)
 
-The current development line is the Linux AMD64 **Brownie C 3.30.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **`v3.19.0`** ([candidate](docs/engineering/toolchain-setup.md#linux-amd64)) toolchain (`toolchain.json`).
+The current development line is the Linux AMD64 **Brownie C 3.30.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** toolchain (`toolchain.json`).
 
 - [Experimental browser SDK (3.28–3.30), Worker recovery and ordered batches](docs/engineering/abi5-web.md)
 - [Fixed-width arithmetic and Fuel (3.27)](docs/embedding/abi5.md#fixed-width-arithmetic-and-fuel-in-327) preserve 64-bit values and proof bounds independently of index width.

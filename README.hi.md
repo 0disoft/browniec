@@ -12,7 +12,7 @@ Brownie C (`.brc`) Fairy C में कार्यान्वित एक �
 
 ## वर्तमान संस्करण: Brownie C 3.30.0 (ABI 5)
 
-वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.30.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **`v3.19.0`** ([रिलीज़ कैंडिडेट](docs/engineering/toolchain-setup.md#linux-amd64)) टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
+वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.30.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
 
 - [प्रायोगिक ब्राउज़र SDK (3.28–3.30), Worker पुनर्प्राप्ति और क्रमबद्ध बैच](docs/engineering/abi5-web.md)
 - **नियम रूट और परिनियोजन तुलना (3.14)**: नियम स्नैपशॉट को स्टेज, प्रकाशित और पुनः अनुमोदित रोलबैक करें, तथा तैयार परिनियोजन पर `diff` / `compare` चलाएँ ([विवरण](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).

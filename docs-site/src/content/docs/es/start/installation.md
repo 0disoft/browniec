@@ -18,14 +18,14 @@ cd browniec
 
 ### Requisitos previos
 
-1. **Fairy C `v3.19.0` (versión candidata para Linux, Git + Go 1.27.1) fijado para Linux** en `build/toolchain` (configurado en `toolchain.json`).
+1. **Fairy C `v3.19.0` fijado para Linux** en `build/toolchain` (configurado en `toolchain.json`).
 2. **Python 3.10+** (`python3`) para ejecutar los scripts de compilación y verificación del SDK.
 3. **GCC, Cargo y `jsonschema` / `referencing` en Python** para ejecutar la verificación completa del SDK.
 
 ### Compilación y verificación
 
 ```sh
-python3 -B tools/setup-toolchain.py --from-source
+python3 -B tools/setup-toolchain.py --from-release
 python3 -B tools/build-abi5.py
 ./brownie check examples/v3/checkout.brc
 ./brownie limits --json

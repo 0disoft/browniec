@@ -10,7 +10,7 @@ This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
 
 Use the Brownie repository with the adjacent Fairy C Git repository at
 the path in toolchain.json. Its object database must contain the Linux
-v3.19.0 candidate commit eb1c8ad86204201e0d34cfa7b3fdfc27e534012d.
+v3.19.0 release commit eb1c8ad86204201e0d34cfa7b3fdfc27e534012d.
 Use the normal native SDK prerequisites, Git, tar, Go 1.27.1, emcc and
 emar 3.1.69, Node.js 26, Chrome and Playwright (resolvable by Node).
 Run from the Brownie root.

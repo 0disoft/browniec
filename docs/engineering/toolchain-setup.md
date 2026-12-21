@@ -2,7 +2,7 @@
 
 ## Linux AMD64
 
-The current source uses the [Fairy C v3.19.0 Linux GNU AMD64 candidate](https://github.com/0disoft/fairyc/commit/eb1c8ad86204201e0d34cfa7b3fdfc27e534012d),
+The current source uses the [Fairy C v3.19.0 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v3.19.0),
 revision `eb1c8ad86204201e0d34cfa7b3fdfc27e534012d`. The Linux compiler and
 bootstrap recipe in `toolchain.json` override the historical Windows defaults.
 Brownie manifests select language 21, standard library 2.0.0 and runtime
@@ -27,22 +27,20 @@ builds both build and run variants. On a cold cache, if partition compilation
 reaches the command's time limit, rerun the same lock command to reuse
 completed partitions. Keep the resulting native checks enabled for builds.
 
-### v3.19.0 Linux candidate
+### v3.19.0 Linux release
 
-The candidate reports `v3.19.0` via `--release-version` and
+The release reports `v3.19.0` via `--release-version` and
 `v1.29.3-0.20261221075110-eb1c8ad86204` as its Go module version.
 The Linux archive SHA-256 is
 `2577f80878598f2d8c316897618106792f71e4de36531a609ec603c7fff1319f`.
 The compiler SHA-256 is
 `4cd1bc6a5ec3e43d0cc3e67d2cc375e5f3cade145d0ee4148ef1b1be74c08af5`.
 
-The candidate predates a public release tag. On a fresh installation
-setup builds the pinned commit with Git and Go 1.27.1, exposing only
-the `v1.29.2` module base tag. Use `--from-source` to replace an existing
-installation or `--compiler-file /path/to/fairyc` for a verified binary.
-Reserve `--from-release` for published artifacts. Recheck the revision
-and both hashes before switching to a public release of the same version.
-Windows keeps its previous compiler.
+The public tag, archive and binary match the previously tested candidate.
+Fresh installations download the release by default. Use `--from-release`
+to reinstall. For `--from-source`, setup verifies the release tag against
+the pinned revision and exposes only the `v1.29.2` module base tag to
+Go 1.27.1 in the isolated checkout. Windows keeps its previous compiler.
 
 Ubuntu AMD64 verification on 2026-12-21 covered 17 provisioning cases
 and three installation failure cases. Go 1.27.1 reproduced the candidate

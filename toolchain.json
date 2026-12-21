@@ -43,7 +43,6 @@
       "verification": "native-verified",
       "releaseArchive": {
         "name": "fairyc-linux-amd64-candidate.tar.gz",
-        "candidate": true,
         "sha256": "2577f80878598f2d8c316897618106792f71e4de36531a609ec603c7fff1319f"
       },
       "compiler": {

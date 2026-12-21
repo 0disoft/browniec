@@ -12,7 +12,7 @@ Brownie C(`.brc`)는 Fairy C로 구현된 제한된 바이트코드 VM과 임베
 
 ## 최신 버전: Brownie C 3.30.0 (ABI 5)
 
-현재 개발 라인은 Linux AMD64용 **Brownie C 3.30.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **`v3.19.0`** ([후보판](docs/engineering/toolchain-setup.md#linux-amd64)) 툴체인(`toolchain.json`)으로 빌드합니다.
+현재 개발 라인은 Linux AMD64용 **Brownie C 3.30.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** 툴체인(`toolchain.json`)으로 빌드합니다.
 
 - [실험용 브라우저 SDK(3.28~3.30)와 Worker 복구 및 순서 보장 일괄 실행](docs/engineering/abi5-web.md)
 - [고정폭 연산과 Fuel 분석(3.27)](docs/embedding/abi5.md#fixed-width-arithmetic-and-fuel-in-327)은 주소 폭과 독립적으로 64비트 값과 구간 끝점을 유지합니다.

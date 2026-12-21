@@ -12,7 +12,7 @@ Brownie C（`.brc`）是一门使用 Fairy C 实现的嵌入式规则与字节�
 
 ## 当前版本：Brownie C 3.30.0（ABI 5）
 
-当前开发主线是面向 Linux AMD64 的 **Brownie C 3.30.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **`v3.19.0`** ([候选版](docs/engineering/toolchain-setup.md#linux-amd64)) 工具链（`toolchain.json`）构建。
+当前开发主线是面向 Linux AMD64 的 **Brownie C 3.30.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** 工具链（`toolchain.json`）构建。
 
 - [实验性浏览器 SDK（3.28–3.30）、Worker 恢复与有序批处理](docs/engineering/abi5-web.md)
 - **规则路由与部署对比（3.14）**：支持规则快照的暂存、发布与重新审批回滚，并可对准备目录执行 `diff` / `compare`（[详情](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)）。

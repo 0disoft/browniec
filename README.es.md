@@ -12,7 +12,7 @@ Brownie C (`.brc`) es un lenguaje embebido de reglas y transformación de bytes 
 
 ## Versión actual: Brownie C 3.30.0 (ABI 5)
 
-La línea de desarrollo actual es el **SDK de reglas Brownie C 3.30.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **`v3.19.0`** ([versión candidata](docs/engineering/toolchain-setup.md#linux-amd64)) para Linux (`toolchain.json`).
+La línea de desarrollo actual es el **SDK de reglas Brownie C 3.30.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **[`v3.19.0`](https://github.com/0disoft/fairyc/releases/tag/v3.19.0)** para Linux (`toolchain.json`).
 
 - [SDK experimental para navegadores (3.28–3.30), recuperación de Workers y lotes ordenados](docs/engineering/abi5-web.md)
 - **Rutas de reglas y comparación de despliegues (3.14)**: prepara, publica y revierte mediante nueva aprobación instantáneas de reglas, y ejecuta `diff` / `compare` entre despliegues preparados ([detalles](docs/embedding/abi5.md#rule-routes-and-deployment-comparison-in-314)).

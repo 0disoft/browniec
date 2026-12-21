@@ -18,14 +18,14 @@ cd browniec
 
 ### Prerequisites
 
-1. **Pinned Linux Fairy C `v3.19.0` (Linux candidate, Git + Go 1.27.1)** under `build/toolchain` (configured in `toolchain.json`).
+1. **Pinned Linux Fairy C `v3.19.0`** under `build/toolchain` (configured in `toolchain.json`).
 2. **Python 3.10+** (`python3`) to run the SDK builder and verifier.
 3. **GCC, Cargo, and Python `jsonschema` / `referencing`** when running the full SDK verifier.
 
 ### Build and Verify
 
 ```sh
-python3 -B tools/setup-toolchain.py --from-source
+python3 -B tools/setup-toolchain.py --from-release
 python3 -B tools/build-abi5.py
 ./brownie check examples/v3/checkout.brc
 ./brownie limits --json
