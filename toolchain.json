@@ -1,10 +1,10 @@
 {
   "schema": "browniec.toolchain/v2",
   "compiler": {
-    "version": "v0.39.0",
-    "revision": "f08bfdbc64378eb7de3378a2d11851bd709fa4fe",
-    "tag": "v0.39.0",
-    "bundledSdkVersion": "0.9.0"
+    "version": "v3.30.0",
+    "revision": "2359bd86574a09bbcdf7eb06ede4ccc4f3b08fbf",
+    "tag": "v3.30.0",
+    "bundledSdkVersion": "2.0.0"
   },
   "sdk": {
     "identity": "fairyc-sdk-stdlib/0",
@@ -23,32 +23,32 @@
     "buildFlags": [
       "-mod=readonly",
       "-trimpath",
-      "-ldflags=-s -w -X github.com/0disoft/fairyc/internal/releaseidentity.Version=v0.39.0"
+      "-ldflags=-s -w -X github.com/0disoft/fairyc/internal/releaseidentity.Version=v3.30.0"
     ]
   },
   "platforms": {
     "windows/amd64": {
       "executable": "fairyc.exe",
-      "sha256": "b709d8b0ab0ce399090a7f3468b95b88d0460c42bbae937ad33943b4451ec19a",
+      "sha256": "b4cee6b997b60cb2a1002593f3f0908d55a9168bc8619c006a3e7bc26572b009",
       "verification": "native-verified",
       "releaseArchive": {
         "name": "fairyc-windows-amd64-preview-candidate.zip",
-        "sha256": "cb5704eae298605754a5a0504d8d84605ec542aed52a9418953642268a2dabeb"
+        "sha256": "50ba0a3453b5f3d526a96269dda06e2efb735b4dac34931eb7272c692cdc0d7c"
       },
-      "bootstrapBaseTag": "v0.31.0"
+      "bootstrapBaseTag": "v1.29.2"
     },
     "linux/amd64": {
       "executable": "fairyc",
-      "sha256": "63cc9ffe7d32e4868dd71570ca5dc9e6a97deb240477c79502f4929726a07f07",
+      "sha256": "cd888f38697a4fcdb2036b4bb9fcc4af411915a45df8ebfa9752ac2796432099",
       "verification": "native-verified",
       "releaseArchive": {
         "name": "fairyc-linux-amd64-candidate.tar.gz",
-        "sha256": "700da8547dd4b7bf39ea70d8173ae583ee9ba532e1028270ef4c2b031e41ec52"
+        "sha256": "b9c91dc7bee32f183225390a5a2089fb5080c8c590a46dcc7c56b4be20322af8"
       },
       "compiler": {
-        "version": "v3.29.0",
-        "revision": "4c6664aa4aeeb74739e9972a7dcce832c5194582",
-        "tag": "v3.29.0",
+        "version": "v3.30.0",
+        "revision": "2359bd86574a09bbcdf7eb06ede4ccc4f3b08fbf",
+        "tag": "v3.30.0",
         "bundledSdkVersion": "2.0.0"
       },
       "bootstrap": {
@@ -57,7 +57,7 @@
         "buildFlags": [
           "-mod=readonly",
           "-trimpath",
-          "-ldflags=-s -w -X github.com/0disoft/fairyc/internal/releaseidentity.Version=v3.29.0"
+          "-ldflags=-s -w -X github.com/0disoft/fairyc/internal/releaseidentity.Version=v3.30.0"
         ]
       },
       "bootstrapBaseTag": "v1.29.2"

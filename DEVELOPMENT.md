@@ -12,8 +12,8 @@ receipts are scoped evidence, not an accumulated full-suite pass.
 
 The root `fairy.toml` builds `src/main.fy` into `build/browniec` on Linux
 AMD64. Use GCC, the system C headers and linker, and Python 3.10+.
-The Linux pin is the Fairy C v3.29.0 release with language 21 and SDK 2.0.0.
-The previous Windows compiler cannot compile this source revision.
+The Linux and Windows AMD64 pin is the Fairy C v3.30.0 release with language 21 and SDK 2.0.0.
+Windows CLI builds require a host-specific MSVC lock.
 See [toolchain setup](docs/engineering/toolchain-setup.md#linux-amd64).
 
 Run `python3 -B tools/setup-toolchain.py` for a fresh installation.

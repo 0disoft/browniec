@@ -11,7 +11,7 @@ Brownie C는 가볍고 예측 가능한 임베디드 규칙 실행을 위해 엄
 
 ## 최신 라인: Brownie C 3.50.0 (`ABI 5`)
 
-Linux AMD64 규칙 SDK는 `./brownie`, `libbrownie.so.5`, C·Rust 바인딩, JSON 스키마 파일 7개, `brownie.fuel/4` 비용 모델을 포함합니다. 고정된 Linux Fairy C `v3.29.0` 툴체인(`toolchain.json`)으로 빌드하며, 현재 제한값은 `./brownie limits --json`으로 조회할 수 있습니다.
+Linux AMD64 규칙 SDK는 `./brownie`, `libbrownie.so.5`, C·Rust 바인딩, JSON 스키마 파일 7개, `brownie.fuel/4` 비용 모델을 포함합니다. 고정된 Linux Fairy C `v3.30.0` 툴체인(`toolchain.json`)으로 빌드하며, 현재 제한값은 `./brownie limits --json`으로 조회할 수 있습니다.
 
 | 항목 | ABI 5 상한 |
 | --- | --- |
@@ -42,7 +42,7 @@ Linux AMD64 규칙 SDK는 `./brownie`, `libbrownie.so.5`, C·Rust 바인딩, JSO
 
 ## 플랫폼 및 제외 기능
 
-- **Linux AMD64**: `3.50.0` (`ABI 5`) 규칙 SDK(`libbrownie.so.5`, C·Rust 바인딩, Fairy C `v3.29.0`)의 주 대상 환경입니다. 레거시 `browniec`도 seccomp 워커 격리(`--isolated`)로 단일 소스 바이트 규칙을 실행할 수 있습니다.
+- **Linux AMD64**: `3.50.0` (`ABI 5`) 규칙 SDK(`libbrownie.so.5`, C·Rust 바인딩, Fairy C `v3.30.0`)의 주 대상 환경입니다. 레거시 `browniec`도 seccomp 워커 격리(`--isolated`)로 단일 소스 바이트 규칙을 실행할 수 있습니다.
 - **Windows 11 x64 (`MSVC`)**: 레거시 `browniec` CLI(AppContainer/Job `--isolated` 워커 포함)와 C ABI 리비전 2 SDK 패키지를 지원합니다.
 - **이전 Linux SDK**: 롤백과 기존 배포본 유지를 위해 `ABI 4` (`2.5.0`)와 `ABI 3` (`1.59.0`) 문서가 유지됩니다.
 - **영구 제외 기능**: JIT, 가비지 컬렉션, 부동소수점(`f32`/`f64`), 원시 포인터(`ptr`), 임의 C FFI, 게스트 스레드는 설계상 포함하지 않습니다.

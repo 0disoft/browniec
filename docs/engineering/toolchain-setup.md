@@ -2,16 +2,16 @@
 
 ## Linux AMD64
 
-The current source uses the [Fairy C v3.29.0 Linux GNU AMD64 release](https://github.com/0disoft/fairyc/releases/tag/v3.29.0),
-revision `4c6664aa4aeeb74739e9972a7dcce832c5194582`. The Linux compiler and
-bootstrap recipe in `toolchain.json` override the historical Windows defaults.
+Linux and Windows AMD64 use [Fairy C v3.30.0](https://github.com/0disoft/fairyc/releases/tag/v3.30.0),
+revision `2359bd86574a09bbcdf7eb06ede4ccc4f3b08fbf`. The platform entries
+in `toolchain.json` pin each archive and compiler executable separately.
 Brownie manifests select language 21, standard library 2.0.0 and runtime
 ABI 0. Fairy C's new console default (language 23 and SDK 2.2.0) uses
 different source syntax and does not apply to these workspaces.
 The archive is unsigned. Setup checks archive and executable SHA-256 values
 against the repository pins. See the [build commands](../../DEVELOPMENT.md#current-reality).
 
-[Language 21](https://github.com/0disoft/fairyc/blob/4c6664aa4aeeb74739e9972a7dcce832c5194582/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
+[Language 21](https://github.com/0disoft/fairyc/blob/2359bd86574a09bbcdf7eb06ede4ccc4f3b08fbf/docs/adr/0577-language-21-ownership-and-explicit-locks.md)
 requires explicit pointer contracts. File and directory handles pass directly
 into resources whose cleanup consumes non-null handles. The std::bytes
 initialize, append and reserve declarations mirror the SDK's `@ffi_unchecked`
@@ -26,6 +26,18 @@ against a profile-specific native digest. The compiler's native lock command
 builds both build and run variants. On a cold cache, if partition compilation
 reaches the command's time limit, rerun the same lock command to reuse
 completed partitions. Keep the resulting native checks enabled for builds.
+
+### v3.30.0 AMD64 release
+
+Both published archives matched their SHA-256 files and all nine inner
+digests, including NOTICE and LICENSE-LLVM-EXCEPTION. The tag matches the
+web candidate revision. All seven runtime inputs in the transport
+contract matched the tagged source. The private web adapter and browser
+example sources were unchanged from 3.29.0. The locked Linux CLI build
+returned 77 for the answer example. On Ubuntu AMD64,
+`fairyc prepare --all --dry-run --json` matched the source, release
+and release-run entries. Only the two untracked development profiles
+were missing. The tracked lock was unchanged.
 
 ### v3.29.0 Linux release
 
@@ -335,11 +347,20 @@ These results do not establish Windows isolation or full broker ordering coverag
 
 ## Windows release build
 
-The Windows v0.39.0 pin and the following historical records apply to the
-language 20 source before this migration. Fairy C v2.95.0 also publishes a
-Windows AMD64 archive. Brownie has only adopted the Linux archive. The
-old Windows compiler cannot consume the new manifest and lock. Updating
-the Windows pin requires separate native validation.
+Use Visual Studio 2022 17.11 or newer with x64 MSVC and the Windows SDK.
+Fairy C 3.30.0 binds the release profile to the runner's tool paths and
+dependencies. From a clean checkout, run the same steps as Windows CI.
+
+```powershell
+python -B tools/setup-toolchain.py
+python -B tools/linux_native_lock.py
+./build/toolchain/fairyc.exe build --release --locked
+```
+
+The shared helper checks the committed source graph before generating
+the host profile and verifies that other platforms' locks remain intact.
+Keep the generated MSVC entries local. The verifier fixture has different
+source files, so it prepares its own source and native locks.
 
 ### Private Windows application bindings
 

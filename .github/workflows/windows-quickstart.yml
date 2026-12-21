@@ -50,6 +50,7 @@ on:
       - 'tools/check-verifier-locations.py'
       - 'tools/runtime-engine/adapter-fixture.c'
       - 'tools/setup-toolchain.py'
+      - 'tools/linux_native_lock.py'
 
 permissions:
   contents: read
@@ -115,6 +116,10 @@ jobs:
 
       - name: Install the pinned Fairy C toolchain
         run: python -B tools/setup-toolchain.py
+
+      - name: Verify the committed source lock and prepare the runner's MSVC release profile
+        if: steps.changes.outputs.scope != 'verifier-only'
+        run: python -B tools/linux_native_lock.py
 
       - name: Build the locked Windows release
         if: steps.changes.outputs.scope != 'verifier-only'

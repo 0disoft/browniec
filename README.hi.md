@@ -25,7 +25,7 @@ Brownie C (`.brc`) से आप छूट की गणना या बाइ�
 
 यह गाइड `HEAD` पर आधारित है। प्रकाशित संस्करण के लिए टैग [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) के दस्तावेज़ देखें।
 
-वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.50.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **[`v3.29.0`](https://github.com/0disoft/fairyc/releases/tag/v3.29.0)** टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
+वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.50.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker में सीमा की नीति `i32`, `i64` और `u64` पर लागू होती है।
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust में एक टिक के भीतर कई प्लान चल सकते हैं। बीच के परिणामों में अंतर खोजें, रीप्ले के मामलों की समीक्षा करें और बदलाव से पहले नए सत्र की जाँच करें।
@@ -68,7 +68,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### त्वरित शुरुआत (ABI 5 / Linux AMD64)
 
-`build/toolchain` में पिन किए गए Fairy C `v3.29.0` टूलचेन के साथ:
+`build/toolchain` में पिन किए गए Fairy C `v3.30.0` टूलचेन के साथ:
 
 ```sh
 python3 -B tools/build-abi5.py

@@ -1,7 +1,7 @@
 {
   "target": "wasm32-unknown-emscripten",
   "emcc": "3.1.69",
-  "fairyRevision": "4c6664aa4aeeb74739e9972a7dcce832c5194582",
+  "fairyRevision": "2359bd86574a09bbcdf7eb06ede4ccc4f3b08fbf",
   "engineSHA256": "3433be4caf644c7bce88a50e51103c62ffd2669356d74b716f6ae8080be4e526",
   "language": 21,
   "sdk": "2.0.0",

@@ -11,7 +11,7 @@ Brownie C keeps strict compile and runtime boundaries on purpose so guest evalua
 
 ## Current Line: Brownie C 3.50.0 (`ABI 5`)
 
-The Linux AMD64 rule SDK ships `./brownie`, `libbrownie.so.5`, C and Rust bindings, seven JSON schema files, and the `brownie.fuel/4` cost model. It is built with the pinned Linux Fairy C `v3.29.0` toolchain (`toolchain.json`). Query live limits with `./brownie limits --json`.
+The Linux AMD64 rule SDK ships `./brownie`, `libbrownie.so.5`, C and Rust bindings, seven JSON schema files, and the `brownie.fuel/4` cost model. It is built with the pinned Linux Fairy C `v3.30.0` toolchain (`toolchain.json`). Query live limits with `./brownie limits --json`.
 
 | Item | ABI 5 Limit |
 | --- | --- |
@@ -42,7 +42,7 @@ The root `fairy.toml` manifest, older examples (`examples/*.brc`), and `browniec
 
 ## Platform & Feature Status
 
-- **Linux AMD64**: Primary target for the `3.50.0` (`ABI 5`) rule SDK (`libbrownie.so.5`, C and Rust bindings, Fairy C `v3.29.0`). Legacy `browniec` also supports single-source byte rules under seccomp worker isolation (`--isolated`).
+- **Linux AMD64**: Primary target for the `3.50.0` (`ABI 5`) rule SDK (`libbrownie.so.5`, C and Rust bindings, Fairy C `v3.30.0`). Legacy `browniec` also supports single-source byte rules under seccomp worker isolation (`--isolated`).
 - **Windows 11 x64 (`MSVC`)**: Supported by the legacy `browniec` CLI (including AppContainer/Job `--isolated` workers) and C ABI revision 2 SDK packages.
 - **Previous Linux SDKs**: `ABI 4` (`2.5.0`) and `ABI 3` (`1.59.0`) remain documented for rollback and existing deployments.
 - **Out of scope**: JIT, GC, floating point (`f32`/`f64`), raw pointers (`ptr`), arbitrary C FFI, and guest threads.

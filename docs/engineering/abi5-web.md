@@ -283,7 +283,7 @@ Run the reference verifier with `--web` to compare events against Linux.
 
 Use the Brownie repository with the adjacent Fairy C Git repository at
 the path in toolchain.json. Its object database must contain the Linux
-v3.29.0 release commit 4c6664aa4aeeb74739e9972a7dcce832c5194582.
+v3.30.0 release commit 2359bd86574a09bbcdf7eb06ede4ccc4f3b08fbf.
 Use the normal native SDK prerequisites, Git, tar, Python 3.11+, GNU patch, Go 1.27.1, emcc and
 emar 3.1.69, Node.js 26, Chrome and Playwright (resolvable by Node).
 Run from the Brownie root.

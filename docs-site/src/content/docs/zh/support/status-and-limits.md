@@ -11,7 +11,7 @@ Brownie C 刻意保持严格的编译期与运行期边界，使 Guest 求值保
 
 ## 当前主线：Brownie C 3.50.0 (`ABI 5`)
 
-Linux AMD64 规则 SDK 包含 `./brownie`、`libbrownie.so.5`、C/Rust 绑定、7 个 JSON Schema 文件 以及 `brownie.fuel/4` 成本模型，使用锁定的 Linux Fairy C `v3.29.0` 工具链（`toolchain.json`）构建。运行 `./brownie limits --json` 可查看实时限制。
+Linux AMD64 规则 SDK 包含 `./brownie`、`libbrownie.so.5`、C/Rust 绑定、7 个 JSON Schema 文件 以及 `brownie.fuel/4` 成本模型，使用锁定的 Linux Fairy C `v3.30.0` 工具链（`toolchain.json`）构建。运行 `./brownie limits --json` 可查看实时限制。
 
 | 项目 | ABI 5 上限 |
 | --- | --- |
@@ -42,7 +42,7 @@ Linux AMD64 规则 SDK 包含 `./brownie`、`libbrownie.so.5`、C/Rust 绑定、
 
 ## 平台与特性状态
 
-- **Linux AMD64**：`3.50.0`（`ABI 5`）规则 SDK（`libbrownie.so.5`、C/Rust 绑定、Fairy C `v3.29.0`）的主要目标环境。遗留 `browniec` 也支持在 seccomp 隔离工作进程（`--isolated`）中运行单文件字节规则。
+- **Linux AMD64**：`3.50.0`（`ABI 5`）规则 SDK（`libbrownie.so.5`、C/Rust 绑定、Fairy C `v3.30.0`）的主要目标环境。遗留 `browniec` 也支持在 seccomp 隔离工作进程（`--isolated`）中运行单文件字节规则。
 - **Windows 11 x64（`MSVC`）**：支持遗留 `browniec` CLI（含 AppContainer/Job `--isolated` 工作进程）和 C ABI 第 2 版 SDK 包。
 - **旧版 Linux SDK**：为回滚与既有部署保留 `ABI 4`（`2.5.0`）和 `ABI 3`（`1.59.0`）文档。
 - **不在规划范围内**：JIT、GC、浮点数（`f32`/`f64`）、原始指针（`ptr`）、任意 C FFI 以及 Guest 线程。

@@ -1,11 +1,12 @@
 """Run the single internal verifier output fixture in an isolated Windows release build."""
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
+from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from linux_native_lock import lock_release
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPILER = ROOT / 'build/toolchain/fairyc.exe'
@@ -63,9 +64,10 @@ def main():
             'sources': ['verifier-clock.c'],
             'privateFunctions': ['main::renders_verifier_instruction_index'],
         }) + '\n', encoding='utf-8', newline='\n')
-        subprocess.run([COMPILER, 'check'], cwd=project, check=True)
+        subprocess.run([COMPILER, 'lock'], cwd=project, check=True)
+        lock_release(COMPILER, project)
         subprocess.run([COMPILER, 'build', '--release', '--locked'], cwd=project, check=True)
-        result = subprocess.run([project / 'build/browniec.exe'], cwd=project, capture_output=True, timeout=30)
+        result = subprocess.run([project / 'build/browniec.exe'], cwd=project, capture_output=True, check=False, timeout=30)
         verify_output(result)
     print('PASS: one native release fixture checked instructions 0 and 1 in text, JSON v1 and JSON v2')
 

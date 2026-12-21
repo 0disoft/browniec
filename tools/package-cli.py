@@ -1,24 +1,38 @@
 """Build or verify a native Brownie C CLI release candidate."""
 
 import argparse
-from io import BytesIO
 import json
-from pathlib import Path
 import platform
 import re
 import struct
 import subprocess
 import sys
+from io import BytesIO
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from cli_package import (CHECKSUMS, LEGAL_FILES, archive_metadata, checked_zip_names, checksums, json_bytes, publish_archive,
-                         read_archive_snapshot, read_zip_member, release_identity, require_digest, require_identity, require_windows_x64,
-                         runtime_environment, sha256, write_archive)
-from linux_native_lock import lock_release
 import packet_ledger
 import release_features
-
+from cli_package import (
+    CHECKSUMS,
+    LEGAL_FILES,
+    archive_metadata,
+    checked_zip_names,
+    checksums,
+    json_bytes,
+    publish_archive,
+    read_archive_snapshot,
+    read_zip_member,
+    release_identity,
+    require_digest,
+    require_identity,
+    require_windows_x64,
+    runtime_environment,
+    sha256,
+    write_archive,
+)
+from linux_native_lock import lock_release
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD_INFO = "BUILD-INFO.json"
@@ -26,7 +40,7 @@ LEGACY_SCHEMA = "browniec.cli-artifact/v1"
 SCHEMA = "browniec.cli-artifact/v2"
 BUILD = ("build", "--release", "--locked")
 LINUX_BUILD = (*BUILD, "--compile-timeout-seconds", "300")
-NATIVE_LOCK_COMPILERS = ("v1.9.1", "v1.14.1", "v1.19.2", "v1.29.2", "v2.88.0", "v2.88.1", "v2.95.0", "v2.102.0", "v3.19.0", "v3.29.0")
+NATIVE_LOCK_COMPILERS = ("v1.9.1", "v1.14.1", "v1.19.2", "v1.29.2", "v2.88.0", "v2.88.1", "v2.95.0", "v2.102.0", "v3.19.0", "v3.29.0", "v3.30.0")
 EXTENDED_COMPILERS = ("v0.57.0", *NATIVE_LOCK_COMPILERS)
 EXAMPLES = {f"examples/{name}" for name in ("answer.brc", "packet-ledger.brc", "shipping-fee.brc", "shipping-fee.csv")}
 SYSTEMS = {"win32": ("windows", "browniec.exe", "fairyc.exe"), "linux": ("linux", "browniec", "fairyc")}
@@ -61,8 +75,12 @@ def build(source, compiler, info, exe_name, command):
     if compiler_hash != info["compiler"]["sha256"]:
         raise ValueError(f"Fairy C compiler does not match the pin for {info['target']}")
     expected = info["lockSha256"]
-    if command in (BUILD, LINUX_BUILD) and info["target"] == "linux/amd64" and info["compiler"]["version"] in NATIVE_LOCK_COMPILERS:
-        # GCC records absolute include paths. Bind the extracted Git snapshot
+    version = info["compiler"]["version"]
+    if command in (BUILD, LINUX_BUILD) and (
+        (info["target"] == "linux/amd64" and version in NATIVE_LOCK_COMPILERS)
+        or (info["target"] == "windows/amd64" and version == "v3.30.0")
+    ):
+        # Native locks include host paths. Bind the extracted Git snapshot
         # to its own directory and preserve the committed source lock identity.
         info["nativeSha256"] = lock_release(compiler, source)
         expected = sha256((source / "fairy.lock").read_bytes())
@@ -76,7 +94,7 @@ def smoke(directory, exe_name):
     def invoke(args, *, payload=None, stderr=b""):
         result = subprocess.run([directory / exe_name, *args], cwd=directory,
                                 env=runtime_environment(directory), input=payload,
-                                capture_output=True, timeout=15)
+                                capture_output=True, check=False, timeout=15)
         if result.returncode or result.stderr != stderr:
             raise ValueError(f"Packaged CLI failed: {result}")
         return result.stdout
@@ -117,6 +135,8 @@ def read_verified(snapshot, system, exe_name):
             require_identity(info, f"{system}/amd64")
             release_features.check_cli(info)
             names |= example_files(info["version"])
+            if system == "windows" and info["compiler"]["version"] == "v3.30.0":
+                require_digest(info.get("nativeSha256"))
             if system == "linux":
                 if info["compiler"]["version"] in EXTENDED_COMPILERS:
                     commands.append(list(LINUX_BUILD))
@@ -154,9 +174,9 @@ def unpack_verified(snapshot, directory, system, exe_name):
 
 def verify_installed(directory, exe_name, info):
     smoke(directory, exe_name)
-    if info["schema"] == SCHEMA and release_features.enabled(info["version"]):
-        if release_features.live_cli(directory / exe_name, runtime_environment(directory)) != info["features"]:
-            raise ValueError("Installed CLI feature report differs from the archive")
+    if (info["schema"] == SCHEMA and release_features.enabled(info["version"])
+            and release_features.live_cli(directory / exe_name, runtime_environment(directory)) != info["features"]):
+        raise ValueError("Installed CLI feature report differs from the archive")
 
 
 def verify(snapshot, directory, system, exe_name):

@@ -25,7 +25,7 @@ We aim to keep the runtime small and ship only the artifacts each target needs. 
 
 These instructions follow `HEAD`. For the published code, use tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) and its own documentation.
 
-The current development line is the Linux AMD64 **Brownie C 3.50.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **[`v3.29.0`](https://github.com/0disoft/fairyc/releases/tag/v3.29.0)** toolchain (`toolchain.json`).
+The current development line is the Linux AMD64 **Brownie C 3.50.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** toolchain (`toolchain.json`).
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker range policies support `i32`, `i64` and `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust supports multi-plan ticks. Trace intermediate differences, review replay suites and probe a new session before switching.
@@ -80,7 +80,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### Quickstart (ABI 5 / Linux AMD64)
 
-Build the SDK from this repository (requires the pinned Fairy C `v3.29.0` toolchain under `build/toolchain`):
+Build the SDK from this repository (requires the pinned Fairy C `v3.30.0` toolchain under `build/toolchain`):
 
 ```sh
 python3 -B tools/build-abi5.py

@@ -94,7 +94,7 @@ a system compiler.
 
 ## Build and verify in the repository
 
-Use the pinned Linux Fairy C 3.29.0 installation under build/toolchain.
+Use the pinned Linux Fairy C 3.30.0 installation under build/toolchain.
 
 ```sh
 python3 -B tools/build-abi5.py
