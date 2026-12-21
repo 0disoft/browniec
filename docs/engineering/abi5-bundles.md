@@ -236,3 +236,33 @@ results were discarded. Two competing transitions produced one winner.
 Changed evidence, a rejected rule and a failed link replacement preserved
 the running path. The 100-switch measurement covers the native Python
 host. C, Rust and browser session examples have separate smoke checks.
+
+## External consumer smoke test
+
+Use a trusted Linux AMD64 SDK with Rust ticks and typed Worker batches.
+Install GCC, Cargo, Python with the tarfile data filter, Node.js, Playwright
+and Chrome. Make Playwright available to Node outside the checkout with
+NODE_PATH. Use the same verified candidate for both payloads.
+
+```sh
+python3 -B tools/verify-abi5-consumers.py "$candidate"
+```
+
+The command archives only native/ and web/ and extracts them under /tmp.
+To test an existing SDK archive, supply its path instead. The archive must
+contain these two directories at the top level. For example, from a verified
+candidate you can produce a local test archive with the following commands.
+
+```sh
+tar -C "$candidate" -czf build/consumer-sdk.tar.gz native web
+python3 -B tools/verify-abi5-consumers.py build/consumer-sdk.tar.gz
+```
+
+The harness checks notices, headers, browser file hashes and the native
+library identity. It compiles the packaged C example and a separate offline
+Cargo application with a path dependency on the unpacked Rust binding.
+Chrome loads modules over localhost from web/ only. All three consumers
+use move_x_v1. The Worker test also cancels a batch, recovers the approval,
+rejects the stale plan, commits 1,000 rows and checks that an overflow
+publishes no partial results. No development link or active session changes.
+The smoke test executes SDK code. Verify the archive's provenance separately.
