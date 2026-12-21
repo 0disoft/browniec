@@ -423,7 +423,7 @@ def target_matrix(spec, parity, contract):
             or limits["plans"] != (2 if mode == "session" else 1)
             or limits["budget"] != ("tick" if mode in ("fuelBatch", "session") else "row")
             or limits["payload"] != (None if mode == "rows" else 1 << 20)
-            or limits["previous"] or limits["replay"]
+            or limits["previous"] or limits["replay"] != (limits["budget"] == "tick")
         ):
             raise ValueError(f"inconsistent typed mode {mode}")
     matrix["_modes"] = modes

@@ -1,4 +1,5 @@
 // Ubuntu integration runner. Serve only the generated module and test assets.
+const {verifyTypedReplay} = require("./verify-typed-replay.cjs");
 const {verifyDiagnostics} = require("./verify-diagnostics.cjs");
 const {snapshotCases,compareSnapshots} = require("./verify-snapshot.cjs");
 const {verifySprite} = require("./verify-sprite.cjs");
@@ -28,7 +29,7 @@ const read = name => fs.readFileSync(path.join(web, name));
 const record = JSON.parse(read("build.json"));
 const digest = data => createHash("sha256").update(data).digest("hex");
 const runtime = ["fairyc.wasm","fairyc.mjs","worker.mjs","client.mjs","movement.mjs","brownie.mjs","typed-client.mjs","typed-batch.mjs","typed-cells.mjs","deadline.mjs"];
-const files = new Set([...runtime,"worker-example.mjs","movement-replay.mjs","movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
+const files = new Set([...runtime,"typed-replay.mjs","worker-example.mjs","movement-replay.mjs","movement-client.mjs","movement-worker.mjs","typed-worker.mjs","scalar.mjs","scalar.wasm","parity.json","checkout.brc","ledger.brc","move_x_v1.mjs","verify.mjs","verify-worker.mjs","verify-batch.mjs",
     "verify-movement.mjs","build.json","benchmark.mjs"]);
 for (const name of [...files,"move_x_v1.brc","damage_v1.brc","libbrownie_move.a"]) {
     if (name !== "build.json") assert.equal(digest(read(name)),record.sha256[name],name);
@@ -832,6 +833,7 @@ async function main() {
         assert.deepEqual(fixtureBytes,fs.readFileSync(path.join(root,"tests/fixtures",fixtureName)));
         const fixture = JSON.parse(fixtureBytes);
         assert.deepEqual(fixture.expected,[[7,20,8,8],[34,11,6,6]]);
+        const typedReplay = await verifyTypedReplay(page,sdk,fixture);
         const spriteCases = JSON.parse(execFileSync("/usr/bin/python3",
             ["-B",path.join(root,"tools/verify_tick_session.py"),sdk,path.join(web,fixtureName)],{encoding:"utf8"}));
         assert.equal(spriteCases.length,2);
@@ -879,7 +881,7 @@ async function main() {
             checkout:approvalFixture("checkout",7),
             ledger:approvalFixture("ledger",9,"--input-bytes","261")});
         const ranges = await page.evaluate(verifyRanges,rangeFixture(sdk));
-        for (const name of ["worker-example.mjs","typed-client.d.ts","typed-client.d.mts"]) {
+        for (const name of ["worker-example.mjs","typed-client.d.ts","typed-client.d.mts","typed-replay.d.ts","typed-replay.d.mts"]) {
             assert.equal(digest(read(name)),record.sha256[name]);
             assert.deepEqual(read(name),fs.readFileSync(path.join(sdk,"examples",name)));
         }
@@ -896,7 +898,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {diagnostics,snapshotPreflight,sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {typedReplay,diagnostics,snapshotPreflight,sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

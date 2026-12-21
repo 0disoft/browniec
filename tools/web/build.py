@@ -403,7 +403,8 @@ def build(candidate=None, *, verify_fuel=False):
         shutil.copy(sdk / "examples/damage_v1.brc", out)
         shutil.copy(ROOT / "tests/fixtures/sprite_batch_v2.json", out)
         for suffix in ("ts", "mts"):
-            shutil.copy(HERE / "typed-client.d.ts", out / f"typed-client.d.{suffix}")
+            for module in ("typed-client", "typed-replay"):
+                shutil.copy(HERE / f"{module}.d.ts", out / f"{module}.d.{suffix}")
         for name in ("parity.json", "targets.json", "target-matrix.json", "diagnostics.json"):
             shutil.copy(sdk / "spec" / name, out)
         shutil.copy(ROOT / "docs/engineering/abi5-web.md", out / "README.md")

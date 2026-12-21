@@ -16,7 +16,8 @@ def package(sdk):
     shutil.copytree(ROOT / "examples/v3", sdk / "examples")
     shutil.copy(ROOT / "tools/web/worker-example.mjs", sdk / "examples")
     for suffix in ("ts", "mts"):
-        shutil.copy(ROOT / "tools/web/typed-client.d.ts", sdk / f"examples/typed-client.d.{suffix}")
+        for module in ("typed-client", "typed-replay"):
+            shutil.copy(ROOT / f"tools/web/{module}.d.ts", sdk / f"examples/{module}.d.{suffix}")
     shutil.copytree(ROOT / "schemas/v4", sdk / "schemas/v4")
     shutil.copytree(ROOT / "schemas/v5", sdk / "schemas/v5")
     for name in ("LICENSE", "LICENSE-LLVM-EXCEPTION", "NOTICE", "THIRD_PARTY_NOTICES.md"):

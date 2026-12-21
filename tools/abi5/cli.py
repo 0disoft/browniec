@@ -1758,6 +1758,7 @@ def main():
         tick.add_argument("--inputs", type=Path)
         if action == "tick-record":
             tick.add_argument("--observed", type=Path)
+            tick.add_argument("--bindings", type=Path, help="check Worker plan identities with --observed")
         else:
             tick.add_argument("candidate", type=Path)
             tick.add_argument("--suite", action="store_true", help="evaluate an offline tick suite")

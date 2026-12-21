@@ -110,7 +110,7 @@ export function executeRows({buffer,count,tickFuel},params,generation,execute,ma
     return {committed:true,events};
 }
 
-function fixedPacket(value,maxBytes) {
+export function fixedPacket(value,maxBytes) {
     const storage = backing.call(value);
     if (!(value instanceof Uint8Array) || !(storage instanceof ArrayBuffer) ||
         storage.resizable || storage.detached || length.call(value)>maxBytes)

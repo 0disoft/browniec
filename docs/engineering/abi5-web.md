@@ -1,10 +1,40 @@
-# Brownie C 3.58.0 experimental browser SDK
+# Brownie C 3.59.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.59 · Selected Worker recordings
+
+Use the optional typed-replay.mjs module for a **new** request. This
+explicit API runs one shared-budget tick, never a second attempt. Use
+the current TypedWorker plan for one key or a TypedPlanSession snapshot
+for one or two keys. Supply distinct opaque input references. Keep the
+exact reviewed plan directories under the corresponding keys.
+
+```js
+import {recordWorkerTick} from "./typed-replay.mjs";
+const capture = await recordWorkerTick(session, snapshot, [
+    {key:"move", input:"r0", args:[10,-3]},
+    {key:"damage", input:"r1", args:[80,12]}
+], {tickFuel:10n, tickTimeoutMs:500, includeInputs:true});
+```
+
+Only complete, fail, trap and deferred produce an observed document.
+With observed null, consult unavailable and diagnostics. Never invent
+an event or retry a denied, cancelled, expired or interrupted request.
+Unsupported steps and invalid arguments reject. Ordinary per-row budgets
+and previous-result dependencies are outside this adapter.
+
+Keep tick, bindings, observed and diagnostics separate. Inputs are omitted
+by default. Explicit includeInputs produces a separate inputs object with
+named scalar fields, decimal strings for wide integers and hex for bytes.
+Protect all files. Successful observations can reveal private values.
+Use the matching native SDK to [bind and compare the recording](../embedding/abi5.md#359--replay-a-selected-typed-worker-tick).
+Only offline executions contribute per-step traces. A host observation
+never supplies the hidden successful prefix of a stopped tick.
 
 ## 3.58 · Typed diagnostics and exact JSON cells
 

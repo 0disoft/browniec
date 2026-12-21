@@ -105,6 +105,30 @@ def verify_tick_replay(sdk):
         assert case["observed"]["values"] == ["123456792", "123456790"]
         assert case["plans"]["a"]["generation"] == "9007199254740993"
         assert "123456789" not in json.dumps(case)
+        save("observed.json", case["observed"])
+        imported = call(
+            "tick-record",
+            "tick.json",
+            "active",
+            "--observed",
+            "observed.json",
+            "--inputs",
+            "inputs.json",
+        )
+        assert imported == case
+        # Binding an observation must not overwrite it with an offline execution.
+        save("observed.json", {**case["observed"], "spent": 1})
+        altered = call(
+            "tick-record",
+            "tick.json",
+            "active",
+            "--observed",
+            "observed.json",
+            "--inputs",
+            "inputs.json",
+        )
+        assert altered["observed"]["spent"] == 1
+        assert altered["input_digest"] == case["input_digest"]
         target = (
             "native"
             if json.loads((sdk / "receipt.json").read_text())["profile"] == "native"

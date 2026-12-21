@@ -1,4 +1,4 @@
-# Brownie C 3.58.0 rule SDK
+# Brownie C 3.59.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1900,7 +1900,7 @@ cap. Modes fuelBatch and session require tickFuel and allow u32 step caps.
 Only session accepts two plans. All modes except rows require tickTimeoutMs.
 See spec/targets.json and the _modes entry in spec/target-matrix.json for
 limits and replay support. Payload sizes exclude the message envelope.
-Rows has no combined transfer buffer. Typed Worker replay is unavailable.
+Rows has no combined transfer buffer. Typed replay requires fuelBatch or session and a representable observation.
 Movement add/sub replay is a separate interface.
 
 The preflight/2 response includes plan metadata, limits and the first
@@ -1923,3 +1923,33 @@ are listed in spec/diagnostics.json. Runtime codes are separate from raw
 engine error numbers and compiler diagnostics. Offsets are byte positions
 in the exact approved source. Format during authoring only. Reprepare
 and review after any source edit.
+
+## 3.59 · Replay a selected typed Worker tick
+
+Use recordWorkerTick from the matching web SDK for a new, explicitly
+selected request. Store tick, observed, bindings and optional inputs
+in separate private files. The active and candidate roots contain
+reviewed prepared directories named by plan key. Keep the exact active
+sources, policies and run grants. Run the following commands on fresh
+output paths.
+
+```sh
+brownie tick-record tick.json active --observed observed.json --bindings bindings.json --inputs inputs.json > case.json
+brownie tick-replay case.json active candidate --inputs inputs.json --trace
+```
+
+With --observed, --inputs now binds the selected input digest without
+executing guest code. Omitting --inputs keeps the legacy null digest and
+cannot detect a change that leaves the observed result intact. --bindings
+checks the recorded generation, deployment digest, run limits, proof bound
+and ranges against each referenced active plan. A mismatch requires review.
+No additional fields belong in brownie.tick/1 or its observation.
+
+For i64 and u64 fields only, the CLI accepts canonical decimal strings as
+well as existing exact integers. Digest checks cover the original JSON
+representation. Keep bytes in a single hex field. A missing input or
+changed digest prevents replay. Check reproduced before interpreting
+trace.first_difference and trace.changes. Only --trace --show-values
+includes values in the trace. A deferred step has no guest event, and
+a terminated Worker has no deterministic replay. Preserve its diagnostics
+separately. Never rerun a live tick to obtain a recording.

@@ -125,6 +125,38 @@ def validate_observation(obs, tick):
     )
 
 
+def typed_row(meta, row):
+    """Decode only declared wide fields. Preserve the original input digest."""
+    check(type(row) is dict, "expected input object")
+    values = row.copy()
+    for field in meta["inputs"]:
+        name, kind = field["name"], field["type"]
+        value = values.get(name)
+        if kind in ("i64", "u64") and type(value) is str:
+            from worker_snapshot import decimal
+
+            parsed = decimal(value, kind == "i64")
+            check(parsed is not None, "invalid wide tick integer")
+            values[name] = parsed
+    return values
+
+
+def validate_bindings(bindings, metadata, identity):
+    expected = {}
+    for key, meta in metadata.items():
+        expected[key] = {
+            "generation": meta["generation"],
+            "deployment_digest": meta["deployment_digest"],
+            "limits": meta["run_limits"],
+            "bound": meta["fuel_upper"],
+            "ranges": {
+                name: {k: str(v) for k, v in bounds.items()}
+                for name, bounds in meta["ranges"].items()
+            },
+        }
+    check(identity(bindings) == identity(expected), "Worker approval mismatch")
+
+
 def execute(tick, plans, inputs, run, trace=None):
     spent = 0
     values = []
@@ -152,7 +184,7 @@ def execute(tick, plans, inputs, run, trace=None):
         check(type(row) is dict, "expected input object")
         if step["previous"] is not None:
             row = {**row, step["previous"]: previous}
-        status, event = run(job, cap, row)
+        status, event = run(job, cap, typed_row(meta, row))
         if status:
             return stop("deadline" if status == 6 else "host", i, status, unknown=True)
         if trace is not None:
@@ -310,9 +342,10 @@ def process_case(args, document, load, resolve, run, identity, max_rows, paths):
     elif args.observed:
         observed = load(args.observed)
         validate_observation(observed, tick)
-        check(not args.inputs, "choose observed or inputs")
+    if recording and getattr(args, "bindings", None):
+        check(observed is not None, "--bindings requires --observed")
     inputs = None
-    if observed is None or not recording:
+    if observed is None or not recording or args.inputs:
         if args.inputs and args.inputs.exists():
             inputs = load(args.inputs)
         if inputs is None or any(s["input"] not in inputs for s in tick["steps"]):
@@ -326,6 +359,11 @@ def process_case(args, document, load, resolve, run, identity, max_rows, paths):
         plans = {key: resolve(args.active / key) for key in names}
         metadata = {key: pair[0] for key, pair in plans.items()}
         if recording:
+            if getattr(args, "bindings", None):
+                validate_bindings(load(args.bindings), metadata, identity)
+            if observed is not None and inputs is not None:
+                for step in tick["steps"]:
+                    typed_row(metadata[step["plan"]], inputs[step["input"]])
             if observed is None:
                 observed = execute(tick, plans, inputs, run)
             validate_observation(observed, tick)

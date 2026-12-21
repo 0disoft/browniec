@@ -4,7 +4,7 @@
 
 Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은 규칙을 애플리케이션에 내장하는 언어입니다. Fairy C로 구현한 바이트코드 VM이 실행 전에 프로그램을 정적으로 검사합니다.
 
-[3.58.0 SDK 가이드 (ABI 5)](docs/embedding/abi5.md) ·
+[3.59.0 SDK 가이드 (ABI 5)](docs/embedding/abi5.md) ·
 [로컬 번들 검증과 롤백](docs/engineering/abi5-bundles.md) ·
 [언어 요약 명세](tools/abi5/spec/language.md) ·
 [문법](tools/abi5/grammar.ebnf) ·
@@ -21,11 +21,11 @@ Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은
 
 런타임을 작게 유지하고 대상별로 필요한 빌드 산출물만 배포하는 것이 목표입니다. 검증 결과는 명시된 대상과 작업에 한정됩니다. 실제 크기와 지연 시간은 사용 환경에서 측정하세요.
 
-## 개발용 SDK · Brownie C 3.58.0 (ABI 5)
+## 개발용 SDK · Brownie C 3.59.0 (ABI 5)
 
 이 안내는 `HEAD` 기준입니다. 공개 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)를 사용할 때는 해당 태그의 문서를 참고하세요.
 
-현재 개발 라인은 Linux AMD64용 **Brownie C 3.58.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** 툴체인(`toolchain.json`)으로 빌드합니다.
+현재 개발 라인은 Linux AMD64용 **Brownie C 3.59.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** 툴체인(`toolchain.json`)으로 빌드합니다.
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker는 `i32`, `i64`, `u64` 범위 정책을 지원합니다.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust에서 여러 실행 계획을 한 틱에 처리합니다. 중간값 차이를 추적하고 재생 사례 묶음을 검토한 뒤 전환 전에 새 세션을 검사합니다.
@@ -122,7 +122,7 @@ python3 -B tools/build-abi5.py
 ## 레거시 CLI 및 언어 (`browniec` 0.73 / ABI 2)
 
 > [!NOTE]
-> 루트 `fairy.toml` 매니페스트, 기존 예제(`examples/*.brc`), `browniec` CLI는 `brownie` 3.58.0(ABI 5)과 분리된 레거시 `brownie.safe/0.3` / `0.73` 라인을 유지합니다. [문서 사이트](docs-site/src/content/docs/ko/index.md)에는 3.58.0(ABI 5) 트랙과 레거시 챕터가 함께 정리돼 있습니다.
+> 루트 `fairy.toml` 매니페스트, 기존 예제(`examples/*.brc`), `browniec` CLI는 `brownie` 3.59.0(ABI 5)과 분리된 레거시 `brownie.safe/0.3` / `0.73` 라인을 유지합니다. [문서 사이트](docs-site/src/content/docs/ko/index.md)에는 3.59.0(ABI 5) 트랙과 레거시 챕터가 함께 정리돼 있습니다.
 
 ### 한눈에 보기
 
@@ -228,7 +228,7 @@ Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 
 
 | 주제 | 문서 |
 | --- | --- |
-| 최신 3.58.0 SDK 및 언어 | [ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
+| 최신 3.59.0 SDK 및 언어 | [ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
 | 이전 SDK | [ABI 4 가이드](docs/embedding/abi4.md) · [ABI 3 가이드](docs/embedding/abi3.md) |
 | 튜토리얼 사이트 및 릴리스 노트 | [docs-site](docs-site/src/content/docs/ko/index.md) · [v3.50.0 노트](docs/ops/releases/v3.50.0.md) · [v0.39.0 (레거시)](docs/ops/releases/v0.39.0.md) |
 | 아키텍처 및 신뢰 경계 | [ARCHITECTURE.md](ARCHITECTURE.md) · [제품 명세](docs/product/02-spec.md) · [설계 기준선](docs/design-baseline.md) |

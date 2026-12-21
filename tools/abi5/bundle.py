@@ -110,6 +110,8 @@ def fingerprint():
         TOOLS / "abi5/contracts.py",
         TOOLS / "abi5/worker_snapshot.py",
         TOOLS / "web/typed-client.d.ts",
+        TOOLS / "web/typed-replay.d.ts",
+        TOOLS / "abi5/tick_replay.py",
         TOOLS / "web/worker-example.mjs",
         *sorted((TOOLS / "abi5/spec").glob("*.json")),
         TOOLS / "build-abi5.py",
@@ -275,6 +277,7 @@ def verify(folder):
                 results[name]["plan_session"] = report["planSession"]
                 results[name]["snapshot_preflight"] = report["snapshotPreflight"]
                 results[name]["tick_diagnostics"] = report["diagnostics"]
+                results[name]["typed_replay"] = report["typedReplay"]
                 results[name]["sprite_batch_v2"] = report["sprite_batch_v2"]
                 require(
                     report["planSession"]["cancelAfterFirst"]
