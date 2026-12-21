@@ -179,7 +179,10 @@ fn Result<usize,errors::Error> atom(ref u8[] src,ref mut syntax::Parser s,ref mu
         if(depth>=48){return .err(errors::make(4,at));}
         let usize x=atom(src,s,p,hint,depth+1)?;
         let u8 t=p.code[x].tag;
-        if((k==33 && t!=2) || (k==45 && (t==2 || scalar::unsigned_type(t)))){return .err(errors::make(3,at));}
+        // Wrapper tags are neither unsigned nor valid arithmetic operands.
+        if((k==33 && t!=2) || (k==45 && (t>=16 || t==2 || scalar::unsigned_type(t)))){
+            return .err(errors::make(3,at));
+        }
         return emitter::add(p,if(k==33){10}else{7},t,x,0,at,0);
     }
     if(k==1){

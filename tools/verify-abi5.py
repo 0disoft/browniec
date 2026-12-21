@@ -1048,6 +1048,18 @@ runpy.run_path(sys.argv[0], run_name='__main__')
         assert run(rem, {"x": -7, "y": 3})["value"] == -1
         assert run(rem, {"x": minimum, "y": 0})["error"] == 7
     print("PASS checked signed remainder at each integer width")
+    for wrapper, arg, arms in (
+        ("maybe[i32]", "some(7)", "some(y) { return -y } none { return 0 }"),
+        ("result[i32,i32]", "err(7)", "ok(y) { return 0 } err(z) { return -z }"),
+    ):
+        source = (
+            f"fn f(x: {wrapper}): {wrapper} {{ return -x }}\n"
+            f"rule check(): i32 {{ match f({arg}) {{ {arms} }} }}"
+        )
+        diag = issue(source.encode())
+        assert diag["code"] == "E0003" and diag["offset"] == source.index("-x")
+        assert custom(source.replace("-x", "x"), {})["value"] == -7
+    print("PASS reject wrapper negation and allow signed payload negation")
     assert custom("rule tiny(x: i8): i8 { return x + 1 }", {"x": 127})["error"] == 6
     assert custom("rule tiny(): i16 { return -32768 }", {})["value"] == -32768
     assert (
