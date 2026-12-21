@@ -2,6 +2,7 @@
 
 import argparse
 import ctypes
+import fcntl
 import json
 import os
 import runpy
@@ -554,6 +555,28 @@ def exercise(sdk, work):
     assert output("fmt", path) == fmt
     path.write_bytes(b"/* { } */\n" + fmt)
     assert output("fmt", path) == path.read_bytes()
+    # A raw nonblocking stdout can write a prefix or return None without raising.
+    large = work / "large.brc"
+    large.write_bytes(fmt + b"//" + b"x" * 20000 + b"\n")
+    expected = output("fmt", large)
+    reader, writer = os.pipe2(os.O_NONBLOCK)
+    try:
+        capacity = fcntl.fcntl(writer, fcntl.F_SETPIPE_SZ, 4096)
+        assert 0 < capacity < len(expected)
+        for args in (("fmt", large), ("limits", "--json")):
+            proc = subprocess.run(
+                [sys.executable, "-u", sdk / "bin/brownie", *args],
+                stdout=writer,
+                stderr=subprocess.PIPE,
+                timeout=10,
+                check=False,
+            )
+            assert proc.returncode == 2 and b"stdout" in proc.stderr, proc
+        assert os.read(reader, capacity) == expected[:capacity]
+    finally:
+        os.close(writer)
+        os.close(reader)
+    print("PASS partial and blocked CLI output")
     bank = sdk / "benchmark.py"
     result = subprocess.check_output([sys.executable, "-B", bank, sdk, "--reference"])
     assert json.loads(result) == {

@@ -4,6 +4,7 @@
 import argparse
 import ctypes as c
 import hashlib
+import io
 import json
 import os
 import re
@@ -1354,7 +1355,30 @@ def invoke(lib, api, stack, args):
     )
 
 
+class CheckedOutput(io.FileIO):
+    """TextIOWrapper assumes raw writes consume the entire buffer."""
+
+    def write(self, data):
+        pending = memoryview(data)
+        while pending:
+            written = super().write(pending)
+            if not written:
+                print("brownie: error: stdout would block", file=sys.stderr)
+                raise SystemExit(2)
+            pending = pending[written:]
+        return len(data)
+
+
 def main():
+    if isinstance(getattr(sys.stdout, "buffer", None), io.FileIO):
+        out = sys.stdout
+        sys.stdout = io.TextIOWrapper(
+            CheckedOutput(out.fileno(), "wb", closefd=False),
+            encoding=out.encoding,
+            errors=out.errors,
+            line_buffering=bool(out.line_buffering),
+            write_through=True,
+        )
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     for action in ("diff", "compare"):
