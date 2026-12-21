@@ -1139,7 +1139,9 @@ def compare_prepared(lib, api, stack, args):
         rows = (payload, payload)
     else:
         rows = encode(load(args.input))
-    report.update(compare_rows(api, left, right, rows))
+    compare = row_comparator(api, left, right)
+    _, _, detail = compare(rows, include_match=True)
+    report.update(detail)
     return report
 
 
@@ -1168,27 +1170,44 @@ def comparison_encoder(old_inputs, new_inputs):
     return encode
 
 
-def compare_rows(api, left, right, rows):
-    def evaluate(job, data):
-        plan, limits, dep = job
-        event = Result()
-        status = api.execute(plan, c.byref(limits), data, len(data), c.byref(event))
-        if status:
-            return {"status": status}
-        return {"status": 0, **describe_result(event, dep)}
+def row_comparator(api, left, right):
+    execute_row = api.execute
+    old_plan, old_limits, old_dep = left
+    new_plan, new_limits, new_dep = right
+    same_type = old_dep["output"] == new_dep["output"]
+    a, b = Result(), Result()
+    old_out, new_out = c.byref(a), c.byref(b)
+    old_cap, new_cap = c.byref(old_limits), c.byref(new_limits)
 
-    a, b = evaluate(left, rows[0]), evaluate(right, rows[1])
-    keys = ("outcome", "value", "error", "reason")
-    completed = not a["status"] and not b["status"]
-    return {
-        "old": a,
-        "new": b,
-        "same_result": left[2]["output"] == right[2]["output"]
-        and all(a[k] == b[k] for k in keys)
-        if completed
-        else None,
-        "fuel_delta": b["fuel_used"] - a["fuel_used"] if completed else None,
-    }
+    def describe(status, event, dep):
+        return {"status": status} if status else {"status": 0, **describe_result(event, dep)}
+
+    def compare(rows, *, sample=True, include_match=False):
+        x, y = rows
+        first = execute_row(old_plan, old_cap, x, len(x), old_out)
+        second = execute_row(new_plan, new_cap, y, len(y), new_out)
+        # A rejected execution leaves its reusable result buffer untouched.
+        same = delta = None
+        if not first and not second:
+            same = (
+                same_type
+                and a.outcome == b.outcome
+                and a.error == b.error
+                and a.reason == b.reason
+                and (a.outcome != 0 or a.value == b.value)
+            )
+            delta = b.fuel - a.fuel
+        detail = None
+        if sample and (include_match or not same):
+            detail = {
+                "old": describe(first, a, old_dep),
+                "new": describe(second, b, new_dep),
+                "same_result": same,
+                "fuel_delta": delta,
+            }
+        return same, delta, detail
+
+    return compare
 
 
 def corpus_rows(source, encode):
@@ -1233,18 +1252,19 @@ def compare_corpus(api, left, right, args, encode):
     delta = 0
     with open(args.corpus, "rb", opener=open_input) as source:
         require(stat.S_ISREG(os.fstat(source.fileno()).st_mode), "expected regular file")
+        compare = row_comparator(api, left, right)
         records = corpus_rows(source, encode)
         for index, (rows, error) in enumerate(records, 1):
             if error:
                 kind = "invalid"
                 detail = {"error": error}
             else:
-                detail = compare_rows(api, left, right, rows)
-                if detail["same_result"] is None:
+                same, fuel, detail = compare(rows, sample=len(samples) < limit)
+                if same is None:
                     kind = "incomparable"
                 else:
-                    delta += detail["fuel_delta"]
-                    kind = "matched" if detail["same_result"] else "different"
+                    delta += fuel
+                    kind = "matched" if same else "different"
             counts[kind] += 1
             if kind != "matched" and len(samples) < limit:
                 samples.append({"row": index, "kind": kind, **detail})
