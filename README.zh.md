@@ -4,7 +4,7 @@
 
 Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制记录等规则。用 Fairy C 编写的字节码虚拟机会在执行前对程序进行静态检查。
 
-[3.55.0 SDK 指南（ABI 5）](docs/embedding/abi5.md) ·
+[3.56.0 SDK 指南（ABI 5）](docs/embedding/abi5.md) ·
 [本地软件包验证与回滚](docs/engineering/abi5-bundles.md) ·
 [语言指南](tools/abi5/spec/language.md) ·
 [语法](tools/abi5/grammar.ebnf) ·
@@ -21,11 +21,11 @@ Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制�
 
 我们的目标是保持运行时精简，每个目标平台只分发必要的构建产物。验证结果仅适用于列出的平台和用例。请在实际应用中测量体积和延迟。
 
-## 开发版 SDK · Brownie C 3.55.0 (ABI 5)
+## 开发版 SDK · Brownie C 3.56.0 (ABI 5)
 
 本指南以 `HEAD` 为准。使用已发布的版本时，请查阅标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 下的文档。
 
-当前开发主线是面向 Linux AMD64 的 **Brownie C 3.55.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** 工具链（`toolchain.json`）构建。
+当前开发主线是面向 Linux AMD64 的 **Brownie C 3.56.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** 工具链（`toolchain.json`）构建。
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker 的范围策略适用于 `i32`、`i64` 和 `u64`。
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust 支持在同一 tick 内执行多个计划。可追踪中间结果的差异，审核回放用例集，并在切换前测试新会话。
@@ -110,7 +110,7 @@ python3 -B tools/build-abi5.py
 ## 遗留 CLI 与语言（`browniec` 0.73 / ABI 2）
 
 > [!NOTE]
-> 根目录 `fairy.toml`、早期示例（`examples/*.brc`）与 `browniec` CLI 仍保留在独立的遗留 `brownie.safe/0.3` / `0.73` 分支（与 `brownie` 3.55.0 / ABI 5 分离）。[文档站点](docs-site/src/content/docs/zh/index.md)现已同时包含 v3（ABI 5）与遗留章节。
+> 根目录 `fairy.toml`、早期示例（`examples/*.brc`）与 `browniec` CLI 仍保留在独立的遗留 `brownie.safe/0.3` / `0.73` 分支（与 `brownie` 3.56.0 / ABI 5 分离）。[文档站点](docs-site/src/content/docs/zh/index.md)现已同时包含 v3（ABI 5）与遗留章节。
 
 ### 概览
 
@@ -195,7 +195,7 @@ fn i32 evaluate(i32 order_total) {
 
 | 主题 | 文档 |
 | --- | --- |
-| 当前 3.55.0 SDK 与语言 | [ABI 5 指南](docs/embedding/abi5.md) · [语言指南](tools/abi5/spec/language.md) · [语法](tools/abi5/grammar.ebnf) · [v3 示例](examples/v3) |
+| 当前 3.56.0 SDK 与语言 | [ABI 5 指南](docs/embedding/abi5.md) · [语言指南](tools/abi5/spec/language.md) · [语法](tools/abi5/grammar.ebnf) · [v3 示例](examples/v3) |
 | 旧版 SDK | [ABI 4 指南](docs/embedding/abi4.md) · [ABI 3 指南](docs/embedding/abi3.md) |
 | 文档站点 | [docs-site](docs-site/src/content/docs/zh/index.md) · [v3.50.0 说明](docs/ops/releases/v3.50.0.md) · [v0.39.0（遗留）](docs/ops/releases/v0.39.0.md) |
 | 架构与信任边界 | [ARCHITECTURE.md](ARCHITECTURE.md) · [产品规格](docs/product/02-spec.md) · [设计基线](docs/design-baseline.md) |

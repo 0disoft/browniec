@@ -1,4 +1,5 @@
 // Ubuntu integration runner. Serve only the generated module and test assets.
+const {verifySprite} = require("./verify-sprite.cjs");
 const {verifyPlanSession,verifyRecovery} = require("./verify-plan-session.cjs");
 const {captureFuel,compareFuel} = require("./verify-fuel.cjs");
 const {verifySingleWorker,measureSingleWorker} = require("./verify-single-worker.cjs");
@@ -823,6 +824,17 @@ async function main() {
             ledger:approvalFixture("ledger",9,"--input-bytes","261"),
             cases:JSON.parse(execFileSync("/usr/bin/python3",
                 ["-B",path.join(root,"tools/verify_tick_session.py"),sdk],{encoding:"utf8"}))};
+        const fixtureName = "sprite_batch_v2.json";
+        const fixtureBytes = read(fixtureName);
+        assert.equal(digest(fixtureBytes),record.sha256[fixtureName]);
+        assert.deepEqual(fixtureBytes,fs.readFileSync(path.join(root,"tests/fixtures",fixtureName)));
+        const fixture = JSON.parse(fixtureBytes);
+        assert.deepEqual(fixture.expected,[[7,20,8,8],[34,11,6,6]]);
+        const spriteCases = JSON.parse(execFileSync("/usr/bin/python3",
+            ["-B",path.join(root,"tools/verify_tick_session.py"),sdk,path.join(web,fixtureName)],{encoding:"utf8"}));
+        assert.equal(spriteCases.length,2);
+        const sprite = await page.evaluate(verifySprite,{fixture,move:multi.move,native:spriteCases});
+        assert.deepEqual(sprite.session,sprite.typed);
         const planSession = await page.evaluate(verifyPlanSession,multi);
         // Instrument only the second run, leaving the packaged module unchanged.
         const marker = "function prepare(text, signature, fuel, inputBytes, ranges) {";
@@ -865,7 +877,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

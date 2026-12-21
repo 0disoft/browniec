@@ -1,6 +1,6 @@
 ---
 title: v3 语言指南
-description: Brownie C 3.55.0(ABI 5) v3 语法、类型、错误处理、紧凑布局与记录字段聚合速查。
+description: Brownie C 3.56.0(ABI 5) v3 语法、类型、错误处理、紧凑布局与记录字段聚合速查。
 ---
 
 Brownie C v3 面向有界规则求值与二进制记录校验，与遗留 `browniec`（`module main;`）语法相互独立。

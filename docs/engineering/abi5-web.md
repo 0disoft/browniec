@@ -1,10 +1,45 @@
-# Brownie C 3.55.0 experimental browser SDK
+# Brownie C 3.56.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## 3.56 · sprite_batch_v2 integration contract
+
+Use [the shared fixture](../../tests/fixtures/sprite_batch_v2.json) or
+sprite_batch_v2.json beside this web SDK. The test host prepares move_x
+once and executes x0, y0, x1, y1 with a shared budget of 20 and a cap of
+5 per axis. Both TypedWorker.tickMany and TypedPlanSession.tick must match
+the packaged native engine. A separate move, damage, move tick covers
+interleaved plans.
+
+On complete success encode the four results as signed little-endian
+64-bit ABI cells for the external positions adapter. The expected
+coordinates are 7, 20, 34, 11. For the frame itself, retain each sprite's
+width and height and write x, y, width, height as little-endian i32.
+The two rows occupy 32 bytes. A Frames v2 consumer must produce the same
+frameHexLE from either the original deltas or the absolute coordinates,
+starting from the initial frame in each case.
+
+Set the second x to 2147483647 and its delta to 1 to exercise overflow.
+The trap at index 2 spends 14 including the failing step. Do not submit
+any positions. The entire pre-tick frame must remain unchanged.
+
+Run the [bundle checks](abi5-bundles.md) on Ubuntu. The Chrome report
+records sprite_batch_v2 in the verified manifest. The Brownie P0 checks
+require native and browser agreement, shared budgets, interruption and
+recovery, and the existing typed and movement paths. They run without a
+Fairy example checkout. An optional external check uses a separately
+built Fairy Frames v2 example and its positions.mjs adapter.
+
+```sh
+node tools/web/verify-sprite-frames.mjs "$candidate/bundle.json" "$frames" "$fairy_example"
+```
+
+This checks CPU frame bytes only. The external example and its toolchain
+are separate from the compiler pinned for Brownie.
 
 ## 3.55 · Stopping and recovering a multi-plan tick
 

@@ -121,6 +121,7 @@ def fingerprint():
         TOOLS / "verify_tick_fuel.py",
         TOOLS / "verify_tick_session.py",
         ROOT / "tests/embed/abi5_fuel_350.json",
+        ROOT / "tests/fixtures/sprite_batch_v2.json",
         TOOLS / "verify-abi5-reference.py",
         TOOLS / "web/target.json",
         TOOLS / "web/build.py",
@@ -267,6 +268,13 @@ def verify(folder):
                 results[name]["browser"] = report["chrome"]
                 results[name]["tick_fuel_baseline"] = report["tickFuelBaseline"]
                 results[name]["plan_session"] = report["planSession"]
+                results[name]["sprite_batch_v2"] = report["sprite_batch_v2"]
+                require(
+                    report["planSession"]["cancelAfterFirst"]
+                    and report["planSession"]["preparations"]["repeated"] == 0
+                    and report["sprite_batch_v2"]["session"]["overflow"]["unchanged"],
+                    "ordered tick integration failed",
+                )
                 require(
                     report["singleWorker"]["requests"] == 1,
                     "single Worker check failed",
