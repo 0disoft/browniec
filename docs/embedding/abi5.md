@@ -1,4 +1,16 @@
-# Brownie C 3.41.0 rule SDK
+# Brownie C 3.42.0 rule SDK
+
+## Typed Worker preflight in 3.42
+
+Run `brownie preflight checkout.prepared --target typed-worker --json`.
+The read-only check validates source and deployment identities, policy and
+run limits, signature, generation and Fuel proof. It never issues a plan.
+Exit 0 means platform_check_required. Test the actual browser and authenticate
+the policy separately. Exit 3 means draft, stale, incompatible or unproven.
+Exit 2 indicates a malformed request or input error. The brownie.preflight/1
+report uses JSON paths relative to the deployment, policy and run documents.
+Generation diagnostics use decimal strings. Fuel limits denote the minimum
+required budget. A draft or unknown proof may accompany another diagnostic.
 
 ## Execution targets in 3.41
 

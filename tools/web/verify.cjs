@@ -2,7 +2,7 @@
 const {verifySingleWorker,measureSingleWorker} = require("./verify-single-worker.cjs");
 const {chromium} = require("playwright");
 const assert = require("node:assert/strict");
-const {execFileSync} = require("node:child_process");
+const {execFileSync,spawnSync} = require("node:child_process");
 const {createHash} = require("node:crypto");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -351,6 +351,90 @@ async function parity({vectors,matrix}) {
     } finally { worker.close(); }
 }
 
+function preflightFixtures() {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-preflight-"));
+    const cases = [];
+    try {
+        const cli = sdk+"/bin/brownie";
+        const range = path.join(dir,"ranges.json");
+        fs.writeFileSync(range,JSON.stringify({subtotal:{min:0,max:30000}}));
+        const dynamic = path.join(dir,"dynamic.brc");
+        fs.writeFileSync(dynamic,"rule f(n: bytes): i32 { for i in 0..n.len / 2 {}\nreturn 1 }");
+        const wide = path.join(dir,"wide.brc");
+        fs.writeFileSync(wide,"rule wide(n: u64): u64 { return n }");
+        function fixture(name, options, status, codes, change=()=>{}) {
+            const folder = path.join(dir,String(cases.length));
+            const sourcePath = ({dynamic,wide})[name] ?? sdk+"/examples/"+name+".brc";
+            execFileSync(cli,["prepare",sourcePath,"--output",folder,...options]);
+            const file = key=>path.join(folder,key);
+            const json = key=>JSON.parse(fs.readFileSync(file(key+".json")));
+            const draft = json("policy.draft");
+            const data = {source:fs.readFileSync(file(name+".brc"),"utf8"),
+                deployment:json("deployment"),policy:draft.policy,run:json("run")};
+            change(data);
+            fs.writeFileSync(file(name+".brc"),data.source);
+            fs.writeFileSync(file("run.json"),JSON.stringify(data.run));
+            if (status==="draft") data.policy=draft;
+            else fs.writeFileSync(file("policy.json"),JSON.stringify(data.policy));
+            const snapshot = ()=>fs.readdirSync(folder).sort().map(f=>[f,digest(fs.readFileSync(file(f)))]);
+            const before = snapshot();
+            const result = spawnSync(cli,["preflight",folder,"--target","typed-worker","--json"],{encoding:"utf8"});
+            const pass = status==="platform_check_required";
+            assert.equal(result.status,pass ? 0 : 3,result.stderr+result.stdout);
+            assert.deepEqual(snapshot(),before);
+            const report = JSON.parse(result.stdout);
+            assert.equal(report.schema,"brownie.preflight/1");
+            assert.equal(report.status,status);
+            assert.equal(report.compatible,pass);
+            assert.equal(report.authorized,false);
+            assert.deepEqual(report.diagnostics.map(d=>d.code),codes);
+            for (const d of report.diagnostics)
+                assert.ok(d.path.startsWith("$.") && "actual" in d && "limit" in d && d.fix);
+            if (codes.includes("generation")) {
+                assert.equal(report.diagnostics[0].actual,"9007199254740992");
+                assert.equal(report.diagnostics[0].limit,"9007199254740991");
+            }
+            if (codes.includes("input_bytes")) {
+                assert.equal(report.diagnostics[0].path,"$.policy.limits.input_bytes");
+                assert.equal(report.diagnostics[0].limit,65536);
+            }
+            if (codes.includes("fuel_too_low"))
+                assert.equal(report.diagnostics[0].limit,data.run.limits.fuel+1);
+            cases.push({data,report});
+        }
+        const ok = "platform_check_required";
+        fixture("checkout",[],ok,[]);
+        fixture("checkout",[],"draft",["draft"]);
+        fixture("checkout",[],"stale",["stale_deployment"],d=>d.source+=" ");
+        fixture("checkout",["--ranges",range],"incompatible",["policy_version"]);
+        fixture("checkout",["--generation","9007199254740991"],ok,[]);
+        fixture("checkout",["--generation","9007199254740992"],"incompatible",["generation","generation"]);
+        fixture("checkout",[],"incompatible",["fuel_too_low"],d=>d.run.limits.fuel--);
+        fixture("ledger",["--input-bytes","65536"],ok,[]);
+        fixture("ledger",["--input-bytes","65537"],"incompatible",["input_bytes","input_bytes"]);
+        fixture("ledger",["--input-bytes","65537"],"incompatible",["input_bytes"],d=>d.run.limits.input_bytes--);
+        fixture("ledger",[],"incompatible",["input_bytes","input_bytes"]);
+        fixture("wide",[],"incompatible",["output_type","input_type"]);
+        fixture("dynamic",["--input-bytes","40","--fuel","500"],"unproven",["fuel_unknown"]);
+        return cases;
+    } finally { fs.rmSync(dir,{recursive:true,force:true}); }
+}
+
+async function verifyPreflight(cases) {
+    const {TypedWorker} = await import("./brownie.mjs");
+    for (const {data,report} of cases) {
+        const worker = new TypedWorker();
+        try {
+            const plan = await worker.prepare(data);
+            if (!report.compatible || plan.bound!==report.fuel_upper ||
+                plan.deployment_digest!==report.deployment_digest || plan.program_digest!==report.program_digest)
+                throw Error("preflight mismatch: "+report.status);
+        } catch (err) {
+            if (report.compatible || err.message!=="invalid approval or input") throw err;
+        } finally { worker.close(); }
+    }
+}
+
 function approvalFixture(name, generation, ...limits) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-worker-"));
     try {
@@ -576,13 +660,15 @@ async function main() {
         }
         const singleWorker = await page.evaluate(verifySingleWorker);
         replayMovementCases(await page.evaluate(captureMovementCases));
+        const fixtures = preflightFixtures();
+        await page.evaluate(verifyPreflight,fixtures);
         await page.evaluate(verifyTyped,{checkout:approvalFixture("checkout",7),
             ledger:approvalFixture("ledger",9,"--input-bytes","261")});
         const result = await page.evaluate(verify,{source,bits64:bits});
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

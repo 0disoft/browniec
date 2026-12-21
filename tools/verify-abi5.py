@@ -317,6 +317,16 @@ def exercise(sdk, work):
             and policy["limits"]["fuel"] == report["analysis"]["fuel_upper"]
         )
         save(files["policy"], policy)
+        if template == "checkout":
+            check = call("preflight", dest, "--target", "typed-worker", "--json")
+            assert check["compatible"] and check["authorized"] is False
+            assert check["status"] == "platform_check_required" and not check["diagnostics"]
+            assert check["fuel_upper"] == policy["limits"]["fuel"]
+            assert check["deployment_digest"] == report["deployment_digest"]
+            save(files["policy"], dict(policy, deployment_digest="0" * 64))
+            call("preflight", dest, "--target", "typed-worker", reject=True)
+            save(files["policy"], policy)
+            print("PASS read-only Worker preflight, exact Fuel and stale policy rejection")
         for key, file in files.items():
             validate(key, json.loads(file.read_text()))
         result = run(files, row)

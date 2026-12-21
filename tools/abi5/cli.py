@@ -1145,9 +1145,166 @@ def prepare(lib, im, d, dep, args):
     }
 
 
+class StaleDeployment(ValueError):
+    def __init__(self, stored, current):
+        self.stored = identity(stored)
+        self.current = identity(current)
+        super().__init__("stale deployment")
+
+
+def worker_preflight(meta, target, interface):
+    issues = []
+
+    def issue(code, path, actual, limit, fix):
+        issues.append(
+            {"code": code, "path": path, "actual": actual, "limit": limit, "fix": fix}
+        )
+
+    versions = [f"brownie.policy/{v}" for v in target["policy"]]
+    if meta["policy_schema"] not in versions:
+        issue(
+            "policy_version",
+            "$.policy.schema",
+            meta["policy_schema"],
+            versions,
+            "Use a target supporting this policy. Preserve range constraints.",
+        )
+    scalars = interface["scalars"]
+    if meta["output"] not in scalars:
+        issue(
+            "output_type",
+            "$.deployment.output",
+            meta["output"],
+            scalars,
+            "Choose a supported return type and prepare again.",
+        )
+    inputs = meta["inputs"]
+    if len(inputs) > interface["parameters"]:
+        issue(
+            "parameter_count",
+            "$.deployment.inputs",
+            len(inputs),
+            interface["parameters"],
+            "Reduce the signature and prepare again.",
+        )
+    for index, field in enumerate(inputs):
+        if field["type"] not in scalars and not (
+            len(inputs) == 1 and field["type"] == "bytes"
+        ):
+            issue(
+                "input_type",
+                f"$.deployment.inputs[{index}].type",
+                field["type"],
+                scalars,
+                "Use supported scalar types or one exclusive bytes input.",
+            )
+    generation = meta["generation"]
+    ceiling = {"safe-integer": 2**53 - 1, "u64": 2**64 - 1}[target["generation"]]
+    for name, limits in (
+        ("policy", meta["approval_limits"]),
+        ("run", meta["run_limits"]),
+    ):
+        if generation > ceiling:
+            issue(
+                "generation",
+                f"$.{name}.generation",
+                str(generation),
+                str(ceiling),
+                "Obtain a new reviewed generation without rounding or reusing IDs.",
+            )
+        if (
+            inputs
+            and inputs[0]["type"] == "bytes"
+            and limits["input_bytes"] > interface["bytes_capacity"]
+        ):
+            issue(
+                "input_bytes",
+                f"$.{name}.limits.input_bytes",
+                limits["input_bytes"],
+                interface["bytes_capacity"],
+                "Prepare with a smaller byte limit and review both grants.",
+            )
+    upper = meta["fuel_upper"]
+    fuel = meta["run_limits"]["fuel"]
+    if upper is None:
+        issue(
+            "fuel_" + meta["proof_status"],
+            "$.run.limits.fuel",
+            fuel,
+            None,
+            "Bound the work and re-run analyze --explain before preparation.",
+        )
+    elif fuel < upper:
+        issue(
+            "fuel_too_low",
+            "$.run.limits.fuel",
+            fuel,
+            upper,
+            "Review a run budget at least as large as the proven upper bound.",
+        )
+    incompatible = any(i["code"] != "fuel_unknown" for i in issues)
+    if not meta["reviewed"]:
+        issue(
+            "draft",
+            "$.policy",
+            "policy.draft.json",
+            "policy.json",
+            "Have the host review the policy independently before deployment.",
+        )
+    if incompatible:
+        status = "incompatible"
+    elif upper is None:
+        status = "unproven"
+    elif not meta["reviewed"]:
+        status = "draft"
+    else:
+        status = "platform_check_required"
+    return {
+        "status": status,
+        "program_digest": meta["program_digest"],
+        "deployment_digest": meta["deployment_digest"],
+        "reviewed": meta["reviewed"],
+        "proof_status": meta["proof_status"],
+        "fuel_upper": upper,
+        "diagnostics": issues,
+    }
+
+
+def preflight(lib, api, stack, args):
+    spec = load(ROOT / "spec/targets.json")
+    require(spec["schema"] == "brownie.targets/1", "unknown target contract")
+    target = spec["targets"][args.target]
+    try:
+        meta, _, _ = prepared(lib, api, stack, args.project, False, False)
+    except StaleDeployment as exc:
+        result = {
+            "status": "stale",
+            "diagnostics": [
+                {
+                    "code": "stale_deployment",
+                    "path": "$.deployment",
+                    "actual": exc.stored,
+                    "limit": exc.current,
+                    "fix": "Prepare the current source again and request a new review.",
+                }
+            ],
+        }
+    else:
+        result = worker_preflight(meta, target, spec["interfaces"][target["interface"]])
+    return dict(
+        schema="brownie.preflight/1",
+        target=args.target,
+        authorized=False,
+        compatible=result["status"] == "platform_check_required",
+        **result,
+    )
+
+
 def prepared(lib, api, stack, folder, execute_rules, strict, *, approval_proof=False):
     im, d, dep = compile_rule(api, stack, folder / "project.json")
-    require(load(folder / "deployment.json") == dep, "stale deployment")
+    stored = load(folder / "deployment.json")
+    if stored != dep:
+        raise StaleDeployment(stored, dep)
     run = load(folder / "run.json")
     try:
         policy = load(folder / "policy.json")
@@ -1412,6 +1569,8 @@ def replay_command(lib, api, stack, args):
 
 
 def invoke(lib, api, stack, args):
+    if args.command == "preflight":
+        return preflight(lib, api, stack, args)
     if args.command in ("tick-record", "tick-replay"):
         return replay_command(lib, api, stack, args)
     if args.command in ("diff", "compare"):
@@ -1541,6 +1700,10 @@ def main():
         )
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    check = commands.add_parser("preflight", help="check a prepared directory without approval")
+    check.add_argument("project", metavar="PREPARED", type=Path)
+    check.add_argument("--target", choices=["typed-worker"], required=True)
+    check.add_argument("--json", action="store_true")
     for action in ("tick-record", "tick-replay"):
         tick = commands.add_parser(action, help="record or compare a selected offline tick")
         tick.add_argument("case", type=Path)
@@ -1652,9 +1815,11 @@ def main():
         with ExitStack() as stack:
             result = invoke(lib, api, stack, args)
             if getattr(args, "json", False):
-                result["diagnostics"] = []
+                result.setdefault("diagnostics", [])
             if result is not None:
                 print(json.dumps(result, indent=2))
+                if args.command == "preflight" and not result["compatible"]:
+                    raise SystemExit(3)
                 if getattr(args, "corpus", None) and not result["corpus"]["complete"]:
                     raise SystemExit(3)
     except (OSError, ValueError, RecursionError, OverflowError) as exc:
