@@ -1,0 +1,21 @@
+id,requirements,scenario,condition,required_observation,status
+S01,R01 R02,Shipping,Eligible order totals 29999 and 30000,Fees 3000 and 0 respectively. Both are successful values,proposed
+S02,R02 R04,Coupon,"Member, subtotal 30000, coupon 1000",Apply coupon first. Shipping uses 29000. Final charge 32000 with a reason for each stage,proposed
+S03,R01 R02,Coupon,"Nonmember, subtotal 30000, coupon 1000",Coupon is inapplicable. Continue with original subtotal and return 30000,proposed
+S04,R01 R05,Coupon,Coupon -1 supplied as a valid signed integer,Preserve InvalidCoupon as a rule failure. Do not infer an access denial,proposed
+S05,R01 R03 R04,Access,"Owner matches, account active, no other match",Allow with the owner rule identified,proposed
+S06,R03 R07,Access,"Owner matches and account suspended, in either declaration order",Deny wins. Keep both matches and the suspending rule as decisive,proposed
+S07,R01 R03,Access,No owner match and no applicable suspension rule,No applicable rule. No access grant and no fabricated denial reason,proposed
+S08,R01 R03 R08,Access,Owner matched but another required check traps or times out,No decision or grant. Distinguish trap from deadline and preserve confirmed spend,proposed
+S09,R02 R05,Access,"Duplicate rule key, cyclic dependency or incompatible predecessor type",Reject each composition before execution. Identify offending edge or key,proposed
+S10,R05 R07,Access,"Missing owner field, unknown field or integer 1 in a boolean field",Reject before evaluating rules. Never fill an implicit default,proposed
+S11,R05 R06,Access,Generation 9007199254740993 sent to a target limited to safe integers,Reject before activation. Never round or reuse another approval,proposed
+S12,R02 R07,Game,"Start x=10 and hp=10, dx=3 and hit=3",Propose x=13 and hp=7 from one snapshot. Host applies both only after success,proposed
+S13,R01 R02 R04,Game,"Damage succeeds before movement overflows at x=2147483647, dx=1",Report a movement trap. Do not publish either update,proposed
+S14,R04 R06,Replay,"First values 44 and 38, identical Blocked stop in the next step",Detect the first stage difference and block unreviewed promotion without exposing values by default,proposed
+S15,R06 R07,Lifecycle,"Acquire generation 7, publish 8, then roll back to prior content",Existing valid evaluation stays on 7. New evaluation sees 8. Restore prior content only with fresh approval above 8,proposed
+S16,R06 R08,Lifecycle,Revoke generation 7 before publication or present stale expected generation,Reject the stale operation. No revoked result may authorize a new action,proposed
+S17,R08,Budget,"Proven total B including composition overhead, ceiling B then B-1, or unknown bound","Accept B, reject B-1 and unknown under strict approval. No execution during approval",proposed
+S18,R01 R08,Budget,"Next step requires 5 units but only 4 remain, or an executing rule exhausts Fuel",Defer before the step versus runtime trap. Neither publishes a decision,proposed
+S19,R04 R07,Replay,Same approved bundle and input repeated on supported targets without external interruption,"Same decision, typed values, reasons, logical trace order, error sites and Fuel under one cost model",proposed
+S20,R04 R08,Replay,Optional explanation exceeds the approved diagnostic limit,"Flag truncation, retain the decisive reason and stop, omit raw input and preserve the result",proposed

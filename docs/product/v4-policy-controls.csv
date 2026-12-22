@@ -1,0 +1,13 @@
+id,source,input_json,outcome,value,reason,error,offset,fuel_used,generation
+B01,examples/v3/shipping.brc,"{""total"":29999}",return,3000,,0,0,7,7
+B02,examples/v3/shipping.brc,"{""total"":30000}",return,0,,0,0,7,7
+B03,examples/v3/shipping.brc,"{""total"":30001}",return,0,,0,0,7,7
+B04,examples/v3/checkout.brc,"{""subtotal"":29999,""member"":true,""coupon"":1000}",return,32999,,0,0,24,7
+B05,examples/v3/checkout.brc,"{""subtotal"":30000,""member"":true,""coupon"":1000}",return,32000,,0,0,28,7
+B06,examples/v3/checkout.brc,"{""subtotal"":30000,""member"":false,""coupon"":1000}",return,30000,,0,0,18,7
+B07,examples/v3/checkout.brc,"{""subtotal"":30000,""member"":true,""coupon"":30001}",return,3000,,0,0,29,7
+B08,examples/v3/checkout.brc,"{""subtotal"":-1,""member"":true,""coupon"":0}",fail,,InvalidSubtotal,40,98,8,7
+B09,examples/v3/checkout.brc,"{""subtotal"":30000,""member"":true,""coupon"":-1}",fail,,InvalidCoupon,40,153,11,7
+B10,examples/v3/move_x_v1.brc,"{""x"":10,""dx"":3}",return,13,,0,0,5,7
+B11,examples/v3/move_x_v1.brc,"{""x"":2147483647,""dx"":1}",trap,,,6,49,4,7
+B12,examples/v3/damage_v1.brc,"{""hp"":10,""hit"":3}",return,7,,0,0,5,7
