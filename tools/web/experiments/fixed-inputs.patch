@@ -1,0 +1,217 @@
+diff -ru '--exclude=scalar.mjs' base/scalar-session.js fixed/scalar-session.js
+--- base/scalar-session.js
++++ fixed/scalar-session.js
+@@ -85,6 +85,16 @@
+     const deferred = plan=>({generation:plan.generation,output,outcome:"deferred",
+         value:null,error:null,reason:null,offset:null,fuel_used:0});
+
++    const target = new DataView(e.memory.buffer,staging,bytesCapacity);
++    function tickPacked(plan,view,start,cap) {
++        if (!active || active!==plan || kinds[0]==="bytes") throw Error("invalid packed plan");
++        if (!Number.isInteger(cap) || cap<0 || cap>0xffffffff) throw RangeError("invalid cap");
++        for (let i=0;i<kinds.length*8;i+=4)
++            target.setUint32(i,view.getUint32(start+i,true),true);
++        const status = e.scalar_tick_capped(plan.generation,kinds.length,cap);
++        return scalarResult(plan,status);
++    }
++
+     function tickCapped(plan,args,cap) {
+         if (!Number.isInteger(cap) || cap<0 || cap>0xffffffff)
+             throw RangeError("expected a u32 Fuel cap");
+@@ -123,6 +133,10 @@
+         cells.forEach((cell,i)=>writeCell(view,i*8,kinds[i],cell));
+         const status = cap===undefined ? e.scalar_tick(plan.generation,cells.length) :
+             e.scalar_tick_capped(plan.generation,cells.length,cap);
++        return scalarResult(plan,status);
++    }
++
++    function scalarResult(plan,status) {
+         if (status===8) return deferred(plan);
+         if (status===4 && e.fairy_event(4)===4)
+             return {generation:plan.generation,output,outcome:"denied",value:null,
+@@ -139,7 +153,7 @@
+         const value = error ? null : decodeCell(output,bits);
+         return {generation:plan.generation,output,outcome,value,error,reason,offset,fuel_used:e.fairy_event(2)>>>0};
+     }
+-    return Object.freeze({prepare,tick,tickCapped,bytesCapacity});
++    return Object.freeze({prepare,tick,tickCapped,tickPacked,bytesCapacity});
+ }
+
+ export function loadScalar() { return load(); }
+diff -ru '--exclude=scalar.mjs' base/typed-batch.mjs fixed/typed-batch.mjs
+--- base/typed-batch.mjs
++++ fixed/typed-batch.mjs
+@@ -1,5 +1,5 @@
+ import {cellBytes,modes} from "./worker-compat.mjs";
+-import {writeCell,decodeCell} from "./typed-cells.mjs";
++import {writeCell,decodeCell,checkedCell} from "./typed-cells.mjs";
+
+ // Both endpoints use the approved signature. Only the staging buffer transfers.
+ const word = Uint32Array.BYTES_PER_ELEMENT;
+@@ -57,6 +57,36 @@
+         first_local_limit:local,first_budget_pressure:pressure};
+ }
+
++function putCell(view,pos,kind,value) {
++    if (kind!=="i32") return writeCell(view,pos,kind,value);
++    checkedCell(kind,value);
++    view.setInt32(pos,value,true);
++    view.setInt32(pos+word,value>>31,true);
++}
++
++// Only canonical i32 and bool encodings need checks. Every 64-bit bit pattern
++// is valid for i64 and u64. Policy ranges are checked by the actual VM entry.
++export function fixedLayout(params) {
++    if (params[0]?.[1]==="bytes") return null;
++    const checks = [];
++    for (let i=0;i<params.length;i++) {
++        const kind = params[i][1];
++        if (kind==="i32" || kind==="bool") checks.push({offset:i*cellBytes,bool:kind==="bool"});
++        else if (kind!=="i64" && kind!=="u64") throw TypeError("unknown scalar");
++    }
++    const width = params.length*cellBytes;
++    return {width,validate(view,start) {
++        if (start+width>view.byteLength) throw TypeError("truncated row");
++        for (let i=0;i<checks.length;i++) {
++            const {offset,bool} = checks[i];
++            const low = view.getInt32(start+offset,true);
++            const high = view.getInt32(start+offset+word,true);
++            if (bool ? high!==0 || (low!==0 && low!==1) : high!==(low>>31))
++                throw TypeError("noncanonical scalar");
++        }
++    }};
++}
++
+ export function packRows(params,rows,maxBytes,tickFuel,caps) {
+     const count = rows.length;
+     const shared = tickFuel!==undefined;
+@@ -107,7 +137,7 @@
+             const row = rows[i];
+             if (!Array.isArray(row) || row.length!==params.length) throw TypeError("invalid row");
+             for (let j=0;j<params.length;j++) {
+-                writeCell(view,pos,params[j][1],row[j]);
++                putCell(view,pos,params[j][1],row[j]);
+                 pos += cellBytes;
+             }
+         }
+@@ -115,7 +145,7 @@
+     return shared ? {buffer,count,tickFuel} : {buffer,count};
+ }
+
+-export function executeRows({buffer,count,tickFuel},params,generation,execute,maxBytes,shared=false) {
++export function executeRows({buffer,count,tickFuel},params,generation,execute,maxBytes,shared=false,fixed=null) {
+     if (shared) checkFuel(tickFuel);
+     else if (tickFuel!==undefined) throw TypeError("unexpected tickFuel");
+     const limits = shared ? modes.fuelBatch : modes.batch;
+@@ -128,6 +158,19 @@
+         (binary ? buffer.byteLength<header : buffer.byteLength!==header))
+         throw TypeError("invalid batch");
+     const view = new DataView(buffer);
++    if (shared && fixed) {
++        for (let i=0;i<count;i++) {
++            const start = base+i*stride;
++            if (view.getUint32(i*limits.header,true)!==start) throw TypeError("invalid step offset");
++            fixed.layout.validate(view,start);
++        }
++        const row = {generation,execute:fixed.bind(view),args:0,cap:0};
++        return runShared(count,tickFuel,i=>{
++            row.args = base+i*stride;
++            row.cap = view.getUint32(i*limits.header+word,true);
++            return row;
++        });
++    }
+     let pos = header;
+     function decode(i) {
+         const start = base+i*stride;
+@@ -190,6 +233,28 @@
+     const count = steps?.length;
+     if (!Array.isArray(steps) || !Number.isInteger(count) || count<1 || count>limits.steps)
+         throw RangeError("invalid step count");
++    const width = snapshot.plans[0].signature.params.length;
++    if (snapshot.plans.every(({signature:{params}})=>params.length===width && params[0]?.[1]!=="bytes")) {
++        const stride = limits.header+width*cellBytes;
++        if (count*stride>limits.payload) throw RangeError("tick exceeds 1 MiB");
++        const buffer = new ArrayBuffer(count*stride), view = new DataView(buffer);
++        const slots = new Uint8Array(count);
++        for (let i=0;i<count;i++) {
++            const step = steps[i];
++            const slot = stepSlot(snapshot,step);
++            const {args,cap=0xffffffff} = step;
++            checkCap(cap);
++            if (!Array.isArray(args) || args.length!==width) throw TypeError("invalid row");
++            slots[i] = slot;
++            const start = i*stride;
++            view.setUint32(start,slot,true);
++            view.setUint32(start+word,cap,true);
++            const params = snapshot.plans[slot].signature.params;
++            for (let j=0;j<width;j++)
++                putCell(view,start+limits.header+j*cellBytes,params[j][1],args[j]);
++        }
++        return {request:{generation:snapshot.generation,buffer,count,tickFuel},slots};
++    }
+     let size = 0;
+     const staged = [];
+     for (let i=0;i<count;i++) {
+@@ -236,6 +301,31 @@
+         throw TypeError("invalid tick");
+     const view = new DataView(buffer);
+     let pos = 0;
++    if (engines.every(engine=>engine.fixed)) {
++        // A full pass over the private transferred buffer precedes every VM call.
++        for (let i=0;i<count;i++) {
++            if (pos+limits.header>buffer.byteLength) throw TypeError("truncated header");
++            const engine = engines[view.getUint32(pos,true)];
++            if (!engine) throw TypeError("unknown plan");
++            pos += limits.header;
++            engine.fixed.layout.validate(view,pos);
++            pos += engine.fixed.layout.width;
++        }
++        if (pos!==buffer.byteLength) throw TypeError("unexpected trailing bytes");
++        const rows = engines.map(({fixed},i)=>({
++            generation:snapshot.plans[i].generation,key:snapshot.plans[i].key,
++            execute:fixed.bind(view),args:0,cap:0,width:fixed.layout.width
++        }));
++        pos = 0;
++        const report = runShared(count,tickFuel,()=>{
++            const row = rows[view.getUint32(pos,true)];
++            row.cap = view.getUint32(pos+word,true);
++            row.args = pos+limits.header;
++            pos = row.args+row.width;
++            return row;
++        });
++        return {generation,...report,...(report.committed ? {} : {key:report.event.key})};
++    }
+     const steps = [];
+     for (let i=0;i<count;i++) {
+         const slot = view.getUint32(pos,true);
+diff -ru '--exclude=scalar.mjs' base/typed-worker.mjs fixed/typed-worker.mjs
+--- base/typed-worker.mjs
++++ fixed/typed-worker.mjs
+@@ -1,6 +1,6 @@
+ import {cellBytes,maxBytes,modes} from "./worker-compat.mjs";
+ import {checkedCell,cellFromJSON} from "./typed-cells.mjs";
+-import {executeRows,executeSteps} from "./typed-batch.mjs";
++import {executeRows,executeSteps,fixedLayout} from "./typed-batch.mjs";
+ import {loadScalar} from "./scalar.mjs";
+
+ const encoder = new TextEncoder();
+@@ -119,7 +119,9 @@
+         signature,limits:run.limits,bound:plan.bound,...(ranges ? {
+             ranges:Object.fromEntries(ranges.map(([i,min,max])=>[signature.params[i][0],{min,max}]))
+         } : {})};
+-    return {info,execute:args=>vm.tick(plan,args),capped:(args,cap)=>vm.tickCapped(plan,args,cap)};
++    const layout = fixedLayout(signature.params);
++    const fixed = layout && {layout,bind:view=>(start,cap)=>vm.tickPacked(plan,view,start,cap)};
++    return {info,fixed,execute:args=>vm.tick(plan,args),capped:(args,cap)=>vm.tickCapped(plan,args,cap)};
+ }
+
+ async function approveSession({generation,plans}) {
+@@ -156,7 +158,7 @@
+     if ((op==="batch" || op==="fuelBatch") && single) {
+         const shared = op==="fuelBatch";
+         return executeRows(args,single.info.signature.params,single.info.generation,
+-            shared ? single.capped : single.execute,maxBytes,shared);
++            shared ? single.capped : single.execute,maxBytes,shared,single.fixed);
+     }
+     throw Error("invalid operation");
+ }

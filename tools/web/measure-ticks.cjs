@@ -140,15 +140,21 @@ async function main() {
     const json = file=>JSON.parse(fs.readFileSync(file));
     const record = json(path.join(web,"build.json"));
     const profile = process.argv.includes("--profile");
+    const compare = process.argv.indexOf("--compare-web");
+    const other = compare<0 ? null : path.resolve(process.argv[compare+1]);
+    if (profile && other) throw Error("compare only without probes");
+    const candidate = other && json(path.join(other,"build.json"));
+    if (candidate && (candidate.memoryBytes!==record.memoryBytes ||
+        candidate.fairyRevision!==record.fairyRevision)) throw Error("incompatible web comparison");
     const assets = profile ? require("./profile-ticks.cjs").probes(web,record) : null;
     const server = http.createServer(({url},res)=>{
-        const diagnostic = profile && url.startsWith("/probe/");
+        const diagnostic = (profile || other) && url.startsWith("/probe/");
         if (diagnostic) url = url.slice(6);
         if (url==="/") return res.writeHead(200,{"Content-Type":"text/html","Cross-Origin-Opener-Policy":"same-origin",
             "Cross-Origin-Embedder-Policy":"require-corp"}).end("<!doctype html>");
         if (!/^\/[a-z-]+\.(mjs|wasm)$/.test(url)) return res.writeHead(404).end();
         res.writeHead(200,{"Content-Type":url.endsWith(".wasm")?"application/wasm":"text/javascript",
-            "Cross-Origin-Embedder-Policy":"require-corp"}).end((diagnostic && assets.get(url.slice(1))) || fs.readFileSync(path.join(web,url)));
+            "Cross-Origin-Embedder-Policy":"require-corp"}).end((diagnostic && assets?.get(url.slice(1))) || fs.readFileSync(path.join(diagnostic && other ? other : web,url)));
     });
     let browser;
     try {
@@ -159,7 +165,7 @@ async function main() {
             grants[key]={source:fs.readFileSync(src,"utf8"),deployment:json(dir+"/deployment.json"),
                 policy:json(dir+"/policy.draft.json").policy,run:json(dir+"/run.json")};
         }
-        if (profile) {
+        if (profile || other) {
             const src=path.join(web,"ledger.brc"), dir=path.join(tmp,"ledger");
             execFileSync(path.join(root,"native/bin/brownie"),["prepare",src,"--output",dir,"--require-proof","--input-bytes","9"]);
             grants.ledger={source:fs.readFileSync(src,"utf8"),deployment:json(dir+"/deployment.json"),
@@ -170,12 +176,13 @@ async function main() {
         const page=await browser.newPage();
         await page.goto("http://127.0.0.1:"+server.address().port);
         const samples=100;
-        if (profile) {
+        if (profile || other) {
             const diagnostic=await browser.newPage();
             await diagnostic.goto(page.url()+"probe/");
             if (!await page.evaluate(()=>crossOriginIsolated) || !await diagnostic.evaluate(()=>crossOriginIsolated))
                 throw Error("profiling needs isolated clocks");
-            const meta={version:record.brownie,cpu:os.cpus()[0].model,chrome:browser.version(),
+            const meta={version:record.brownie,
+                ...(other ? {candidate:candidate.brownie,experiment:candidate.experiment} : {}),cpu:os.cpus()[0].model,chrome:browser.version(),
                 samples,rounds:5,unit:"ms",isolated:true};
             console.log(JSON.stringify(meta));
             for (let round=1;round<=meta.rounds;round++) for (const count of [1,100,1000,4096])
@@ -185,13 +192,13 @@ async function main() {
                     const modes = scenario==="alternate" ? ["session"] : ["session","fuelBatch"];
                     for (const mode of round%2 ? modes : modes.reverse()) {
                         let baseline;
-                        for (const probe of round%2 ? [false,true] : [true,false]) {
-                            const result=await (probe?diagnostic:page).evaluate(measure,
-                                {mode,count,scenario,grants:pair,memoryBytes:record.memoryBytes,samples,probe});
+                        for (const second of round%2 ? [false,true] : [true,false]) {
+                            const result=await (second?diagnostic:page).evaluate(measure,
+                                {mode,count,scenario,grants:pair,memoryBytes:record.memoryBytes,samples,probe:profile && second});
                             if (result.messages!==1 || (baseline && baseline.transferBytes!==result.transferBytes))
                                 throw Error("unexpected request size");
                             baseline=result;
-                            console.log(JSON.stringify({round,probe,...result}));
+                            console.log(JSON.stringify({round,...(other ? {candidate:second} : {probe:second}),...result}));
                         }
                     }
                 }

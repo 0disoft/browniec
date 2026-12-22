@@ -1,4 +1,4 @@
-"""Validate paired measure-ticks.cjs --profile JSONL and export per-round CSV."""
+"""Validate paired measure-ticks.cjs --profile or --compare-web JSONL and export per-round CSV."""
 import csv
 import json
 import math
@@ -13,10 +13,12 @@ def summarize(source, output):
     header, *records = map(json.loads, source.read_text().splitlines())
     if (header["unit"], header["isolated"], header["rounds"], header["samples"]) != ("ms", True, 5, 100):
         raise ValueError("expected five isolated 100-sample rounds")
+    comparison = "candidate" in header
+    variant = "candidate" if comparison else "probe"
     pairs = {}
     for row in records:
         key = (row["count"], row["scenario"], row["mode"])
-        sample = (row["round"], row["probe"])
+        sample = (row["round"], row[variant])
         group = pairs.setdefault(key, {})
         if sample in group:
             raise ValueError(f"duplicate {key} {sample}")
@@ -32,7 +34,7 @@ def summarize(source, output):
         if not 0 < row["p50"] <= row["p95"] <= row["p99"]:
             raise ValueError("invalid timing distribution")
         phases = row.pop("phases", {})
-        if set(phases) != (set(PHASES) if row["probe"] else set()):
+        if set(phases) != (set(PHASES) if not comparison and row["probe"] else set()):
             raise ValueError("unexpected phases")
         if phases and not math.isclose(sum(phases.values()), row["meanMs"], abs_tol=1e-8):
             raise ValueError("phase accounting mismatch")
@@ -48,15 +50,23 @@ def summarize(source, output):
     if pairs.keys() != expected or any(group.keys() != samples for group in pairs.values()):
         raise ValueError("incomplete profile")
     print(header)
-    print("count scenario mode p95-off p95-on paired-mean-overhead% mean-on", *PHASES)
+    if comparison:
+        print("count scenario mode p95-base p95-candidate delta% worst-round% p99-base p99-candidate")
+    else:
+        print("count scenario mode p95-off p95-on paired-mean-overhead% mean-on", *PHASES)
     for key, group in sorted(pairs.items()):
         off, on = [[group[i, flag] for i in range(1, 6)] for flag in (False, True)]
-        overhead = median(100 * (b["meanMs"] / a["meanMs"] - 1) for a, b in zip(off, on))
-        values = [median(r["p95"] for r in rows) for rows in (off, on)] + [overhead]
-        values.extend(median(r[field] for r in on) for field in ["meanMs", *PHASES])
+        values = [median(r["p95"] for r in rows) for rows in (off, on)]
+        if comparison:
+            worst = max(100 * (b["p95"] / a["p95"] - 1) for a, b in zip(off, on))
+            values.extend([100 * (values[1] / values[0] - 1), worst])
+            values.extend(median(r["p99"] for r in rows) for rows in (off, on))
+        else:
+            values.append(median(100 * (b["meanMs"] / a["meanMs"] - 1) for a, b in zip(off, on)))
+            values.extend(median(r[field] for r in on) for field in ["meanMs", *PHASES])
         print(*key, *(f"{v:.4f}" for v in values))
     with output.open("w", newline="") as stream:
-        columns = [k for k in records[0] if k not in PHASES] + PHASES
+        columns = [k for k in records[0] if k not in PHASES] + ([] if comparison else PHASES)
         writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
         writer.writeheader()
         for row in records:

@@ -34,12 +34,20 @@ async function capture({grants,fixture}) {
         const axes = fixture.initial.flatMap((sprite,i)=>[0,1].map(j=>({
             key:"move",input:"axis"+(2*i+j),args:[sprite[j],fixture.delta[i][j]],cap:5
         })));
-        records.sprite = await recordWorkerTick(single,move,axes,{...options,tickFuel:20n});
+        const initial = axes[0].args[0];
+        const sprite = recordWorkerTick(single,move,axes,{...options,tickFuel:20n});
+        axes[0].args[0] = initial+1;
+        records.sprite = await sprite;
+        if (records.sprite.inputs.axis0.x!==initial) throw Error("aliased scalar recording");
+        axes[0].args[0] = initial;
         axes[2].args = [2147483647,1];
         records.overflow = await recordWorkerTick(single,move,axes,{...options,tickFuel:20n});
         const ledger = await single.prepare(grants.ledger);
         const packet = {key:"ledger",input:"payload",args:[Uint8Array.of(70,66,1,0,137)]};
-        records.bytes = await recordWorkerTick(single,ledger,[packet],{...options,tickFuel:100000n});
+        const bytes = recordWorkerTick(single,ledger,[packet],{...options,tickFuel:100000n});
+        packet.args[0].fill(0);
+        records.bytes = await bytes;
+        if (records.bytes.inputs.payload.hex!=="4642010089") throw Error("aliased byte recording");
         const denial = await recordWorkerTick(single,ledger,[{...packet,args:[new Uint8Array(262)]}],
             {tickFuel:100000n,tickTimeoutMs:1000});
         if (denial.observed!==null || denial.unavailable!=="denied" || "inputs" in denial)

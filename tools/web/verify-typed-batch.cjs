@@ -74,15 +74,17 @@ async function verifyTypedBatch({checkout,ledger,move}) {
             }
         }
         await guest(plan,row,[-1n,true,0n],"fail");
-        const {packRows,executeRows} = await import("./typed-batch.mjs");
+        const {packRows,executeRows,fixedLayout} = await import("./typed-batch.mjs");
         async function corrupt(params,input,mutate) {
             const packed = packRows(params,[input,input],65536,1n);
             mutate(new DataView(packed.buffer),packed);
             let entered = false;
-            await rejects(Promise.resolve().then(()=>executeRows(packed,params,1,()=>{
-                entered = true;
-                throw Error("entered VM");
-            },65536,true)),"TypeError");
+            const enter = ()=>{ entered = true; throw Error("entered VM"); };
+            const layouts = [null];
+            if (fixedLayout && params[0]?.[1]!=="bytes")
+                layouts.push({layout:fixedLayout(params),bind:()=>enter});
+            for (const layout of layouts)
+                await rejects(Promise.resolve().then(()=>executeRows(packed,params,1,enter,65536,true,layout)),"TypeError");
             check(!entered,"preflight");
         }
         for (const mutate of [v=>v.setUint32(8,0,true),v=>v.setBigUint64(48,2n,true),

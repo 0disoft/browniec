@@ -61,6 +61,22 @@ async function verifyPlanSession({move,damage,ledger,cases,probe=false}) {
         await rejects(tick(Array(4097).fill(first)));
         await rejects(session.tick(structuredClone(active),[first],options));
         check(requests===cases.length,"local rejection");
+        const {packSteps,executeSteps,fixedLayout} = await import("./typed-batch.mjs");
+        const {request} = packSteps(active,[first,first],10n,65536);
+        new DataView(request.buffer).setBigUint64(request.buffer.byteLength-8,0x80000000n,true);
+        let entered = 0;
+        const enter = ()=>{ entered++; throw Error("unexpected VM entry"); };
+        const engines = active.plans.map(p=>({capped:enter,
+            fixed:fixedLayout && {layout:fixedLayout(p.signature.params),bind:()=>enter}}));
+        try { executeSteps(active,request,engines,65536); throw Error("invalid final cell accepted"); }
+        catch (err) { if (!(err instanceof TypeError)) throw err; }
+        check(entered===0,"final cell preflight");
+        const mutable = [10,-3];
+        const pending = tick([{key:"move",args:mutable}]);
+        mutable[0] = 100;
+        await rejects(tick([first]));
+        check((await pending).events[0].value===7,"request owns staged input");
+        check((await tick([{key:"move",args:mutable}])).events[0].value===97,"fresh staging");
         const invalid = structuredClone(plans[1]);
         invalid.bundle.run.generation++;
         for (const candidate of [[],[...plans,plans[0]],[plans[0],plans[0]],[plans[0],invalid]])

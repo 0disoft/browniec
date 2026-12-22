@@ -1,4 +1,4 @@
-# Brownie C 3.64.0 rule SDK
+# Brownie C 3.65.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1953,6 +1953,12 @@ trace.first_difference and trace.changes. Only --trace --show-values
 includes values in the trace. A deferred step has no guest event, and
 a terminated Worker has no deterministic replay. Preserve its diagnostics
 separately. Never rerun a live tick to obtain a recording.
+
+## 3.65 · Fixed-width Worker staging
+
+See the [paired benchmark](../engineering/abi5-365-staging.md) for the
+tested fixed-width input path and adoption decision. The Worker packet
+layout, approval model and Fuel accounting remain unchanged.
 
 ## 3.64 · Single Worker profiling
 
