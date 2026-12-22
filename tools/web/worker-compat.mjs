@@ -5,7 +5,7 @@ export const modes = Object.freeze({
     batch: Object.freeze({"plans": 1, "budget": "row", "steps": 4096, "payload": 1048576, "header": 0, "packet_header": 8, "previous": false, "replay": false}),
     fuelBatch: Object.freeze({"plans": 1, "budget": "tick", "steps": 4096, "payload": 1048576, "header": 8, "packet_header": 8, "previous": false, "replay": true}),
     session: Object.freeze({"plans": 2, "budget": "tick", "steps": 4096, "payload": 1048576, "header": 8, "packet_header": 4, "previous": false, "replay": true}),
-    linked: Object.freeze({"plans": 2, "budget": "tick", "steps": 4096, "payload": 1048576, "header": 12, "packet_header": 4, "previous": true, "replay": false}),
+    linked: Object.freeze({"plans": 2, "budget": "tick", "steps": 4096, "payload": 1048576, "header": 12, "packet_header": 4, "previous": true, "replay": true}),
 });
 // End Worker contract
 

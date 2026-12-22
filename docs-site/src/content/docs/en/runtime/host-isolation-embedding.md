@@ -1,9 +1,9 @@
 ---
 title: Host Integration, Isolation, and Embedding
-description: Current ABI 5 (3.68.0) embedding in C and Rust, snapshot routes, telemetry, previous ABI 3/4 SDKs, and legacy browniec OS isolation.
+description: Current ABI 5 (3.69.0) embedding in C and Rust, snapshot routes, telemetry, previous ABI 3/4 SDKs, and legacy browniec OS isolation.
 ---
 
-## Current Embedding: Brownie C 3.68.0 (`ABI 5`)
+## Current Embedding: Brownie C 3.69.0 (`ABI 5`)
 
 For an SDK change, review the offline suite and both bundle manifests. Start a fresh process, approve the rules and run a representative tick before routing new requests. Rollback also requires a fresh session. See `docs/engineering/abi5-bundles.md` in the checkout.
 

@@ -118,7 +118,8 @@ def decision(result, tick, paths, entry, identity):
 
 def validate(suite, member, base):
     check(
-        suite.keys() == {"schema", "required_targets", "cases"}
+        suite.keys() - {"profile"} == {"schema", "required_targets", "cases"}
+        and ("profile" not in suite or suite["profile"] == "strict")
         and suite["schema"] == "brownie.tick-suite/1",
         "invalid suite",
     )
@@ -132,19 +133,22 @@ def validate(suite, member, base):
     )
     cases = suite["cases"]
     check(type(cases) is list and cases, "empty suite")
+    strict = suite.get("profile") == "strict"
     ids = set()
     for entry in cases:
         check(
             type(entry) is dict
-            and entry.keys() - {"candidate_digest"}
+            and entry.keys() - ({"candidate_digest", "input_digest"} if strict else {"candidate_digest"})
             == {"id", "case", "inputs", "required", "expected", "max_fuel_delta"},
             "invalid suite entry",
         )
-        if "candidate_digest" in entry:
-            digest = entry["candidate_digest"]
+        for field in (("input_digest", "candidate_digest") if strict else ("candidate_digest",)):
+            if not strict and field not in entry:
+                continue
+            digest = entry.get(field)
             check(
                 type(digest) is str and re.fullmatch("[0-9a-f]{64}", digest),
-                "invalid candidate digest",
+                f"invalid {field.replace('_', ' ')}",
             )
         name = entry["id"]
         expected = entry["expected"]
@@ -239,6 +243,11 @@ def report(args, root, document, read, member, identity, max_rows):
                     continue
                 try:
                     case = snapshot(base / entry["case"])
+                    if suite.get("profile") == "strict":
+                        row["trace_source"] = "offline_replay"
+                        if case.get("input_digest") != entry["input_digest"]:
+                            row["status"] = "input_changed" if case.get("input_digest") else "missing_input"
+                            continue
                     request = SimpleNamespace(
                         command="tick-replay",
                         inputs=base / entry["inputs"],
@@ -280,6 +289,7 @@ def report(args, root, document, read, member, identity, max_rows):
                         "expected",
                         "max_fuel_delta",
                         "candidate_digest",
+                        "input_digest",
                     )
                     if k in e
                 }

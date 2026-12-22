@@ -36,7 +36,9 @@ function generateInputs(sdk,dir,bundles) {
     assert.ok(!fs.existsSync(path.join(dir,"existing.d.mts")));
 
     fs.copyFileSync(path.join(sdk,"examples/typed-client.d.mts"),path.join(dir,"typed-client.d.mts"));
-    const valid = `import {bind} from "./calls.mjs";
+    fs.copyFileSync(path.join(sdk,"examples/typed-replay.d.mts"),path.join(dir,"typed-replay.d.mts"));
+    const valid = `import {recordWorkerTick} from "./typed-replay.mjs";
+import {bind} from "./calls.mjs";
 import {bind as bytes} from "./packet.mjs";
 import {bind as wide} from "./wide-row.mjs";
 import {forecastLinkedFuel,forecastFuel, type TypedPlanSession,type TypedWorker,type Step} from "./typed-client.mjs";
@@ -51,10 +53,14 @@ forecastFuel(session.snapshot!,calls,{tickFuel:100n});
 const chain = [step("move",10,-3),{key:"move",previous:"x",args:[5]}];
 session.tickLinked(session.snapshot!,chain,{tickFuel:10n,tickTimeoutMs:1000});
 forecastLinkedFuel(session.snapshot!,chain,{tickFuel:10n});
+const recording = chain.map((row,i)=>({...row,input:String(i)}));
+recordWorkerTick(session,session.snapshot!,recording,{linked:true,tickFuel:10n,tickTimeoutMs:1000});
 forecastFuel(worker.plan!,2,{tickFuel:10n,caps:[5,5]});
 const packet: [Uint8Array] = bytes(worker)("ledger",new Uint8Array(5));
 const value: [bigint] = wide(worker)("wide",1n);`;
     const invalid = [
+        'recordWorkerTick(session,session.snapshot!,recording,{tickFuel:10n,tickTimeoutMs:1000})',
+        'recordWorkerTick(worker,worker.plan!,recording,{linked:true,tickFuel:10n,tickTimeoutMs:1000})',
         'session.tick(session.snapshot!,chain,{tickFuel:10n,tickTimeoutMs:1000})',
         'session.prepare({...approval,shareModule:1})',
         'worker.tickMany(worker.plan!,[[1,2]],{batch:true,tickTimeoutMs:1000,packedResults:true})',

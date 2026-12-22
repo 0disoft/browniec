@@ -30,6 +30,19 @@ async function capture({grants,fixture}) {
             {key:"signed",input:"mid",args:[9007199254740993n]},
             {key:"unsigned",input:"hi",args:[(1n<<64n)-1n]}
         ],options);
+        const snapshot = await session.prepare({generation:3,
+            plans:["move","stop"].map(key=>({key,bundle:grants[key]}))});
+        const linked = [{key:"move",input:"origin",args:[123456789,3]},
+            {key:"stop",input:"end",previous:"x",args:[]}];
+        const opts = {...options,linked:true};
+        records.linked = await recordWorkerTick(session,snapshot,linked,opts);
+        records.linkedShort = await recordWorkerTick(session,snapshot,linked,{...opts,tickFuel:5n});
+        const success = [linked[0],{key:"move",input:"next",previous:"dx",args:[1]}];
+        const privateRow = await recordWorkerTick(session,snapshot,success,
+            {linked:true,tickFuel:10n,tickTimeoutMs:1000});
+        if ("inputs" in privateRow || privateRow.observed.values[1]!=="123456793")
+            throw Error("linked input disclosure or substitution");
+        records.linkedSuccess = await recordWorkerTick(session,snapshot,success,opts);
         const move = await single.prepare(grants.move);
         const axes = fixture.initial.flatMap((sprite,i)=>[0,1].map(j=>({
             key:"move",input:"axis"+(2*i+j),args:[sprite[j],fixture.delta[i][j]],cap:5
@@ -74,7 +87,10 @@ async function verifyTypedReplay(page,sdk,fixture) {
     const example = name=>fs.readFileSync(path.join(sdk,"examples",name+".brc"),"utf8");
     try {
         for (const folder of ["active","candidate"]) fs.mkdirSync(path.join(cwd,folder));
+        const stop = "rule stop(x: i32): i32 { fail Blocked }";
+        prepare("candidate","stop","stop",stop);
         const grants = {
+            stop:prepare("active","stop","stop",stop),
             move:prepare("active","move","move_x_v1",example("move_x_v1")),
             checkout:prepare("active","checkout","checkout",example("checkout")),
             signed:prepare("active","signed","signed","rule echo(x: i64): i64 { return x }"),
@@ -97,9 +113,47 @@ async function verifyTypedReplay(page,sdk,fixture) {
             save("case",baseline);
             const same = replay();
             assert.equal(same.reproduced,true,name);
-            assert.equal(same.classification,name==="short" ? "budget_deferred" : "equal");
+            assert.equal(same.classification,["short","linkedShort"].includes(name) ? "budget_deferred" : "equal");
             assert.equal(same.trace.first_difference,null);
             assert.ok(!("values" in same.observed));
+            if (name==="linkedSuccess") {
+                assert.deepEqual(item.inputs.next,{x:1});
+                assert.equal(item.tick.steps[1].previous,"dx");
+            }
+            if (name==="linked") {
+                assert.deepEqual(item.inputs.end,{});
+                assert.equal(item.tick.steps[1].previous,"x");
+                assert.deepEqual(item.observed.values,[]);
+                assert.equal(item.observed.stop,"fail");
+                const diff = replay("candidate");
+                assert.equal(diff.classification,"equal");
+                assert.equal(diff.trace.source,"offline_replay");
+                assert.deepEqual(diff.trace.first_difference,{index:0,plan:"move"});
+                const entry = {id:"hidden",case:"case.json",inputs:"inputs.json",required:true,
+                    expected:[],max_fuel_delta:0};
+                function suite(strict,status) {
+                    save("suite",{schema:"brownie.tick-suite/1",required_targets:["native"],
+                        ...(strict ? {profile:"strict"} : {}),cases:[entry]});
+                    const r = spawnSync(cli,["tick-replay","--suite","suite.json","active","candidate"],
+                        {cwd,encoding:"utf8"});
+                    assert.equal(r.status,3,r.stderr+r.stdout);
+                    const report = JSON.parse(r.stdout);
+                    assert.equal(report.eligible,false);
+                    assert.equal(report.first_blocker.status,status);
+                    assert.ok(!r.stdout.includes("123456792"));
+                    return report.first_blocker;
+                }
+                entry.candidate_digest = suite(false,"unexpected").candidate_digest;
+                entry.input_digest = baseline.input_digest;
+                const row = suite(true,"unexpected");
+                assert.equal(row.trace_source,"offline_replay");
+                assert.deepEqual(row.first_difference,diff.trace.first_difference);
+                assert.deepEqual(row.changes,["0.value"]);
+                save("inputs",{origin:item.inputs.origin});
+                suite(true,"missing_input");
+                save("inputs",{...item.inputs,origin:{x:123456788,dx:3}});
+                suite(true,"input_changed");
+            }
             if (name==="hidden") {
                 assert.equal(item.observed.index,1);
                 assert.equal(item.observed.stop,"fail");

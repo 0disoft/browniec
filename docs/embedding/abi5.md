@@ -1,4 +1,4 @@
-# Brownie C 3.68.0 rule SDK
+# Brownie C 3.69.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1900,7 +1900,7 @@ cap. Modes fuelBatch, session and linked require tickFuel and allow u32 step cap
 Session and linked accept two plans. All modes except rows require tickTimeoutMs.
 See spec/targets.json and the _modes entry in spec/target-matrix.json for
 limits and replay support. Payload sizes exclude the message envelope.
-Rows has no combined transfer buffer. Typed replay requires fuelBatch or session and a representable observation.
+Rows has no combined transfer buffer. Typed replay requires fuelBatch, session or linked and a representable observation.
 Movement add/sub replay is a separate interface.
 
 The preflight/2 response includes plan metadata, limits and the first
@@ -1953,6 +1953,33 @@ trace.first_difference and trace.changes. Only --trace --show-values
 includes values in the trace. A deferred step has no guest event, and
 a terminated Worker has no deterministic replay. Preserve its diagnostics
 separately. Never rerun a live tick to obtain a recording.
+
+## Strict replacement profile
+
+In 3.69 use [linked recordings](../engineering/abi5-web.md#linked-recordings)
+with the same tick-record command and original input file described above.
+Independent records continue to work. The replay format remains
+`brownie.tick-replay/1`. Only the first step must always have null previous.
+
+For a replacement review, set `"profile":"strict"` at the top of the
+`brownie.tick-suite/1` suite. Each case must include two lowercase 64-digit
+hex strings alongside its normal fields.
+
+- Pin `input_digest` from the reviewed case recorded with `--inputs`.
+  Both the case and the supplied referenced rows must match this pin.
+- Pin `candidate_digest` from an independently reviewed comparison of
+  the intended candidate summary and event sequence. Do not copy a failing
+  run's digest into the approval policy automatically.
+
+Run `brownie tick-replay --suite suite.json active candidate`. Missing pins
+invalidate the request (exit 2). A required mismatch blocks eligibility
+(exit 3). Mark replacement checks required. Leave expected empty and
+max_fuel_delta zero to require identical behavior. An equal final stop can
+still conceal a changed intermediate return. Inspect first_difference,
+changes and max_fuel_delta on the result row. The trace_source field
+identifies offline reconstruction. The Worker did not publish hidden values.
+No required deadline or deferred tick qualifies. Omitting profile retains
+the original suite rules for prior consumers.
 
 ## 3.68 · Experimental linked Worker steps
 

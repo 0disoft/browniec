@@ -150,12 +150,14 @@ def verify_tick_replay(sdk):
             cases=None,
             targets=None,
             swap=False,
+            strict=False,
             blocked=False,
         ):
             save(
                 "suite.json",
                 {
                     "schema": "brownie.tick-suite/1",
+                    **({"profile": "strict"} if strict else {}),
                     "required_targets": targets or [target],
                     "cases": cases or [entry],
                 },
@@ -173,9 +175,32 @@ def verify_tick_replay(sdk):
             assert "12345678" not in json.dumps(report)
             return report
 
+        def strict_entry(candidate, baseline):
+            return {**entry, "input_digest": baseline["input_digest"],
+                    "candidate_digest": candidate["candidate_digest"]}
+
         many = suite(cases=[{**entry, "id": str(i)} for i in range(1000)])
         assert many["denominator"] == 1000 and many["counts"] == {"matched": 1000}
         assert many["preparations"] == 2 and many["mode"] == "rules"
+        reviewed = strict_entry(many["results"][0], case)
+        strict = suite(strict=True, cases=[reviewed], swap=True)
+        assert strict["results"][0]["trace_source"] == "offline_replay"
+        for field in ("input_digest", "candidate_digest"):
+            save("suite.json", {
+                "schema": "brownie.tick-suite/1", "profile": "strict",
+                "required_targets": [target],
+                "cases": [{k: v for k, v in reviewed.items() if k != field}],
+            })
+            call("tick-replay", "--suite", "suite.json", "active", "active", reject=True)
+            wrong = {**reviewed, field: "0" * 64}
+            suite(strict=True, cases=[wrong], blocked=True)
+        save("case.json", {**case, "input_digest": None})
+        assert suite(strict=True, cases=[reviewed], blocked=True)["counts"] == {"missing_input": 1}
+        save("case.json", case)
+        fuel = suite("fuel", blocked=True)["first_blocker"]
+        allowance = strict_entry(fuel, case)
+        assert suite("fuel", strict=True, cases=[allowance], blocked=True)["first_blocker"]["max_fuel_delta"] == 2
+        suite("fuel", strict=True, cases=[{**allowance, "max_fuel_delta": 2}])
         both = suite(swap=True)
         assert both["mode"] == "sdk" and both["preparations"] == 4
         assert suite("value", swap=True, blocked=True)["counts"] == {"incomparable": 1}
@@ -321,6 +346,7 @@ def verify_tick_replay(sdk):
         assert case["observed"]["index"] == 1 and case["observed"]["spent"] == 5
         assert replay("active")["classification"] == "budget_deferred"
         assert suite(blocked=True)["counts"] == {"budget_deferred": 1}
+        assert suite(strict=True, cases=[reviewed], blocked=True)["counts"] == {"budget_deferred": 1}
         deferred = trace("active")["trace"]
         assert (
             deferred["comparable"]["end_exclusive"] == 1
@@ -349,6 +375,9 @@ def verify_tick_replay(sdk):
         timeout = call("tick-replay", "case.json", "absent", "absent", "--trace")
         assert timeout["classification"] == "observed_deadline"
         assert suite(blocked=True)["counts"] == {"observation_only": 1}
+        save("case.json", call("tick-record", "tick.json", "active", "--observed",
+                               "observed.json", "--inputs", "inputs.json"))
+        assert suite(strict=True, cases=[reviewed], blocked=True)["counts"] == {"observation_only": 1}
         assert timeout["trace"]["comparable"] is None and timeout["observed"]["unknown"]
         assert "active" not in timeout and "candidate" not in timeout
         save("observed.json", {**observed, "committed": True})

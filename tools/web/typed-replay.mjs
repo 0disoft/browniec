@@ -1,6 +1,6 @@
 import {cellBytes,maxBytes,modes} from "./worker-compat.mjs";
 // Explicit opt-in for a new tick. Never retry a settled or interrupted request.
-import {fixedPacket} from "./typed-batch.mjs";
+import {fixedPacket,linkIndex} from "./typed-batch.mjs";
 import {TypedPlanSession,TypedWorker,cellToJSON,tickDiagnostics} from "./typed-client.mjs";
 
 function binding(plan) {
@@ -34,9 +34,10 @@ function observation(report) {
     };
 }
 
-export async function recordWorkerTick(worker,handle,steps,{tickFuel,tickTimeoutMs,signal,includeInputs=false}) {
+export async function recordWorkerTick(worker,handle,steps,{tickFuel,tickTimeoutMs,signal,includeInputs=false,linked=false}) {
     const multi = worker instanceof TypedPlanSession;
-    const limits = multi ? modes.session : modes.fuelBatch;
+    if (typeof linked!=="boolean" || (linked && !multi)) throw TypeError("linked recording requires a session");
+    const limits = linked ? modes.linked : multi ? modes.session : modes.fuelBatch;
     const current = multi ? worker.snapshot : worker instanceof TypedWorker && worker.plan;
     if (!current || current!==handle) throw Error("stale or unsupported Worker");
     if (typeof includeInputs!=="boolean" || !Array.isArray(steps) || !steps.length || steps.length>limits.steps)
@@ -44,7 +45,7 @@ export async function recordWorkerTick(worker,handle,steps,{tickFuel,tickTimeout
     const tick = {schema:"brownie.tick/1",fuel:cellToJSON("u64",tickFuel),steps:[]};
     const bindings = Object.create(null), inputs = Object.create(null), refs = new Set();
     const rows = [];
-    let size = 0;
+    let size = 0, prior;
     const count = steps.length;
     for (let i=0;i<count;i++) {
         const step = steps[i];
@@ -56,9 +57,11 @@ export async function recordWorkerTick(worker,handle,steps,{tickFuel,tickTimeout
         const plan = multi ? handle.plans.find(p=>p.key===key) : handle;
         if (!plan || (generation!==undefined && generation!==plan.generation) ||
             (snapshot!==undefined && (!multi || snapshot!==handle.generation)) ||
-            (previous!==undefined && previous!==null)) throw TypeError("unsupported step binding");
+            (!linked && previous!==undefined && previous!==null)) throw TypeError("unsupported step binding");
         if (!Number.isInteger(cap) || cap<0 || cap>0xffffffff) throw RangeError("invalid step cap");
-        const {params} = plan.signature;
+        const field = linked ? linkIndex(plan,previous,prior) : -1;
+        prior = plan;
+        const params = plan.signature.params.filter((_,index)=>index!==field);
         if (!Array.isArray(args) || args.length!==params.length) throw TypeError("invalid arguments");
         const row = params.map((_,i)=>args[i]);
         const binary = params[0]?.[1]==="bytes";
@@ -69,14 +72,15 @@ export async function recordWorkerTick(worker,handle,steps,{tickFuel,tickTimeout
         refs.add(input);
         bindings[key] ??= binding(plan);
         if (includeInputs) inputs[input] = inputRow(params,row);
-        tick.steps.push({plan:key,input,cap,previous:null});
-        rows.push({key,args:row,cap});
+        tick.steps.push({plan:key,input,cap,previous:previous ?? null});
+        rows.push({key,args:row,cap,previous});
     }
     const result = {tick,bindings,...(includeInputs ? {inputs} : {})};
     const options = {tickFuel,tickTimeoutMs,signal};
     let report;
     try {
-        report = multi ? await worker.tick(handle,rows,options) :
+        report = linked ? await worker.tickLinked(handle,rows,options) :
+            multi ? await worker.tick(handle,rows,options) :
             await worker.tickMany(handle,rows.map(r=>r.args),{...options,batch:true,caps:rows.map(r=>r.cap)});
     } catch (error) {
         const stop = error?.report;

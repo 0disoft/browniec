@@ -294,7 +294,7 @@
         "header": 12,
         "packet_header": 4,
         "previous": true,
-        "replay": false
+        "replay": true
       }
     },
     "single-worker": {

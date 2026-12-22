@@ -1,4 +1,4 @@
-import type {Plan, Snapshot, Step, TypedPlanSession, TypedWorker, TickDiagnostic} from "./typed-client.mjs";
+import type {Plan, Snapshot, Step, LinkedStep, TypedPlanSession, TypedWorker, TickDiagnostic} from "./typed-client.mjs";
 
 export type RecordingStep = Step & {input:string};
 export interface RecordingOptions {
@@ -7,8 +7,8 @@ export interface RecordingOptions {
     signal?:AbortSignal;
     includeInputs?:boolean;
 }
-export interface Recording {
-    tick:{schema:"brownie.tick/1";fuel:string;steps:{plan:string;input:string;cap:number;previous:null}[]};
+export interface Recording<Previous extends string|null = null> {
+    tick:{schema:"brownie.tick/1";fuel:string;steps:{plan:string;input:string;cap:number;previous:Previous}[]};
     bindings:Record<string,object>;
     diagnostics:TickDiagnostic[];
     inputs?:Record<string,object>;
@@ -18,3 +18,7 @@ export interface Recording {
 }
 export function recordWorkerTick(worker:TypedPlanSession,handle:Snapshot,steps:readonly RecordingStep[],options:RecordingOptions):Promise<Recording>;
 export function recordWorkerTick(worker:TypedWorker,handle:Plan,steps:readonly RecordingStep[],options:RecordingOptions):Promise<Recording>;
+
+export function recordWorkerTick(worker:TypedPlanSession,handle:Snapshot,
+    steps:readonly (LinkedStep & {input:string})[],
+    options:RecordingOptions & {linked:true}):Promise<Recording<string|null>>;

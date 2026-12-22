@@ -1,4 +1,4 @@
-# Brownie C 3.68.0 experimental browser SDK
+# Brownie C 3.69.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
@@ -42,7 +42,7 @@ same stop as host error 4 with unknown true. Neither path publishes a prefix.
 Use mode `linked` with the same steps and decimal tickFuel in CLI snapshot
 preflight. Generated builders still construct complete rows. Construct the
 linked rows explicitly. Shared module preparation and packed success replies
-remain optional. Worker recording does not yet support links.
+remain optional. See [linked recordings](#linked-recordings) for 3.69.
 
 Keep the guard pinned when switching SDKs. Require both the linked-session
 feature and matching mode declaration. On rollback disable linked requests.
@@ -228,6 +228,34 @@ typed-client and typed-replay declarations and worker-example.mjs.
 Use [the local bundle procedure](abi5-bundles.md) to test extracted files
 and rehearse changes without touching the development links.
 
+## Linked recordings
+
+In 3.69 use a matching host guard and opt into recording a new linked
+session tick. The guard checks the linked replay declaration, which 3.68
+lacks. Keep the guard with the host if you roll back the SDK.
+
+```js
+import {requireWorkerMode} from "./worker-compat.mjs";
+import {recordWorkerTick} from "./typed-replay.mjs";
+
+requireWorkerMode(targets, "linked");
+const capture = await recordWorkerTick(session, snapshot, [
+    {key:"move", input:"origin", args:[10,-3]},
+    {key:"move", input:"next", previous:"x", args:[5]}
+], {linked:true, tickFuel:10n, tickTimeoutMs:500});
+```
+
+The tick stores the input references and the previous field name.
+Inputs are omitted by default. If authorized, set `includeInputs:true`
+to obtain a separate object `{"origin":{"x":10,"dx":-3},"next":{"dx":5}}`.
+Keep only the original arguments in the input store. The replay engine
+fills x from the preceding result. The Worker reports successful final
+values or a stop without any earlier values. A trace reconstructs earlier
+steps offline. Keep interrupted diagnostics separate and never run the
+request again to obtain an observation. Use the
+[strict replacement profile](../embedding/abi5.md#strict-replacement-profile)
+for candidate review.
+
 ## 3.59 · Selected Worker recordings
 
 Use the optional typed-replay.mjs module for a **new** request. This
@@ -247,8 +275,8 @@ const capture = await recordWorkerTick(session, snapshot, [
 Only complete, fail, trap and deferred produce an observed document.
 With observed null, consult unavailable and diagnostics. Never invent
 an event or retry a denied, cancelled, expired or interrupted request.
-Unsupported steps and invalid arguments reject. Ordinary per-row budgets
-and previous-result dependencies are outside this adapter.
+Unsupported steps and invalid arguments reject. Ordinary per-row budgets are unsupported. Dependencies require a session
+and the explicit linked option.
 
 Keep tick, bindings, observed and diagnostics separate. Inputs are omitted
 by default. Explicit includeInputs produces a separate inputs object with

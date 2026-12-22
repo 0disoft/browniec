@@ -25,7 +25,7 @@ function stepSlot(snapshot,{key,previous,generation,snapshot:epoch},linked=false
     return slot;
 }
 
-function linkIndex(plan,name,prior) {
+export function linkIndex(plan,name,prior) {
     if (name==null) return -1;
     const field = plan.signature.params.findIndex(([key])=>key===name);
     if (!prior || field<0 || plan.signature.params[field][1]!==prior.signature.output)

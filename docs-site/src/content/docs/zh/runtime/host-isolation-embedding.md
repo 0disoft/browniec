@@ -1,9 +1,9 @@
 ---
 title: 宿主集成、隔离与嵌入
-description: 介绍当前 ABI 5(3.68.0) 的 C/Rust 嵌入、快照路由、遥测计数、旧版 ABI 3/4 SDK 与遗留 browniec 的操作系统隔离。
+description: 介绍当前 ABI 5(3.69.0) 的 C/Rust 嵌入、快照路由、遥测计数、旧版 ABI 3/4 SDK 与遗留 browniec 的操作系统隔离。
 ---
 
-## 当前嵌入方案：Brownie C 3.68.0 (`ABI 5`)
+## 当前嵌入方案：Brownie C 3.69.0 (`ABI 5`)
 
 切换 SDK 前，请审核离线回放报告和两个软件包的清单。在新进程中审批规则并运行有代表性的 tick，确认通过后再转发新请求。回滚时也要创建新会话。具体步骤见仓库中的 `docs/engineering/abi5-bundles.md`。
 

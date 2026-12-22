@@ -432,7 +432,7 @@ def target_matrix(spec, parity, contract):
             or limits["header"] != ((3 if linked else 2) * word if shared else 0)
             or limits["packet_header"] != packet_words * word
             or limits["payload"] != (None if mode == "rows" else contract["execution"]["input_bytes"])
-            or limits["previous"] != linked or limits["replay"] != (shared and not linked)
+            or limits["previous"] != linked or limits["replay"] != shared
         ):
             raise ValueError(f"inconsistent typed mode {mode}")
     matrix["_modes"] = modes

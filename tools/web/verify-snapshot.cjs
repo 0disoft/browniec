@@ -136,7 +136,10 @@ async function compareSnapshots({cases,bundles,modes}) {
         if (JSON.stringify(generated[mode])!==JSON.stringify(limits)) throw Error("generated limits drift");
         const target = value=>({...legacy,web_features:["typed-worker","linked-session"],execution_modes:{"typed-worker":{[mode]:value}}});
         requireWorkerMode(target(limits),mode);
-        if (mode==="linked") reject(()=>requireWorkerMode({...target(limits),web_features:["typed-worker"]},mode),RangeError);
+        if (mode==="linked") {
+            reject(()=>requireWorkerMode({...target(limits),web_features:["typed-worker"]},mode),RangeError);
+            reject(()=>requireWorkerMode(target({...limits,replay:false}),mode),RangeError);
+        }
         reject(()=>requireWorkerMode(target({...limits,header:99}),mode),RangeError);
         if (limits.budget==="tick") reject(()=>requireWorkerMode(legacy,mode),RangeError);
         else requireWorkerMode(legacy,mode);
