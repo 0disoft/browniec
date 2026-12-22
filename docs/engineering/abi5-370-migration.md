@@ -71,11 +71,10 @@ local volume before rehearsal. Some consumer checks additionally use
 Use an AVX2 machine for the full lane gate. Compare the manifest's
 target_verification lists by ID, including exclusions. Native, reference,
 scalar Wasm and typed Worker cover 33 each. Direct and Worker movement
-cover seven each, excluding 26. Single-worker movement has 30 exclusions
-and three unresolved comparisons (add, subtract, overflow). Keep these
-visible. They cannot support an equivalence claim. Resolve them before
-relying on that path or restrict the proposed activation to verified
-paths. Preserve linked stops, cancel/recover and the sprite overflow
+cover seven each, excluding 26. Single-worker movement must match
+[add, subtract and overflow](abi5-370-single-worker.md) and retain its
+30 explicit exclusions. The earlier rehearsal predates this comparison.
+Require the new evidence on each candidate. Preserve linked stops, cancel/recover and the sprite overflow
 invariant. Compare both reports, test names and fixture identities.
 The bundle verifier alone does not enforce all ten gates.
 

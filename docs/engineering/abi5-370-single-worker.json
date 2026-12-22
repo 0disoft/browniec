@@ -1,0 +1,203 @@
+{
+  "rows": {
+    "add": {
+      "input": [
+        "10",
+        "-3"
+      ],
+      "native": {
+        "output": "i32",
+        "outcome": "return",
+        "value": "7",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "5",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "initial"
+      },
+      "single_worker": {
+        "output": "i32",
+        "outcome": "return",
+        "value": "7",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "5",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "initial"
+      }
+    },
+    "subtract": {
+      "input": [
+        "10",
+        "-3"
+      ],
+      "native": {
+        "output": "i32",
+        "outcome": "return",
+        "value": "13",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "5",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "initial"
+      },
+      "single_worker": {
+        "output": "i32",
+        "outcome": "return",
+        "value": "13",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "5",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "initial"
+      }
+    },
+    "overflow": {
+      "input": [
+        "2147483647",
+        "1"
+      ],
+      "native": {
+        "output": "i32",
+        "outcome": "trap",
+        "value": null,
+        "error": 6,
+        "reason": null,
+        "fuel_used": "4",
+        "offset": 49,
+        "completed": 1,
+        "committed": false,
+        "generation_change": "retained"
+      },
+      "single_worker": {
+        "output": "i32",
+        "outcome": "trap",
+        "value": null,
+        "error": 6,
+        "reason": null,
+        "fuel_used": "4",
+        "offset": 49,
+        "completed": 1,
+        "committed": false,
+        "generation_change": "retained"
+      }
+    }
+  },
+  "fields": [
+    "output",
+    "outcome",
+    "value",
+    "error",
+    "reason",
+    "fuel_used",
+    "offset",
+    "completed",
+    "committed",
+    "generation_change"
+  ],
+  "report": {
+    "compared": 3,
+    "unsupported_count": 30,
+    "unsupported": [
+      "extra-work",
+      "blocked",
+      "denied",
+      "zero-divisor",
+      "i64",
+      "u64",
+      "below",
+      "threshold",
+      "guest",
+      "excess",
+      "negative-coupon",
+      "negative-subtotal",
+      "safe",
+      "boundary",
+      "wide",
+      "maximum",
+      "bool-0",
+      "bool-1",
+      "ledger-ok",
+      "empty",
+      "short-header",
+      "checksum",
+      "duplicate",
+      "full",
+      "partial",
+      "too-many",
+      "host-limit",
+      "rule-length",
+      "bounds-trap",
+      "web-limit"
+    ],
+    "first_business": null,
+    "first_strict": null,
+    "differences": []
+  },
+  "negative_checks": {
+    "changed_fields": 30,
+    "missing_events": 3,
+    "invalid_or_missing_reports": 4
+  },
+  "version": "3.70.0",
+  "verified_at": "2026-12-22T15:23:08.541594+00:00",
+  "browser": "159.0.8154.112",
+  "manifest_sha256": "4e443036bd137f1b2c4327cedb765052d9b5e16b97963f2420a976d82f765b35",
+  "native_sha256": "3dda70e8d4bff8f13191385b0d36eda07093cea6f911ebcb44a0875d2036740c",
+  "wasm_sha256": "8198bd95d4ad8c2b08f9cb001236dc0ebda8b76bc9fd2b211f1a64a38e43cf4c",
+  "target": {
+    "unsupported": [
+      "extra-work",
+      "blocked",
+      "denied",
+      "zero-divisor",
+      "i64",
+      "u64",
+      "below",
+      "threshold",
+      "guest",
+      "excess",
+      "negative-coupon",
+      "negative-subtotal",
+      "safe",
+      "boundary",
+      "wide",
+      "maximum",
+      "bool-0",
+      "bool-1",
+      "ledger-ok",
+      "empty",
+      "short-header",
+      "checksum",
+      "duplicate",
+      "full",
+      "partial",
+      "too-many",
+      "host-limit",
+      "rule-length",
+      "bounds-trap",
+      "web-limit"
+    ],
+    "unverified": [],
+    "verified": [
+      "add",
+      "subtract",
+      "overflow"
+    ]
+  },
+  "verifiers": {
+    "tests/embed/abi5_tick_interrupt.c": "360a2bde6970a58c241c50414bea2e17b2181f449e226339c0df2582b4fde5e7",
+    "tools/abi5/bundle.py": "f8f0ebd7bbd977861a24652dc3ab5ed57d6b37ceee5b50bbc443f5d4ccdce35c",
+    "tools/abi5/parity.py": "a96a35a17268b19cd16712ee667358fb42d2d2cbd059349d70a7768b52e24ca1",
+    "tools/web/verify-single-worker.cjs": "10add211b4ea483cee2b783cb46bf0f9357d4cdaef8d85f7c3c2a83482f2a049",
+    "tools/web/verify.cjs": "d9308d1c9c2db23ae28c8667b634f0fda87800d23823a9cc53209846e0be7518"
+  }
+}

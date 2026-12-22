@@ -61,8 +61,9 @@ event. A missing event or comparison error aborts verification. Unsupported
 means explicitly outside the declared interface or fixed source set.
 Typed Worker checks both ordinary and packed calls against the same
 events. Supplemental unsigned boundary checks do not change the 33 IDs.
-Single-worker still has separate browser checks without full event
-comparison. Its eligible vectors remain unverified.
+Single-worker movement also requires [full event parity](abi5-370-single-worker.md)
+for add, subtract and overflow. Its other 30 vectors remain unsupported.
+Older manifests retain their original unverified entries.
 
 The older capabilities.web_unsupported field still lists only direct
 scalar exclusions. Older bundles without the two new fields have no

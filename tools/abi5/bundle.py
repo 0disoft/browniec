@@ -248,7 +248,10 @@ def checks(folder):
 
 def target_evidence(matrix, comparisons):
     require(
-        set(comparisons) == {"reference", "scalar", "typed-worker", "direct", "worker"},
+        set(comparisons) == {
+            "reference", "scalar", "typed-worker", "direct", "worker", "single-worker"
+        }
+        and set(matrix) - {"_modes"} == {"native", *comparisons},
         "missing or unexpected parity runner",
     )
     evidence = {}

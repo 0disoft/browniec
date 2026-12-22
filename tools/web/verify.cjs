@@ -9,7 +9,7 @@ const {snapshotCases,compareSnapshots} = require("./verify-snapshot.cjs");
 const {verifySprite} = require("./verify-sprite.cjs");
 const {verifyPlanSession,verifyRecovery} = require("./verify-plan-session.cjs");
 const {captureFuel,compareFuel} = require("./verify-fuel.cjs");
-const {verifySingleWorker,measureSingleWorker} = require("./verify-single-worker.cjs");
+const {verifySingleWorker,measureSingleWorker,traceMovement,movementVectors} = require("./verify-single-worker.cjs");
 const {verifyTypedBatch,measureTypedBatch} = require("./verify-typed-batch.cjs");
 const {rangeFixture,verifyRanges} = require("./verify-ranges.cjs");
 const {chromium} = require("playwright");
@@ -804,7 +804,15 @@ async function main() {
         if (process.argv[2] === "--vectors") {
             assert.equal(fs.realpathSync(process.argv[3]),sdk);
             const events = await page.evaluate(scalarParity,{...typed,grants:workerGrants(typed)});
-            console.log(JSON.stringify({scalar,"typed-worker":events,...await page.evaluate(parity,spec)}));
+            const movement = await page.evaluate(movementVectors,spec);
+            baseline.set("fairyc.mjs",traceMovement(read("fairyc.mjs").toString()));
+            let traced;
+            try {
+                traced = await page.evaluate(movementVectors,{...spec,trace:true});
+                assert.deepEqual(traced.reports,movement.reports);
+            } finally { baseline.delete("fairyc.mjs"); }
+            console.log(JSON.stringify({scalar,"typed-worker":events,"single-worker":traced.rows,
+                ...await page.evaluate(parity,spec)}));
             return;
         }
         if (files.has("session.mjs")) await page.evaluate(async ()=>{

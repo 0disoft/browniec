@@ -9,10 +9,10 @@ from pathlib import Path
 from abi5.contracts import target_matrix
 
 
-def library_rows(sdk, spec):
+def library_rows(sdk, spec, *, fixed=False):
     lib = ctypes.CDLL(str(sdk / "lib/libbrownie.so.5"))
     rows = []
-    previous = 0
+    handles = {}
     try:
         for vector in spec["vectors"]:
             profile = spec["profiles"][vector["profile"]]
@@ -33,32 +33,32 @@ def library_rows(sdk, spec):
             payload = start + len(source) + len(signature)
             data = bytearray(start) + source + signature + cells
             arena = (ctypes.c_uint8 * len(data)).from_buffer(data)
-            status = lib.bc5_engine_prepare(
-                previous,
-                arena,
-                len(data),
-                start,
-                len(source),
-                start + len(source),
-                len(signature),
-                fuel,
-                1000,
-                limit,
-                event,
-            )
-            if status:
-                raise ValueError((vector["id"], "prepare", status))
-            (handle,) = struct.unpack_from("<I", data, event)
-            old, previous = previous, handle
-            assert handle and handle != old
-            if old:
-                stale = lib.bc5_engine_execute(
-                    old, arena, len(data), payload, len(cells), event
+            # Movement keeps one approved engine per source instead of
+            # replacing a single slot on every row.
+            key = (source, signature, limit) if fixed else None
+            old = handles.get(key, 0)
+            if fixed and old:
+                handle = old
+                change = "retained"
+            else:
+                status = lib.bc5_engine_prepare(
+                    old, arena, len(data), start, len(source), start + len(source),
+                    len(signature), 5 if fixed else fuel, 1000, limit, event,
                 )
-                if stale != 4:
-                    raise ValueError(
-                        (vector["id"], "expected stale handle denial", stale)
+                if status:
+                    raise ValueError((vector["id"], "prepare", status))
+                (handle,) = struct.unpack_from("<I", data, event)
+                assert handle and handle not in handles.values()
+                handles[key] = handle
+                change = "replaced" if old else "initial"
+                if old:
+                    stale = lib.bc5_engine_execute(
+                        old, arena, len(data), payload, len(cells), event
                     )
+                    if stale != 4:
+                        raise ValueError(
+                            (vector["id"], "expected stale handle denial", stale)
+                        )
             struct.pack_into("<IIII", data, 0, handle, payload, len(cells), fuel)
             sentinel = bytes([165]) * 104
             data[event:report] = sentinel
@@ -83,7 +83,7 @@ def library_rows(sdk, spec):
                         "offset": None,
                         "completed": 0,
                         "committed": False,
-                        "generation_change": "replaced" if old else "initial",
+                        "generation_change": change,
                     }
                 )
                 continue
@@ -110,11 +110,12 @@ def library_rows(sdk, spec):
                     "offset": offset,
                     "completed": index + int(not committed),
                     "committed": committed,
-                    "generation_change": "replaced" if old else "initial",
+                    "generation_change": change,
                 }
             )
     finally:
-        if previous and lib.bc5_engine_release(previous):
+        statuses = [lib.bc5_engine_release(h) for h in handles.values()]
+        if any(statuses):
             raise RuntimeError("parity plan release failed")
     return rows
 
@@ -244,6 +245,21 @@ def check_comparison(spec, baseline, eligibility):
         raise AssertionError("accepted missing event or invalid target status")
 
 
+def movement_baseline(native, spec, baseline, eligibility):
+    vectors = [v for v in spec["vectors"] if eligibility[v["id"]] == "supported"]
+    if not {"add", "subtract", "overflow"} <= {v["id"] for v in vectors}:
+        raise ValueError("incomplete fixed movement coverage")
+    events = library_rows(native, {**spec, "vectors": vectors}, fixed=True)
+    fixed = {v["id"]: e for v, e in zip(vectors, events, strict=True)}
+    expected = []
+    for vector, original in zip(spec["vectors"], baseline, strict=True):
+        event = fixed.get(vector["id"], original)
+        if event != {**original, "generation_change": event["generation_change"]}:
+            raise ValueError(f"fixed native event differs: {vector['id']}")
+        expected.append(event)
+    return expected
+
+
 def verify(native, reference, web, web_dir=None):
     def load(name):
         path = Path("spec") / name
@@ -306,13 +322,16 @@ def verify(native, reference, web, web_dir=None):
                 timeout=90,
             )
         )
-        for target in ("scalar", "typed-worker", "direct", "worker"):
+        for target in ("scalar", "typed-worker", "direct", "worker", "single-worker"):
             rows = result[target]
             if target in ("scalar", "typed-worker"):
                 if rows[len(baseline) :] != observed[len(baseline) :]:
                     raise ValueError(f"{target}: unsigned boundary mismatch")
                 rows = rows[: len(baseline)]
-            reports[target] = compare(spec, baseline, rows, matrix[target])
+            expected = baseline
+            if target == "single-worker":
+                expected = movement_baseline(native, spec, baseline, matrix[target])
+            reports[target] = compare(spec, expected, rows, matrix[target])
     print(json.dumps(reports), flush=True)
     if any(report["differences"] for report in reports.values()):
         raise SystemExit("cross-platform result mismatch")

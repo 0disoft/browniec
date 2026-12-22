@@ -127,4 +127,86 @@ async function measureSingleWorker() {
     return results;
 }
 
-module.exports = {verifySingleWorker,measureSingleWorker};
+// Observe the two private Wasm instances without extending the SDK wire format.
+// Only the second, diagnostic Worker receives this in-memory loader.
+function traceMovement(source) {
+    function after(marker, observation) {
+        if (source.split(marker).length !== 2) throw Error("unexpected movement loader: "+marker);
+        source = source.replace(marker, marker+observation);
+    }
+    after("const {exports: e} = await WebAssembly.instantiate(module);",
+        "const instance = ++instances;");
+    after("const status = e.fairy_prepare(fuel);",
+        "self.postMessage({approval:{instance,text,fuel,status,generation:generation()}});");
+    after("const status = e.fairy_tick(plan, x, dx);",
+        `self.postMessage({event:{instance,plan,x,dx,status,generation:generation(),
+            words:Array.from({length:6},(_,i)=>e.fairy_event(i)>>>0)}});`);
+    return "let instances = 0;\n"+source;
+}
+
+async function movementVectors({vectors,matrix,trace}) {
+    const {createMovement} = await import("./brownie.mjs");
+    const {movementSources} = await import("./movement-replay.mjs");
+    const sources = [movementSources.add,movementSources.sub];
+    const Native = window.Worker;
+    const approvals = [], events = [], rows = [], reports = [];
+    const seen = new Set();
+    const check = (ok,what)=>{ if (!ok) throw Error("movement parity: "+what); };
+    let workers = 0, game;
+    window.Worker = class extends Native {
+        constructor(...args) {
+            super(...args);
+            workers++;
+            this.addEventListener("message",({data})=>{
+                if (data.approval) approvals.push(data.approval);
+                if (data.event) events.push(data.event);
+            });
+        }
+    };
+    try {
+        game = await createMovement({worker:true,singleWorker:true});
+        check(workers===1 && approvals.length===(trace?2:0),"startup");
+        const plans = sources.map(text=>approvals.find(p=>p.text===text));
+        if (trace) {
+            check(plans.every(p=>p && !p.status && p.fuel===5 && p.generation>0) &&
+                plans[0].instance!==plans[1].instance,"fixed plans");
+        }
+        for (const v of vectors) {
+            if (matrix["single-worker"][v.id]==="unsupported") {
+                rows.push(null);
+                continue;
+            }
+            const mode = sources.indexOf(v.source);
+            check(mode>=0 && v.cells.length===2 && v.cells.every(n=>String(Number(n)|0)===n),v.id);
+            const [x,dx] = v.cells.map(Number);
+            const positions = Int32Array.of(x);
+            const report = await game.advance(positions,Int32Array.of(dx),Uint8Array.of(mode),v.fuel);
+            const committed = report.stop==="complete";
+            check(report.completed===1 && report.calls===1 &&
+                (committed || (report.stop==="rule" && report.index===0 && positions[0]===x)),v.id);
+            reports.push({id:v.id,report,x:positions[0]});
+            if (!trace) continue;
+            const p = plans[mode], e = events.shift();
+            check(e && !events.length && e.instance===p.instance && e.plan===p.generation &&
+                e.generation===p.generation && !e.status && e.x===x && e.dx===dx,v.id+" plan");
+            const [low,high,used,offset,error,detail] = e.words;
+            check(used===report.spent && (committed ?
+                !error && (low|0)===positions[0] && (high|0)===(low>>31) :
+                error===report.error && offset===report.offset),v.id+" result");
+            const reason = error===40 ? new TextDecoder().decode(
+                new TextEncoder().encode(v.source).slice(offset,offset+detail)) : null;
+            rows.push({output:"i32",outcome:error===40?"fail":error?"trap":"return",
+                value:committed?String(positions[0]):null,error,reason,fuel_used:String(used),
+                offset,completed:report.completed,committed,
+                generation_change:seen.has(e.instance)?"retained":"initial"});
+            seen.add(e.instance);
+        }
+        check(workers===1 && approvals.length===(trace?2:0) && !events.length,"unexpected lifecycle");
+        return {reports,rows};
+    } finally {
+        game?.close();
+        window.Worker = Native;
+    }
+}
+
+module.exports = {verifySingleWorker,measureSingleWorker,traceMovement,movementVectors};
