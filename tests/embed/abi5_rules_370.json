@@ -1,0 +1,493 @@
+{
+  "scalar": {
+    "inputs_sha256": "44cc527693dfca8b7a69aee5e5c61c3bd23b2140f408cf3e4298d8022be97da4",
+    "cases": {
+      "add": {
+        "output": "i32",
+        "outcome": "return",
+        "value": "7",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "5",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "initial"
+      },
+      "subtract": {
+        "output": "i32",
+        "outcome": "return",
+        "value": "13",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "5",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "extra-work": {
+        "output": "i32",
+        "outcome": "return",
+        "value": "7",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "7",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "blocked": {
+        "output": "i32",
+        "outcome": "fail",
+        "value": null,
+        "error": 40,
+        "reason": "Blocked",
+        "fuel_used": "4",
+        "offset": 45,
+        "completed": 1,
+        "committed": false,
+        "generation_change": "replaced"
+      },
+      "denied": {
+        "output": "i32",
+        "outcome": "fail",
+        "value": null,
+        "error": 40,
+        "reason": "Denied",
+        "fuel_used": "4",
+        "offset": 45,
+        "completed": 1,
+        "committed": false,
+        "generation_change": "replaced"
+      },
+      "overflow": {
+        "output": "i32",
+        "outcome": "trap",
+        "value": null,
+        "error": 6,
+        "reason": null,
+        "fuel_used": "4",
+        "offset": 49,
+        "completed": 1,
+        "committed": false,
+        "generation_change": "replaced"
+      },
+      "zero-divisor": {
+        "output": "i32",
+        "outcome": "trap",
+        "value": null,
+        "error": 7,
+        "reason": null,
+        "fuel_used": "7",
+        "offset": 49,
+        "completed": 1,
+        "committed": false,
+        "generation_change": "replaced"
+      },
+      "i64": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "-9007199254740993",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "3",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "u64": {
+        "output": "u64",
+        "outcome": "return",
+        "value": "18446744073709551615",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "3",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "below": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "32999",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "24",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "threshold": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "32000",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "28",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "guest": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "30000",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "18",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "excess": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "3000",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "29",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "negative-coupon": {
+        "output": "i64",
+        "outcome": "fail",
+        "value": null,
+        "error": 40,
+        "reason": "InvalidCoupon",
+        "fuel_used": "11",
+        "offset": 153,
+        "completed": 1,
+        "committed": false,
+        "generation_change": "replaced"
+      },
+      "negative-subtotal": {
+        "output": "i64",
+        "outcome": "fail",
+        "value": null,
+        "error": 40,
+        "reason": "InvalidSubtotal",
+        "fuel_used": "8",
+        "offset": 98,
+        "completed": 1,
+        "committed": false,
+        "generation_change": "replaced"
+      },
+      "safe": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "9007199254740991",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "18",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "boundary": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "9007199254740992",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "25",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "wide": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "9007199254740993",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "25",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "maximum": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "9223372036854775806",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "25",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "bool-0": {
+        "output": "bool",
+        "outcome": "return",
+        "value": "0",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "3",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "bool-1": {
+        "output": "bool",
+        "outcome": "return",
+        "value": "1",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "3",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "i64-min": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "-9223372036854775808",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "3",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      },
+      "i64-max": {
+        "output": "i64",
+        "outcome": "return",
+        "value": "9223372036854775807",
+        "error": 0,
+        "reason": null,
+        "fuel_used": "3",
+        "offset": 0,
+        "completed": 1,
+        "committed": true,
+        "generation_change": "replaced"
+      }
+    }
+  },
+  "policy": {
+    "bad_digest": 4,
+    "below_bound": 4,
+    "at_bound": 0,
+    "successor": 0,
+    "exact": {
+      "status": 0,
+      "event_published": true,
+      "event": {
+        "outcome": "return",
+        "value": 42,
+        "reason": null,
+        "error": 0,
+        "offset": 0,
+        "generation": 7,
+        "fuel_used": 5
+      }
+    },
+    "short": {
+      "status": 4,
+      "event_published": false,
+      "event": null
+    },
+    "ordinary": 0,
+    "exhausted": {
+      "status": 0,
+      "event_published": true,
+      "event": {
+        "outcome": "trap",
+        "value": null,
+        "reason": null,
+        "error": 8,
+        "offset": 25,
+        "generation": 7,
+        "fuel_used": 4
+      }
+    },
+    "revoke": 0,
+    "stale_approval": 5,
+    "stale": {
+      "status": 5,
+      "event_published": false,
+      "event": null
+    },
+    "fresh": {
+      "status": 0,
+      "event_published": true,
+      "event": {
+        "outcome": "return",
+        "value": 42,
+        "reason": null,
+        "error": 0,
+        "offset": 0,
+        "generation": 8,
+        "fuel_used": 5
+      }
+    }
+  },
+  "linked": {
+    "complete": {
+      "summary": {
+        "stop": "complete",
+        "index": 3,
+        "spent": 15,
+        "unknown": false,
+        "committed": true,
+        "error": 0,
+        "reason": null,
+        "offset": null,
+        "values": [
+          "44",
+          "42",
+          "43"
+        ]
+      },
+      "events": [
+        {
+          "outcome": "return",
+          "value": "44",
+          "error": 0,
+          "reason": null,
+          "fuel_used": 5,
+          "offset": 0
+        },
+        {
+          "outcome": "return",
+          "value": "42",
+          "error": 0,
+          "reason": null,
+          "fuel_used": 5,
+          "offset": 0
+        },
+        {
+          "outcome": "return",
+          "value": "43",
+          "error": 0,
+          "reason": null,
+          "fuel_used": 5,
+          "offset": 0
+        }
+      ]
+    },
+    "deferred": {
+      "summary": {
+        "stop": "deferred",
+        "index": 1,
+        "spent": 5,
+        "unknown": false,
+        "committed": false,
+        "error": 0,
+        "reason": null,
+        "offset": null,
+        "values": []
+      },
+      "events": [
+        {
+          "outcome": "return",
+          "value": "44",
+          "error": 0,
+          "reason": null,
+          "fuel_used": 5,
+          "offset": 0
+        }
+      ]
+    },
+    "active": {
+      "summary": {
+        "stop": "fail",
+        "index": 1,
+        "spent": 9,
+        "unknown": false,
+        "committed": false,
+        "error": 40,
+        "reason": "Blocked",
+        "offset": 36,
+        "values": []
+      },
+      "events": [
+        {
+          "outcome": "return",
+          "value": "44",
+          "error": 0,
+          "reason": null,
+          "fuel_used": 5,
+          "offset": 0
+        },
+        {
+          "outcome": "fail",
+          "value": null,
+          "error": 40,
+          "reason": "Blocked",
+          "fuel_used": 4,
+          "offset": 36
+        }
+      ]
+    },
+    "candidate": {
+      "summary": {
+        "stop": "fail",
+        "index": 1,
+        "spent": 9,
+        "unknown": false,
+        "committed": false,
+        "error": 40,
+        "reason": "Blocked",
+        "offset": 36,
+        "values": []
+      },
+      "events": [
+        {
+          "outcome": "return",
+          "value": "38",
+          "error": 0,
+          "reason": null,
+          "fuel_used": 5,
+          "offset": 0
+        },
+        {
+          "outcome": "fail",
+          "value": null,
+          "error": 40,
+          "reason": "Blocked",
+          "fuel_used": 4,
+          "offset": 36
+        }
+      ]
+    }
+  },
+  "interrupt": {
+    "deadline": {
+      "stop": 3,
+      "index": 0,
+      "status": 6,
+      "unknown": 1,
+      "spent": 0,
+      "committed": false
+    },
+    "release": {
+      "stop": 3,
+      "index": 1,
+      "status": 4,
+      "unknown": 0,
+      "spent": 5,
+      "committed": false
+    },
+    "revoke": {
+      "status": 5,
+      "committed": false
+    }
+  }
+}

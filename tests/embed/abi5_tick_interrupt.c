@@ -30,7 +30,8 @@ int clock_gettime(clockid_t id, struct timespec *out) {
     return 0;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    int dump = argc == 2 && !strcmp(argv[1], "--json");
     static const uint8_t src[] = "rule f(x: i32, y: i32): i32 { return x + y }";
     static const uint8_t sig[] = {BC5_I32,2,1,'f',BC5_I32,1,'x',BC5_I32,1,'y'};
     enum { INPUT=64, EVENTS=80, REPORT=EVENTS+2*BC5_E_SIZE, SIZE=REPORT+BC5_T_REPORT_SIZE };
@@ -45,6 +46,7 @@ int main(void) {
     memcpy(arena,req,sizeof req);
     memcpy(arena+sizeof req,req,sizeof req);
     memset(arena+INPUT,0,16);
+    if (dump) printf("{");
     for (unsigned pass=0;pass<2;++pass) {
         memset(arena+EVENTS,0xa5,REPORT-EVENTS);
         if (pass) release_handle=req[0];
@@ -58,6 +60,12 @@ int main(void) {
         assert(fields[2]==(pass ? BC5_DENIED : BC5_DEADLINE));
         assert(fields[3]==1-pass && spent==5*pass);
         for (unsigned i=EVENTS;i<REPORT;++i) assert(arena[i]==0xa5);
+        if (dump) {
+            printf("\"%s\":{\"stop\":%u,\"index\":%u,\"status\":%u,"
+                   "\"unknown\":%u,\"spent\":%llu,\"committed\":false},",
+                   pass ? "release" : "deadline", fields[0], fields[1], fields[2],
+                   fields[3], (unsigned long long)spent);
+        }
     }
     assert(!release_handle && !expire);
     assert(!bc_get_api_v5(5,sizeof api,&api));
@@ -71,9 +79,13 @@ int main(void) {
     assert(!api.approve(image,&grant,&plan));
     revoke_image=image;
     event.value=123;
-    assert(api.execute(plan,&grant.limits,arena+INPUT,16,&event)==BC5_REVOKED);
+    bc5_result before;
+    memcpy(&before,&event,sizeof before);
+    uint32_t status=api.execute(plan,&grant.limits,arena+INPUT,16,&event);
+    assert(status==BC5_REVOKED && !memcmp(&before,&event,sizeof before));
     assert(!revoke_image && event.value==123);
     api.drop_plan(plan);
     api.drop_image(image);
-    puts("PASS tick deadline, release during first row and in-flight plan revocation");
+    if (dump) printf("\"revoke\":{\"status\":%u,\"committed\":false}}\n",status);
+    else puts("PASS tick deadline, release during first row and in-flight plan revocation");
 }

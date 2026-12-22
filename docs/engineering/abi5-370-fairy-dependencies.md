@@ -66,6 +66,8 @@ build, and "all" shared behavior or cross-target comparisons.
 
 ## Evidence and rollback
 
+See the [rule behavior baseline](abi5-370-rule-baseline.md) for executable checks of approval, cancellation, arithmetic and linked results.
+
 The baseline has 19 foreign declarations with 17 distinct names. The VM
 and bulk share both stop hooks. The other declarations are the ten cell
 imports, three lane hooks and two entry scaffolding hooks. Recheck these
