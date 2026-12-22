@@ -44,7 +44,7 @@ async function exercise(bundle) {
     } finally { session.close(); }
 }
 
-async function handoff({move,damage,targets}) {
+async function handoff({move,damage,targets,version}) {
     const {TypedPlanSession} = await import("./typed-client.mjs");
     const {runExample} = await import("./worker-example.mjs");
     const {recordWorkerTick} = await import("./typed-replay.mjs");
@@ -60,10 +60,37 @@ async function handoff({move,damage,targets}) {
         const request = {schema:"brownie.worker-snapshot/1",mode:"session",generation:2,steps,
             plans:plans.map(({key,bundle})=>({key,generation:bundle.run.generation,
                 deployment_digest:bundle.run.deployment_digest})),tickTimeoutMs:1000,tickFuel:"10"};
+        const linked = version!=="3.60.0";
+        if (linked) {
+            requireWorkerMode(targets,"linked");
+            request.mode = "linked";
+            steps[1] = {key:"damage",previous:"hit",args:[80]};
+        } else {
+            try {
+                requireWorkerMode(targets,"linked");
+                throw Error("unsupported link accepted");
+            } catch (error) { if (!(error instanceof RangeError)) throw error; }
+        }
+        const options = {tickTimeoutMs:1000,tickFuel:10n};
         const capture = await recordWorkerTick(session,snapshot,steps.map((s,i)=>({...s,input:"r"+i})),
-            {tickTimeoutMs:1000,tickFuel:10n,includeInputs:true});
-        if (capture.observed?.values.join()!=="7,68") throw Error("recording failed");
-        return {...capture,request,diagnostic:capture.diagnostics[0]};
+            {...options,includeInputs:true,...(linked ? {linked:true} : {})});
+        if (capture.observed?.values.join()!==(linked ? "7,73" : "7,68")) throw Error("recording failed");
+        const samples = {};
+        const independent = [{key:"grant",args:[10,-3]},{key:"damage",args:[80,12]}];
+        for (const mode of (linked ? ["tick","tickLinked"] : ["tick"])) {
+            const rows = mode==="tick" ? independent : steps;
+            const times = [];
+            for (let i=0;i<35;i++) {
+                const start = performance.now();
+                const result = await session[mode](snapshot,rows,options);
+                const elapsed = performance.now()-start;
+                if (!result.committed || result.spent!==10n || result.events[0].value!==7 ||
+                    result.events[1].value!==(mode==="tick" ? 68 : 73)) throw Error("consumer tick drift");
+                if (i>=5) times.push(elapsed);
+            }
+            samples[mode] = times;
+        }
+        return {...capture,request,samples,diagnostic:capture.diagnostics[0]};
     } finally { session.close(); }
 }
 
@@ -95,7 +122,11 @@ async function main() {
         const damageFile = name=>JSON.parse(fs.readFileSync("damage/"+name+".json"));
         const damage = {source:read("damage_v1.brc").toString(),policy:damageFile("policy.draft").policy,
             run:damageFile("run"),deployment:damageFile("deployment")};
-        const capture = await page.evaluate(handoff,{move:bundle,damage,targets:JSON.parse(read("targets.json"))});
+        const version = JSON.parse(read("build.json")).brownie;
+        const capture = await page.evaluate(handoff,{move:bundle,damage,version,targets:JSON.parse(read("targets.json"))});
+        fs.writeFileSync("samples.json",JSON.stringify({version,chrome:browser.version(),
+            cpu:require("node:os").cpus()[0].model,linked:capture.request.mode==="linked",
+            milliseconds:capture.samples}));
         for (const name of ["request","diagnostic","bindings","tick","observed","inputs"])
             fs.writeFileSync(name+".json",JSON.stringify(capture[name]));
         for (const name of ["typed-client.mjs","typed-worker.mjs","typed-batch.mjs",

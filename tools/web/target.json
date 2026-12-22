@@ -2,7 +2,7 @@
   "target": "wasm32-unknown-emscripten",
   "emcc": "3.1.69",
   "fairyRevision": "2359bd86574a09bbcdf7eb06ede4ccc4f3b08fbf",
-  "engineSHA256": "547c88a2d47519322c2e7ef848471e34da6522af4feccc35cca461aa2a344f1b",
+  "engineSHA256": "243f06f6ec73eaf37e4e0e75db93352635183252b0d60e8fcf219ec502485d37",
   "language": 21,
   "sdk": "2.0.0",
   "memoryBytes": 16777216,

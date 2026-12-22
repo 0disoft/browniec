@@ -112,6 +112,7 @@ def fingerprint():
         TOOLS / "web/typed-client.d.ts",
         TOOLS / "web/typed-replay.d.ts",
         TOOLS / "abi5/tick_replay.py",
+        TOOLS / "abi5/tick_suite.py",
         TOOLS / "web/worker-example.mjs",
         *sorted((TOOLS / "abi5/spec").glob("*.json")),
         TOOLS / "build-abi5.py",
@@ -301,6 +302,13 @@ def verify(folder):
                 results[name]["snapshot_preflight"] = report["snapshotPreflight"]
                 results[name]["tick_diagnostics"] = report["diagnostics"]
                 results[name]["typed_replay"] = report["typedReplay"]
+                results[name]["linked_stops"] = report["linkedStops"]
+                require(
+                    "linked" in report["snapshotPreflight"]["verified"]
+                    and {"linked", "linkedShort", "linkedSuccess"}.issubset(report["typedReplay"]["reproduced"])
+                    and report["linkedStops"] == ["complete", "host", "deferred", "trap"],
+                    "linked Worker verification incomplete",
+                )
                 results[name]["sprite_batch_v2"] = report["sprite_batch_v2"]
                 require(
                     report["planSession"]["cancelAfterFirst"]

@@ -225,6 +225,7 @@ def upgrade_workers(candidate, deployment, root, prior, sha):
     """Replay using both packaged CLIs and pin real Workers through rollback."""
     from select import select
 
+    linked = prior["version"] == "3.60.0"
     shared = prior["version"] == "3.50.0"
     seed = deployment / prior["path"]
     old_hash = prior["sha256"]
@@ -330,9 +331,28 @@ def upgrade_workers(candidate, deployment, root, prior, sha):
 
         probe(prior, "open", [1], original)
 
+        if linked:
+            def refuse_invalid_grant(folder, state):
+                invalid = {**reviewed, "run": {**reviewed["run"], "deployment_digest": "0" * 64}}
+                probe(state, "unsupported", "unsupported", invalid)
+                raise ValueError("candidate grant rejected")
+
+            try:
+                bundle.switch(deployment, sha, candidate, prepare=refuse_invalid_grant)
+            except ValueError as exc:
+                assert str(exc) == "candidate grant rejected"
+            else:
+                raise AssertionError("invalid candidate published")
+            assert bundle.current(deployment) == prior
+            assert list((deployment / "releases").iterdir()) == [seed]
+            probe(prior, "check", [1])
+            print("PASS rejected candidate kept the previous link and Worker", flush=True)
+
         def stage(folder, state):
             replay(folder, "original", "reviewed")
             probe(state, "open", [1, 2], reviewed)
+            if linked:
+                probe(state, "linked", "linked", reviewed)
             if shared:
                 probe(state, "shared", "deferred")
 
@@ -349,9 +369,13 @@ def upgrade_workers(candidate, deployment, root, prior, sha):
         )
 
         unavailable = "shared Fuel unavailable" if shared else "policy/5 unavailable"
+        if linked:
+            unavailable = "linked session unavailable"
 
         def incompatible(_folder, state):
-            if shared:
+            if linked:
+                probe(state, "no_linked", "unsupported")
+            elif shared:
                 probe(state, "no_shared", "unsupported")
             else:
                 probe(state, "unsupported", "unsupported", reviewed)
@@ -371,8 +395,11 @@ def upgrade_workers(candidate, deployment, root, prior, sha):
         }
 
         # Separate operator decision to restore the original rule, with a new grant.
+        restored_grant = None
+
         def restore(folder, state):
-            grant = approve(folder, "restored", 3)
+            nonlocal restored_grant
+            grant = restored_grant = approve(folder, "restored", 3)
             assert grant["deployment"] == original["deployment"]
             assert {**grant["policy"], "generation": 1} == original["policy"]
             replay(folder, "original", "restored")
@@ -390,6 +417,10 @@ def upgrade_workers(candidate, deployment, root, prior, sha):
             and restored["path"] != prior["path"]
         )
         probe(restored, "check", [1, 2, 3])
+        if linked:
+            probe(restored, "no_linked", "unsupported", grant=restored_grant)
+            probe(active, "linked", "linked", reviewed)
+            print("PASS 3.60 independent tick, linked rejection, stale plan and snapshot rejection", flush=True)
         if shared:
             probe(restored, "no_shared", "unsupported")
             probe(active, "shared", "deferred")
@@ -518,6 +549,13 @@ def main():
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--previous", type=Path)
     group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--upgrade-from-360",
+        dest="upgrade",
+        action="store_const",
+        const="3.60.0",
+        help="test linked sessions and explicit fallback to independent ticks",
+    )
     group.add_argument(
         "--upgrade-from-350",
         dest="upgrade",

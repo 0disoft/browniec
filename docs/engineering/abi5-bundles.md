@@ -6,6 +6,9 @@ activation. The default builders still update build/sdk5, build/sdk5-reference
 and build/web5 for development. The bundle commands leave those links alone.
 The repository's ./brownie wrapper follows the development link.
 
+See the [3.70 handoff](abi5-370-handoff.md) for the two-archive check,
+linked Worker compatibility and rollback rehearsal from a 3.60 installation.
+
 ## Stage and verify
 
 Choose an unused directory. Run from the repository root.

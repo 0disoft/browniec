@@ -7,6 +7,42 @@ const {chromium} = require("playwright");
 
 async function exercise({path,grant,action}) {
     const sessions = window.sessions ??= new Map();
+    if (action==="linked" || action==="no_linked") {
+        const base = "/"+path+"/web/";
+        const linked = action==="linked";
+        if (linked) window.guard = (await import(base+"worker-compat.mjs")).requireWorkerMode;
+        const targets = await (await fetch(base+"targets.json")).json();
+        window.guard(targets,"session");
+        try {
+            window.guard(targets,"linked");
+            if (!linked) throw Error("silent link downgrade");
+        } catch (error) {
+            if (linked || !(error instanceof RangeError)) throw error;
+        }
+        if (!sessions.has(path)) return "unsupported";
+        const {TypedPlanSession} = await import(base+"typed-client.mjs");
+        const host = new TypedPlanSession();
+        try {
+            const snap = await host.prepare({generation:grant.run.generation,plans:[{key:"move",bundle:grant}]});
+            const first = {key:"move",args:[10,-3]};
+            const options = {tickTimeoutMs:1000,tickFuel:10n};
+            const independent = await host.tick(snap,[first,first],options);
+            if (!independent.committed || independent.events.map(e=>e.value).join()!=="7,7" ||
+                independent.spent!==10n) throw Error("independent session failed");
+            if (!linked) {
+                try {
+                    await host.tick(window.previousSnapshot,[first],options);
+                    throw Error("candidate snapshot accepted after rollback");
+                } catch (err) { if (err.message!=="stale snapshot") throw err; }
+                return "unsupported";
+            }
+            window.previousSnapshot = snap;
+            const report = await host.tickLinked(snap,[first,{key:"move",previous:"x",args:[2]}],options);
+            if (!report.committed || report.spent!==10n || report.events.map(e=>e.value).join()!=="7,9")
+                throw Error("linked handoff failed");
+            return "linked";
+        } finally { host.close(); }
+    }
     if (action==="shared" || action==="no_shared") {
         const base = "/"+path+"/web/";
         if (action==="shared") window.guard = (await import(base+"worker-compat.mjs")).requireWorkerMode;
@@ -38,6 +74,12 @@ async function exercise({path,grant,action}) {
             if (plan.generation!==grant.run.generation ||
                 plan.deployment_digest!==grant.run.deployment_digest)
                 throw Error("approval mismatch");
+            for (const earlier of sessions.values()) {
+                try {
+                    await worker.tick(earlier.plan,[10,-3]);
+                    throw Error("foreign handle accepted");
+                } catch (err) { if (err.message!=="stale or unapproved plan") throw err; }
+            }
             sessions.set(path,{worker,plan});
         } catch (err) {
             const inactive = !worker.plan;

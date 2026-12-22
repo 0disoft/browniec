@@ -1,9 +1,9 @@
 ---
 title: 첫 v3 규칙 실행
-description: Brownie C 3.69.0(ABI 5) SDK를 빌드하고 check, analyze, limits 명령으로 v3 규칙을 확인합니다.
+description: Brownie C 3.70.0(ABI 5) SDK를 빌드하고 check, analyze, limits 명령으로 v3 규칙을 확인합니다.
 ---
 
-Brownie C 3.69.0(`ABI 5`)은 `module main;`과 세미콜론 없이 작성하는 v3 규칙 문법(`rule 이름(...): 타입 { ... }`)을 사용합니다. 먼저 [설치와 환경 준비](../../start/installation/)를 따라 Linux AMD64 SDK를 빌드해 주세요.
+Brownie C 3.70.0(`ABI 5`)은 `module main;`과 세미콜론 없이 작성하는 v3 규칙 문법(`rule 이름(...): 타입 { ... }`)을 사용합니다. 먼저 [설치와 환경 준비](../../start/installation/)를 따라 Linux AMD64 SDK를 빌드해 주세요.
 
 ## 1. 스칼라 규칙 검사 (`examples/v3/checkout.brc`)
 

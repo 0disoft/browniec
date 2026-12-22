@@ -58,6 +58,10 @@ def digest(path):
 
 def check_payload(root):
     native, web = root / "native", root / "web"
+    receipt = json.loads((native / "receipt.json").read_bytes())
+    modules = set(MODULES)
+    if receipt["version"] == "3.60.0":
+        modules.remove("typed-inputs.mjs")
     for folder, files in (
         (
             native,
@@ -69,7 +73,7 @@ def check_payload(root):
                 "bindings/rust-v5/Cargo.toml",
             ),
         ),
-        (web, (*NOTICES, *WEB_NOTICES, *MODULES)),
+        (web, (*NOTICES, *WEB_NOTICES, *modules)),
     ):
         for name in files:
             path = folder / name
@@ -79,7 +83,7 @@ def check_payload(root):
         src = native / "examples" if name.endswith(".brc") else native
         if digest(src / name) != digest(web / name):
             raise ValueError(f"mismatched {name}")
-    for name in MODULES:
+    for name in modules:
         if name.endswith(".schema.json"):
             src = native / "schemas/v5"
         elif name.endswith((".brc", ".d.ts", ".d.mts")) or name in (
@@ -93,7 +97,6 @@ def check_payload(root):
             continue
         if digest(src / name) != digest(web / name):
             raise ValueError(f"mismatched {name}")
-    receipt = json.loads((native / "receipt.json").read_bytes())
     record = json.loads((web / "build.json").read_bytes())
     lib = digest(native / "lib/libbrownie.so.5")
     if not (
@@ -111,7 +114,7 @@ def check_payload(root):
             continue
         if Path(name).name != name or digest(web / name) != expected:
             raise ValueError(f"invalid browser payload {name}")
-    if not {*NOTICES, *WEB_NOTICES, *MODULES}.issubset(record["sha256"]):
+    if not {*NOTICES, *WEB_NOTICES, *modules}.issubset(record["sha256"]):
         raise ValueError("incomplete browser manifest")
     print(
         "PASS packaged headers, modules and notices",
@@ -270,16 +273,41 @@ def main():
         type=Path,
         help="trusted bundle directory or tar.gz containing native/ and web/",
     )
+    parser.add_argument("--previous", type=Path, help="rehearse 3.60.0, candidate, 3.60.0")
+    parser.add_argument("--report", type=Path, help="save archive hashes and Chrome samples")
     args = parser.parse_args()
+    if args.previous and args.previous.is_dir():
+        raise ValueError("use immutable tar.gz files for handoff")
+    if args.previous and args.bundle.is_dir():
+        raise ValueError("use immutable tar.gz files for handoff")
+    runs = []
+    phases = [("candidate", args.bundle)]
+    if args.previous:
+        phases = [("before", args.previous), *phases, ("rollback", args.previous)]
+    for phase, source in phases:
+        result = unpack(source)
+        if args.previous:
+            expected = "3.70.0" if phase == "candidate" else "3.60.0"
+            if result["version"] != expected:
+                raise ValueError(f"expected {expected} for {phase}")
+        runs.append({"phase": phase, **result})
+    if args.previous and runs[0]["sha256"] != runs[-1]["sha256"]:
+        raise ValueError("rollback archive changed")
+    if args.report:
+        args.report.write_text(json.dumps(runs, indent=2) + "\n")
+
+
+def unpack(source):
     with tempfile.TemporaryDirectory(prefix="brownie-consumer-", dir="/tmp") as tmp:
         root = Path(tmp)
-        archive = args.bundle.resolve(strict=True)
+        archive = source.resolve(strict=True)
         if archive.is_dir():
             source = archive
             archive = root / "sdk.tar.gz"
             with tarfile.open(archive, "w:gz") as out:
                 for part in ("native", "web"):
                     out.add((source / part).resolve(strict=True), arcname=part)
+        sha = digest(archive)
         with tarfile.open(archive, "r:gz") as src:
             for item in src:
                 if (
@@ -301,6 +329,9 @@ def main():
         shutil.copyfile(FIXTURES / "main.rs", root / "src/main.rs")
         shutil.copyfile(FIXTURES / "browser.cjs", root / "browser.cjs")
         consume(root)
+        if digest(archive) != sha:
+            raise ValueError("archive changed during verification")
+        return {"sha256": sha, **json.loads((root / "samples.json").read_bytes())}
 
 
 if __name__ == "__main__":

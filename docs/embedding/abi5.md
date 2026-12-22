@@ -1,4 +1,7 @@
-# Brownie C 3.69.0 rule SDK
+# Brownie C 3.70.0 rule SDK
+
+See the [3.70 SDK handoff](../engineering/abi5-370-handoff.md) for
+versioned consumer archives, linked Worker checks and rollback to 3.60.
 
 ## Rust multi-plan ticks in 3.47
 
