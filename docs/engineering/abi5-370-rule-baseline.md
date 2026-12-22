@@ -33,6 +33,8 @@ means public output was committed. Release reports known prefix spend,
 while deadline marks unknown spend. Reference runs omit the Linux native
 clock probe. They cannot substitute for the native gate.
 
+See the [binary parsing corpus](abi5-370-binary-baseline.md) for byte inputs and stream schedules.
+
 ## Recorded checks
 
 Brownie C b2e7fdd0, Fairy C 3.30.0, ABI 5 and Fuel 4. Library SHA-256:
