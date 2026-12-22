@@ -4,7 +4,7 @@ const {execFileSync} = require("node:child_process");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const http = require("node:http");
 
-async function measure({mode,count,scenario,grants,memoryBytes,samples,probe=false,compareReplies=false,packedResults=false}) {
+async function measure({mode,count,scenario,grants,memoryBytes,samples,probe=false,shareModule=false,compareReplies=false,packedResults=false}) {
     const check = ok=>{ if (!ok) throw Error("invalid benchmark result"); };
     const {TypedWorker,TypedPlanSession} = await import("./typed-client.mjs");
     const {inspect} = await import("./scalar.mjs");
@@ -86,7 +86,7 @@ async function measure({mode,count,scenario,grants,memoryBytes,samples,probe=fal
             const expected = keys.reduce((n,k)=>n+(k==="damage"?7:13),0);
             validate = r=>check(stop<0 ? r===expected : r[0]===stop && r[1]===6 && r[2]===4);
         } else {
-            const plan = session ? await worker.prepare({generation:1,plans:Object.entries(grants).map(
+            const plan = session ? await worker.prepare({generation:1,...(shareModule ? {shareModule:true} : {}),plans:Object.entries(grants).map(
                 ([key,bundle])=>({key,bundle}))}) : await worker.prepare(grants[keys[0]]);
             instances = session ? plan.plans.length : 1;
             run = session ? ()=>worker.tick(plan,steps,shared) : ()=>worker.tickMany(plan,rows,options);
@@ -156,6 +156,10 @@ async function main() {
     const compare = process.argv.indexOf("--compare-web");
     const other = compare<0 ? null : path.resolve(process.argv[compare+1]);
     const compareReplies = process.argv.includes("--packed-results");
+    const preparation = process.argv.includes("--prepare-pairs");
+    if (preparation && (!other || compareReplies)) throw Error("expected two SDKs for preparation");
+    if (preparation && !json(path.join(other,"targets.json")).web_features.includes("shared-module"))
+        throw Error("candidate does not declare shared-module support");
     if (compareReplies && !other) throw Error("--packed-results requires --compare-web");
     if (profile && other) throw Error("compare only without probes");
     const candidate = other && json(path.join(other,"build.json"));
@@ -180,7 +184,7 @@ async function main() {
             grants[key]={source:fs.readFileSync(src,"utf8"),deployment:json(dir+"/deployment.json"),
                 policy:json(dir+"/policy.draft.json").policy,run:json(dir+"/run.json")};
         }
-        if (profile || other) {
+        if (profile || (other && !preparation)) {
             const src=path.join(web,"ledger.brc"), dir=path.join(tmp,"ledger");
             execFileSync(path.join(root,"native/bin/brownie"),["prepare",src,"--output",dir,"--require-proof","--input-bytes","9"]);
             grants.ledger={source:fs.readFileSync(src,"utf8"),deployment:json(dir+"/deployment.json"),
@@ -196,6 +200,25 @@ async function main() {
             await diagnostic.goto(page.url()+"probe/");
             if (!await page.evaluate(()=>crossOriginIsolated) || !await diagnostic.evaluate(()=>crossOriginIsolated))
                 throw Error("profiling needs isolated clocks");
+            if (preparation) {
+                const rounds = 5, pairs = 12;
+                console.log(JSON.stringify({version:record.brownie,candidate:candidate.brownie,
+                    experiment:"prepare-pairs",cpu:os.cpus()[0].model,chrome:browser.version(),
+                    samples,rounds,pairs,unit:"ms",isolated:true}));
+                // Recreate the Worker and approve both rules on every trial.
+                for (let round=1;round<=rounds;round++) for (let pair=1;pair<=pairs;pair++) {
+                    for (const second of (round+pair)%2 ? [true,false] : [false,true]) {
+                        const result = await (second?diagnostic:page).evaluate(measure,{
+                            mode:"session",scenario:"alternate",count:1000,grants,shareModule:second,
+                            memoryBytes:record.memoryBytes,samples
+                        });
+                        if (result.instances!==2 || result.messages!==1 || result.transferBytes!==24000)
+                            throw Error("unexpected paired preparation");
+                        console.log(JSON.stringify({round,pair,candidate:second,...result}));
+                    }
+                }
+                return;
+            }
             const meta={version:record.brownie,
                 ...(other ? {candidate:candidate.brownie,experiment:compareReplies?"packed-results":candidate.experiment} : {}),cpu:os.cpus()[0].model,chrome:browser.version(),
                 samples,rounds:5,unit:"ms",isolated:true};

@@ -1,6 +1,6 @@
 ---
 title: v3 언어 가이드
-description: Brownie C 3.66.0(ABI 5) v3 문법, 타입, 오류 처리, 패킹 레이아웃, 레코드 필드 집계를 요약합니다.
+description: Brownie C 3.67.0(ABI 5) v3 문법, 타입, 오류 처리, 패킹 레이아웃, 레코드 필드 집계를 요약합니다.
 ---
 
 Brownie C v3는 제한된 규칙 평가와 바이너리 레코드 검사를 위해 설계됐으며, 레거시 `browniec`(`module main;`) 문법과 분리돼 있습니다.

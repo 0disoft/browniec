@@ -1,10 +1,26 @@
-# Brownie C 3.66.0 experimental browser SDK
+# Brownie C 3.67.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## Two-plan module preparation
+
+The default keeps independent loads. With a verified SDK that advertises
+`shared-module` in targets.json web_features, opt in during preparation.
+
+```js
+const snapshot = await session.prepare({generation, plans, shareModule: true});
+```
+
+A pair of approved rules can share one fetch and inspection of scalar.wasm
+within a new Worker. Both plans get separate Wasm instances, linear memories
+and execution state. A failed candidate is discarded. No compiled module is
+cached across Workers, approvals or SDK directories. The single-plan and
+direct scalar APIs still create a fresh instance on each load.
+See the [preparation measurements](abi5-367-preparation.md).
 
 ## Packed Worker results
 

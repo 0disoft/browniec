@@ -91,7 +91,7 @@ export class TypedWorker extends Lifecycle {
 export type Binding = {key:string; bundle:Bundle};
 export class TypedPlanSession extends Lifecycle {
     readonly snapshot:Snapshot|undefined;
-    prepare(approval:{generation:number; plans:readonly [Binding] | readonly [Binding,Binding]},options?:Options):Promise<Snapshot>;
+    prepare(approval:{generation:number; shareModule?:boolean; plans:readonly [Binding] | readonly [Binding,Binding]},options?:Options):Promise<Snapshot>;
     recover(options?:Options):Promise<Snapshot>;
     tick(snapshot:Snapshot,steps:readonly Step[],options:{tickFuel:bigint; tickTimeoutMs:number; signal?:AbortSignal; packedResults?:boolean}):Promise<TickReport>;
 }

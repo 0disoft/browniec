@@ -1,7 +1,7 @@
 import {cellBytes,maxBytes,modes} from "./worker-compat.mjs";
 import {checkedCell,cellFromJSON} from "./typed-cells.mjs";
 import {executeRows,executeSteps,packResults,resultThreshold} from "./typed-batch.mjs";
-import {loadScalar} from "./scalar.mjs";
+import {loadScalar,loadScalarPair} from "./scalar.mjs";
 
 const encoder = new TextEncoder();
 async function digest(text) {
@@ -111,8 +111,7 @@ async function validateApproval({source,deployment:d,policy,run}) {
     return {source,signature,run,binary,ranges,program,identity};
 }
 
-async function instantiate({source,signature,run,binary,ranges,program,identity}) {
-    const vm = await loadScalar();
+function instantiate({source,signature,run,binary,ranges,program,identity},vm) {
     const plan = vm.prepare(source,signature,run.limits.fuel,binary ? run.limits.input_bytes : undefined,ranges);
     requireValid(plan.status===0 && plan.bound>0 && plan.bound<=run.limits.fuel);
     const info = {program_digest:program,deployment_digest:identity,generation:run.generation,
@@ -122,7 +121,8 @@ async function instantiate({source,signature,run,binary,ranges,program,identity}
     return {info,execute:args=>vm.tick(plan,args),capped:(args,cap)=>vm.tickCapped(plan,args,cap)};
 }
 
-async function approveSession({generation,plans}) {
+async function approveSession({generation,plans,shareModule=false}) {
+    requireValid(typeof shareModule==="boolean");
     requireValid(Number.isSafeInteger(generation) && generation>0 &&
         Array.isArray(plans) && plans.length>=1 && plans.length<=modes.session.plans);
     const keys = new Set();
@@ -132,8 +132,10 @@ async function approveSession({generation,plans}) {
         keys.add(key);
         checked.push(await validateApproval(bundle));
     }
+    const pair = shareModule && checked.length===2 ? await loadScalarPair() : null;
     const engines = [];
-    for (const item of checked) engines.push(await instantiate(item));
+    for (const item of checked)
+        engines.push(instantiate(item,pair ? pair[engines.length] : await loadScalar()));
     const snapshot = {generation,plans:engines.map(({info},i)=>({key:plans[i].key,...info}))};
     return {snapshot,run:args=>executeSteps(snapshot,args,engines,maxBytes)};
 }
@@ -147,7 +149,7 @@ async function dispatch(op,args) {
             return session.snapshot;
         }
         if (op==="prepare") {
-            single = await instantiate(await validateApproval(args));
+            single = instantiate(await validateApproval(args),await loadScalar());
             return single.info;
         }
     }

@@ -1,6 +1,6 @@
 ---
 title: Guía del lenguaje v3
-description: Referencia compacta de la sintaxis, tipos, manejo de errores, layouts empaquetados y agregaciones de campos en Brownie C 3.66.0 (ABI 5).
+description: Referencia compacta de la sintaxis, tipos, manejo de errores, layouts empaquetados y agregaciones de campos en Brownie C 3.67.0 (ABI 5).
 ---
 
 Brownie C v3 está diseñado para evaluación acotada de reglas e inspección de registros binarios, separado de la sintaxis heredada `browniec` (`module main;`).

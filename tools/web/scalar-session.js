@@ -142,4 +142,15 @@ async function openModule(module) {
     return Object.freeze({prepare,tick,tickCapped,bytesCapacity});
 }
 
+export async function load(url=undefined) {
+    return openModule(await loadVerifiedModule(url));
+}
+
 export function loadScalar() { return load(); }
+
+// Share only the inspected code within this approval. Each call to
+// openModule creates its own memory, plan, staging buffer and event state.
+export async function loadScalarPair() {
+    const module = await loadVerifiedModule();
+    return Promise.all([openModule(module),openModule(module)]);
+}

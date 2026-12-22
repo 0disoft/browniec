@@ -9,10 +9,40 @@ from statistics import median
 PHASES = "pack decode write wasm read assemble post check residual".split()
 
 
+def preparations(header, records, output):
+    if header["pairs"] != 12:
+        raise ValueError("expected twelve approval pairs per round")
+    expected = {(i, j, variant) for i in range(1, 6) for j in range(1, 13) for variant in (False, True)}
+    for r in records:
+        key = (r["round"], r["pair"], r["candidate"])
+        if key not in expected:
+            raise ValueError(f"unexpected approval trial {key}")
+        expected.remove(key)
+        if (r["scenario"], r["mode"], r["count"], r["instances"], r["wasmBytes"],
+            r["prepareMessages"], r["messages"], r["transferBytes"]) != (
+            "alternate", "session", 1000, 2, 33554432, 1, 1, 24000
+        ):
+            raise ValueError("different execution workload")
+        if not (0 < r["p50"] <= r["p95"] <= r["p99"] and r["prepareMs"] > 0 and r["firstMs"] > 0):
+            raise ValueError("invalid timing")
+    if expected:
+        raise ValueError("incomplete preparation comparison")
+    print(header)
+    print("round metric baseline candidate delta%")
+    for i in [1, 2, 3, 4, 5, None]:
+        rows = [r for r in records if i is None or r["round"] == i]
+        for field in ("prepareMs", "firstMs", "p50", "p95", "p99"):
+            a, b = [median(r[field] for r in rows if r["candidate"] == v) for v in (False, True)]
+            print(i or "all", field, f"{a:.4f} {b:.4f} {100*(b/a-1):+.2f}")
+    export(records, output, True)
+
+
 def summarize(source, output):
     header, *records = map(json.loads, source.read_text().splitlines())
     if (header["unit"], header["isolated"], header["rounds"], header["samples"]) != ("ms", True, 5, 100):
         raise ValueError("expected five isolated 100-sample rounds")
+    if header.get("experiment") == "prepare-pairs":
+        return preparations(header, records, output)
     comparison = "candidate" in header
     variant = "candidate" if comparison else "probe"
     pairs = {}
@@ -69,6 +99,10 @@ def summarize(source, output):
             values.append(median(100 * (b["meanMs"] / a["meanMs"] - 1) for a, b in zip(off, on)))
             values.extend(median(r[field] for r in on) for field in ["meanMs", *PHASES])
         print(*key, *(f"{v:.4f}" for v in values))
+    export(records, output, comparison)
+
+
+def export(records, output, comparison):
     with output.open("w", newline="") as stream:
         columns = [k for k in records[0] if k not in PHASES] + ([] if comparison else PHASES)
         writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")

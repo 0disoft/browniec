@@ -153,9 +153,15 @@ def link_module(work, archive, *, scalar=False, probe=False):
     )
     loader = (work / "inspect.mjs").read_text()
     if scalar:
-        if loader.count("./fairyc.wasm") != 1:
-            raise ValueError("unexpected browser loader")
-        loader = loader.replace("./fairyc.wasm", "./scalar.wasm")
+        # Reuse Fairy's complete fetch and inspection path before instantiation.
+        for marker, replacement in (
+            ("./fairyc.wasm", "./scalar.wasm"),
+            ("export async function load(", "async function loadVerifiedModule("),
+            ("return openModule(module);", "return module;"),
+        ):
+            if loader.count(marker) != 1:
+                raise ValueError("unexpected browser loader")
+            loader = loader.replace(marker, replacement)
         # Keep scalar.mjs self-contained for direct hosts.
         loader += "\n" + (HERE / "typed-cells.mjs").read_text()
     (work / "fairyc.mjs").write_text(

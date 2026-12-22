@@ -1,3 +1,4 @@
+const {traceModule,verifyPreparation,verifyLoader} = require("./verify-preparation.cjs");
 const {verifyForecast} = require("./verify-forecast.cjs");
 // Ubuntu integration runner. Serve only the generated module and test assets.
 const {verifyTypedReplay} = require("./verify-typed-replay.cjs");
@@ -854,6 +855,18 @@ async function main() {
         // Instrument only the second run, leaving the packaged module unchanged.
         const marker = "function prepare(text, signature, fuel, inputBytes, ranges) {";
         const scalarSource = read("scalar.mjs").toString();
+        await verifyLoader(web);
+        const traced = traceModule(scalarSource);
+        const assets = ["typed-client.mjs","typed-worker.mjs","typed-batch.mjs","typed-cells.mjs",
+            "worker-compat.mjs","deadline.mjs","scalar.mjs","scalar.wasm"];
+        baseline.set("scalar.mjs",traced);
+        for (const name of assets) baseline.set("replacement/"+name,name==="scalar.mjs" ? traced : read(name));
+        try {
+            planSession.lifecycle = await page.evaluate(verifyPreparation,multi);
+        } finally {
+            baseline.delete("scalar.mjs");
+            for (const name of assets) baseline.delete("replacement/"+name);
+        }
         assert.ok(scalarSource.includes(marker));
         baseline.set("scalar.mjs",scalarSource.replace(marker,marker+" self.postMessage({probe:true});"));
         try {
