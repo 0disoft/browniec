@@ -16,6 +16,7 @@
 | Product intent and demand assumptions | [Product brief](product/00-product-brief.md) |
 | Embedded policy requirements for v4 preparation | [Stage 8 requirements and acceptance cases](product/v4-policy-requirements.md) |
 | Binary protocol requirements for v4 preparation | [Stage 9 requirements and acceptance cases](product/v4-protocol-requirements.md) |
+| Migration approval and rollback | [Stage 10 procedure and rehearsal evidence](engineering/abi5-370-migration.md) |
 | Language profile and observable behavior | [Specification](product/02-spec.md) |
 | Current delivery, all remaining requirements and risks | [Roadmap](product/01-roadmap.md), [remaining-work audit](product/04-remaining-work.md), [risk register](product/03-risk-register.md) |
 | System overview and trust boundaries | [Architecture](../ARCHITECTURE.md), [system boundary](architecture/00-system-boundary.md) |
