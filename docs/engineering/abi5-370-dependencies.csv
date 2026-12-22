@@ -1,0 +1,25 @@
+module,source,direct_imports,sdk_imports,foreign_names,direct_importers,all_importer_count,staged_sha256
+arithmetic,src/arithmetic.fy,errors,,,numeric,3,0a697ce810ec68b90069035320d0db92756698579f864e9d06437ee2001505c8
+bridge,tools/abi5/bridge.fy,ir registers,,,main,1,f09dae0370df9038522a7232ab31c9ed7e271db9a8f69af328470cd906c89220
+bulk,tools/abi5/bulk.fy,cells errors ir,,bc5_expired bc5_lane16 bc5_lane32 bc5_stopped bc5_width,vm,2,9c2a0a4be60aeb6f0c5443d63da9c663a1ac92c9022d5be7f105b8df24c890bc
+catalog_digest,src/catalog_digest.fy,,,,compiler,2,be483833d27e5b67b7a6f15a1ecff4836efe886e5053c1a00a4e5ddf112515cf
+cells,tools/abi5/cells.fy,errors,,bc5_add bc5_bounded_word bc5_cell_from_words bc5_cell_high bc5_cell_low bc5_div bc5_extend bc5_mul bc5_rem bc5_sub,bulk compiler expressions ir layouts lexer numeric proof registers syntax verifier vm,17,e0c9a61bac134c708d90486c1163218bfff6f53f95810442dfa5e5c109836428
+compiler,tools/abi5/compiler.fy,catalog_digest cells emitter errors expressions ir layouts optimize scalar syntax verifier,std::num std::text,,main,1,27e00e000944ac55d49239a7b8361f9733d6a8155d05e87a3541387e1a696de9
+emitter,tools/abi5/emitter.fy,errors ir,,,compiler expressions layouts,4,5608761916c957fb5ae90ebed1c2aed860c83644093dd6b30b9435813a0ab4d9
+errors,src/errors.fy,,std::num,,arithmetic bulk cells compiler emitter expressions layouts lexer literal_source migration numeric syntax verifier,20,8afa7f89825feefb54044c79d8ffda1fa7baedaca6953804998f8c1c12742f87
+expressions,tools/abi5/expressions.fy,cells emitter errors ir layouts lexer scalar syntax,std::num,,compiler,2,de0a65ba172a603aba1ac81fbfb7082252e1a9190e5f68bc5f3cbb999e739899
+ir,tools/abi5/ir.fy,cells,,,bridge bulk compiler emitter expressions layouts main optimize proof registers syntax verifier vm,13,beffdbf4fedbf20152968c120ab0085e54f89764a719099875c2fa3f83f92ff1
+layouts,tools/abi5/layouts.fy,cells emitter errors ir lexer scalar syntax,,,compiler expressions main,3,dc9094515878676371d5f810d5d2b99c5dbcff1c4f3b63de3b9e366c619e1f63
+lexer,src/lexer.fy,cells errors literal_source,,,expressions layouts migration syntax,6,5e3bdda1d022833817b5d362b1f0c632ac5d723d2117b51ff34c43127a19e306
+literal_source,src/literal_source.fy,errors source_snapshot,std::num std::text,,lexer,7,f4667cc41709acad08e36adb9cf165f757d9f75e14a87715fbc361f62f36d01e
+main,tools/abi5/main.fy,bridge compiler ir layouts migration proof vm,std::vec,bc5_marker bc5_witness,,0,59a3f609ee8451562e295ed02284b19d8cfc9e023ce6ff8bce1975947a5ff262
+migration,tools/abi5/migration.fy,errors lexer,,,main,1,debc7b43a609903234115c47e7529748b69b8d08cb0e45b808e469aad3360ea1
+numeric,tools/abi5/numeric.fy,arithmetic cells errors scalar,,,vm,2,2f9ea20b1772f58deb0e6ebf7a28eebf63791ef03040afe1e1decea96006a67d
+optimize,tools/abi5/optimize.fy,ir,,,compiler,2,8446f506636fef6d353d423efc0cdd98aef8f64d537a0631d2ae9caba2451791
+proof,tools/abi5/proof.fy,cells ir scalar,,,main,1,e62a8c4e99ae742e1b13dfa03a40a256abe4d12c4350f57092f1d63bd6a64c0f
+registers,tools/abi5/registers.fy,cells ir scalar,,,bridge,2,d0dee97647c0f5a6816b330975ed19fb1d53177d37c7da11fa7fe7c42eca4a3e
+scalar,tools/abi5/scalar.fy,,,,compiler expressions layouts numeric proof registers verifier vm,10,c8bb0d0f6a521de5da394755bc7dc8e7741431915f9830389a5f789658d7aaa0
+source_snapshot,src/source_snapshot.fy,,std::bytes std::text,,literal_source,8,d5b177de5432d07fe38bac0d94f5da718dd6c3799d433a15905e4fd2051a7c35
+syntax,tools/abi5/syntax.fy,cells errors ir lexer,,,compiler expressions layouts,4,20e37260574f6874ccb9f7f70b077d5288642718bcdba887f636401e13e3ab07
+verifier,tools/abi5/verifier.fy,cells errors ir scalar,,,compiler,2,5bdf72bd3acb9f563049b210784ff33d76ab040b317b530cb4bc7917c1c3e19d
+vm,tools/abi5/vm.fy,bulk cells ir numeric scalar,,bc5_expired bc5_stopped,main,1,f70633a6d6e8864151cdbb665a884d1619d0a4afa7d920f2919ff4f12740d735
