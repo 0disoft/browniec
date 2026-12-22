@@ -1,0 +1,129 @@
+{
+  "native": {
+    "exports": [
+      "bc5_analyze@@BROWNIE_5",
+      "bc5_engine_execute@@BROWNIE_5",
+      "bc5_engine_features@@BROWNIE_5",
+      "bc5_engine_prepare@@BROWNIE_5",
+      "bc5_engine_release@@BROWNIE_5",
+      "bc5_engine_tick@@BROWNIE_5",
+      "bc5_engine_version@@BROWNIE_5",
+      "bc5_execute_mode@@BROWNIE_5",
+      "bc5_query_extension@@BROWNIE_5",
+      "bc_get_api_v5@@BROWNIE_5"
+    ],
+    "api_bytes": 64,
+    "engine": 1,
+    "engine_bits": 31,
+    "extension_bits": 4095,
+    "tables": {
+      "01-analysis": [
+        24,
+        40,
+        56
+      ],
+      "02-execution": [
+        24,
+        32,
+        48,
+        64
+      ],
+      "03-input": [
+        24
+      ],
+      "04-layouts": [
+        24
+      ],
+      "05-pipeline": [
+        48
+      ],
+      "06-stream": [
+        40
+      ],
+      "07-route": [
+        80
+      ],
+      "08-telemetry": [
+        48
+      ],
+      "09-compatibility": [
+        32
+      ],
+      "10-pipeline_stream": [
+        40
+      ],
+      "11-shadow": [
+        56
+      ],
+      "12-engine_tick": [
+        32
+      ]
+    }
+  },
+  "files": {
+    "brownie_engine_v1.h": "66b24eb64e9f24ec928c7ad129f90420a8326db2e8c3623eeb7855fe74109300",
+    "brownie_v5.h": "d1789c26f11b5cf283e8e5962901a75dc83a9ef777dfe8eb5ba901ac329e93eb",
+    "v4/deployment.schema.json": "36e66660af230c9197da1264bc450b616f12c14cf3d12d9924e4b3e10fb88163",
+    "v4/pipeline.schema.json": "185be2a3be67864159fbe232e663fa7b3187754cfa8144b93c0d1d1bf6a49eeb",
+    "v4/policy.schema.json": "c1239d66f1d76568ff6f7d9f797fe6a803586f9ca47a3db9b793fea1a5d78f7d",
+    "v4/project.schema.json": "cbb056a29829887ab8c2548bc242c3418fa6c7103781cd803bb7921265fb2638",
+    "v4/run.schema.json": "116ccb95fb6f2ea4f4faed9de20ceed67f25da0f145c8e17e5c298153c4bd714",
+    "v5/policy.schema.json": "a50149f7b10160cb72c80046aebe7ad5f5c7630001c6ac68b322e42fad0190b3",
+    "v5/tick-diagnostic.schema.json": "f3f66dc237f4a970db5f3684ec8a11d803ff368b684bb336eb01333555a803c2",
+    "v5/tick-replay.schema.json": "e0c3f8703873674d66601d9ee4a84bb083c9f3537acbf3add5a1de8789c5adb5",
+    "v5/worker-bindings.schema.json": "55b40dd0b0289f9722e24f709dfb9b5c7026a12913965e827a37cc87895da3b1",
+    "v5/worker-snapshot.schema.json": "b10fdf37999439adfd538c3505c546c2cbd3a2e7442bb691c6402e78fd23d3ae",
+    "contract.json": "6eb0e763a66150e5a4e3e5bd81744e0e639cc140a6ea7d14817ae66488309194",
+    "targets.json": "3d0ffd99960f4c2ff0fa1df1dfd60b545aeaf2f3b92e3bb723244082b03bf96c",
+    "target-matrix.json": "df8bc6d95cca67bd003c67932b8f91b809d03866464041d9e3a1d59db5a01815",
+    "typed-client": "76add2bc06cd4506fc3f9507db5f9fd046414525313a7d249641592828b2f8aa",
+    "typed-replay": "7d9dbe4e0d476d4fa347df5459d9dacde40c4f7b8034e3b33eee67f755bb1090"
+  },
+  "reference": {
+    "exports": [
+      "bc5_analyze@@BROWNIE_5",
+      "bc5_engine_execute@@BROWNIE_5",
+      "bc5_engine_features@@BROWNIE_5",
+      "bc5_engine_prepare@@BROWNIE_5",
+      "bc5_engine_release@@BROWNIE_5",
+      "bc5_engine_tick@@BROWNIE_5",
+      "bc5_engine_version@@BROWNIE_5",
+      "bc5_execute_mode@@BROWNIE_5",
+      "bc5_query_extension@@BROWNIE_5",
+      "bc_get_api_v5@@BROWNIE_5"
+    ],
+    "api_bytes": 64,
+    "engine": 1,
+    "engine_bits": 31,
+    "extension_bits": 2063,
+    "tables": {
+      "01-analysis": [
+        24,
+        40,
+        56
+      ],
+      "02-execution": [
+        24,
+        32,
+        48,
+        64
+      ],
+      "03-input": [
+        24
+      ],
+      "04-layouts": [
+        24
+      ],
+      "05-pipeline": [],
+      "06-stream": [],
+      "07-route": [],
+      "08-telemetry": [],
+      "09-compatibility": [],
+      "10-pipeline_stream": [],
+      "11-shadow": [],
+      "12-engine_tick": [
+        32
+      ]
+    }
+  }
+}

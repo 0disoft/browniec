@@ -1,0 +1,51 @@
+id,class,source,line,anchor,decision
+C01,keep,tools/abi5/exports.map,1,BROWNIE_5,Preserve all ten versioned symbols and Linux AMD64 linkage
+C02,keep,include/brownie_v5.h,52,bc5_api,Keep the 64-byte table and ownership of images and plans including drop and revoke
+C03,keep,include/brownie_v5.h,38,bc5_result,"Separate host status from return, fail and trap. Preserve reason, offset, generation and Fuel"
+C04,keep,include/brownie_engine_v1.h,15,BC5_ENGINE_SLOTS,"256 handles, exact signature, replacement only on success and stale handle rejection"
+C05,keep,include/brownie_engine_v1.h,54,BC5_T_REPORT_SIZE,LE request/event/report sizes 16/104/128. Only committed ticks publish events
+C06,keep,tools/abi5/host.c,504,bc5_query_extension,"Retain ID, version, capacity negotiation and per-profile feature masks"
+C07,keep,include/brownie_v5.h,119,bc5_analysis_v3,"1 v1–3 proof bounds, explanations, ranges and strict approvals"
+C08,keep,include/brownie_v5.h,152,bc5_execution_v4,"2 v1–4 modes, completed prefix, boot-time deadlines and disjoint scratch"
+C09,keep,include/brownie_v5.h,85,bc5_input_v1,3 v1 named cell encoding stages the entire row before writing
+C10,keep,include/brownie_v5.h,165,bc5_layouts_v1,"4 v1 preserve field order, offsets, endian tags and caller-owned catalog"
+C11,keep,include/brownie_v5.h,182,bc5_pipeline_v1,5 v1 sequential typed stages include the first failing event
+C12,keep,include/brownie_v5.h,201,bc5_stream_v1,"6 v1 LE length, consumed suffix retries and valid output before terminal errors"
+C13,keep,include/brownie_v5.h,232,bc5_route_v1,"7 v1 active, candidate and previous generations with retained snapshots"
+C14,keep,include/brownie_v5.h,279,bc5_telemetry_v1,8 v1 plan counters and published stage Fuel only
+C15,keep,include/brownie_v5.h,246,bc5_compatibility_v1,9 v1 strict staging flags and advisory policy changes
+C16,keep,include/brownie_v5.h,210,bc5_pipeline_stream_v1,10 v1 retain pipeline snapshot and shared stream deadline
+C17,keep,include/brownie_v5.h,266,bc5_shadow_v1,11 v1 deliver active result first and isolate candidate status
+C18,keep,include/brownie_engine_v1.h,72,bc5_engine_tick_v1,12 v1 scratch disjoint from arena and no partial publication
+C19,keep,tools/abi5/spec/contract.json,2,brownie.limits/1,"ABI 5, Fuel 4, numeric type IDs, 8-byte LE cells, exclusive bytes input and limits"
+C20,keep,tools/abi5/spec/targets.json,2,brownie.targets/1,Keep seven target declarations distinct including generations and stop mechanisms
+C21,keep,tools/abi5/spec/target-matrix.json,2,native,Preserve supported and unsupported cases for each declared profile
+C22,keep,schemas/v4/project.schema.json,12,brownie.project/4,Keep source reference and empty requirements for pure projects
+C23,keep,schemas/v4/deployment.schema.json,16,brownie.deployment/4,"Bind program digest to ordered fields, output and cost model"
+C24,keep,schemas/v4/policy.schema.json,14,brownie.policy/4,Unconstrained approval with empty capabilities and explicit ceilings
+C25,keep,schemas/v5/policy.schema.json,15,brownie.policy/5,Constrained approval adds ranges and still uses run/4
+C26,keep,schemas/v4/run.schema.json,13,brownie.run/4,"Same generation and deployment digest as policy, limits at or below grant"
+C27,keep,schemas/v4/pipeline.schema.json,11,brownie.pipeline/2,"Two to eight ordered project, deployment, policy and run sets"
+C28,keep,schemas/v5/tick-replay.schema.json,8,brownie.tick-replay/1,"Include tick/1, observed stop, plan bindings and input digest field"
+C29,keep,tools/abi5/tick_suite.py,123,brownie.tick-suite/1,Suite and report v1 keep target eligibility and trace-based approval separate
+C30,keep,tools/abi5/cli.py,1324,brownie.preflight/1,Keep plan preflight distinct from snapshot preflight/2 and execution
+C31,keep,bindings/rust-v5/src/lib.rs,24,pub struct Descriptor,"Preserve Rust C layouts, plan lifetimes and completed batch output"
+C32,keep,bindings/rust-v5/src/tick.rs,200,pub struct TickWorkspace,Keep non-shareable workspace and advertised backend selection
+C33,keep,bindings/rust-v5/src/composition.rs,17,pub struct Pipeline,"Preserve Rust pipeline, stream, route and shadow ownership"
+C34,internal,tools/embed_sdk_build.py,77,def preview_bindings(,Replace generated symbol discovery only behind unchanged public exports
+C35,internal,tools/abi5/host.c,84,static bc5_image *freeze(,Image storage and generated slices may change under opaque handles
+C36,internal,tools/abi5/vm.fy,12,pub fn u32[6] execute(,"Change dispatch only with equal Fuel, stop order and offsets"
+C37,internal,tools/abi5/bulk.fy,21,pub fn usize width(,Lane implementation may change with mode and tail parity
+C38,internal,tools/abi5/composition.inc,145,feed_frames(,Borrow or copy without changing caller lifetime or stream progress
+C39,retire-review,tools/abi5/migration.fy,102,pub fn usize[3] convert(,Keep the legacy guest converter in ABI 5. Consider a separate offline tool only after archive conversion
+C40,retire-review,bindings/rust-v5/src/tick.rs,217,pub fn legacy(,Keep explicit allocating fallback until every supported engine offers workspace ticks
+C41,redesign,include/brownie_v5.h,21,enum bc5_outcome,A future structured decision needs a separate contract from scalar return and execution failure
+C42,redesign,include/brownie_v5.h,186,BC5_SHORT_HEADER,Additional framing protocols need explicit framing and progress contracts outside stream v1
+C43,redesign,tools/abi5/spec/targets.json,39,safe-integer,Cross-host generation transfer needs an exact representation before widening web approval
+C44,experimental,schemas/v5/worker-snapshot.schema.json,7,brownie.worker-snapshot/1,"Preserve snapshot mode, keys, step caps and linked inputs"
+C45,experimental,schemas/v5/worker-bindings.schema.json,4,minProperties,Preserve the unversioned one or two key map and decimal strings
+C46,experimental,schemas/v5/tick-diagnostic.schema.json,7,brownie.tick-diagnostic/1,"Keep nullability, stop, location and unknown spend distinct"
+C47,experimental,tools/web/typed-client.d.ts,87,export class TypedWorker,"Keep typed plans, BigInt cells, interruption and explicit recovery"
+C48,experimental,tools/web/typed-client.d.ts,101,tickLinked(,Keep shared Fuel and prior result forwarding separate from independent ticks
+C49,experimental,tools/web/typed-replay.d.ts,19,recordWorkerTick(,Preserve optional inputs and unavailable observations in recordings
+C50,experimental,tools/abi5/spec/targets.json,3,single-worker,Fixed movement add/subtract is separate from general typed sessions

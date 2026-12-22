@@ -57,6 +57,8 @@ from the compiler bootstrap version specified by toolchain.json.
 
 ## Evidence and comparison rules
 
+See the [migration contract register](abi5-370-contracts.md) for the ABI, schemas and bindings.
+
 See the [phase benchmarks](abi5-370-benchmarks.md) for paired comparisons and profiling.
 
 - The [native baseline](abi5-370-native-baseline.csv) preserves 880 pairs
