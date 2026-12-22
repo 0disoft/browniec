@@ -6,6 +6,8 @@ and a proposed order for later parity checks. No new ABI or language
 features are specified. Paths below are relative to the repository root.
 Fairy engine filenames without a directory are under `tools/abi5/`.
 
+See the [Fairy C dependency register](abi5-370-fairy-dependencies.md) for replacement conditions and coupled changes.
+
 ## What actually ships
 
 ```mermaid

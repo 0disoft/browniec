@@ -1,0 +1,27 @@
+id,priority,fairy_requests,decision,scope,source,line,anchor,dependency,acceptance
+D01,P0,F01,keep,all,tools/build-abi5.py,85,def build(,Compiler and target identity,Match toolchain.json and both installed receipts before any change
+D02,P0,F01,replace,all,tools/build-abi5.py,22,def shared_source(,Text slicing and substitutions in three shared modules,"Separate raw modules and compare tokens, numeric limits, error sites and the legacy scanner"
+D03,P0,F01 F03,remove,all,tools/abi5/main.fy,4,std::vec,Unused native SDK pin required by the Wasm adapter,Replace the native lock and browser graph together with reviewed per-target dependency reports
+D04,P0,F01 F02,replace,linux,tools/embed_sdk_build.py,54,def emit(,Experimental locked workspace C emission,"Obtain a supported export or wrapper path with explicit revision, language, runtime and SDK identities"
+D05,P0,F02,replace,linux,tools/build-linux-c-sdk.py,24,def runtime_source(,Concatenation of five pinned runtime sources and trap substitutions,"Prove packaged runtime alignment, allocation hooks, error behavior and link closure"
+D06,P0,F02,replace,linux,tools/embed_sdk_build.py,77,def preview_bindings(,Generated C label and function name extraction,Resolve all ten roles across both profiles without inspecting internal names
+D07,P0,F02 F03,remove,all,tools/abi5/main.fy,13,bc5_marker,"Marker calls, pointer witness and type witnesses",Remove scaffolding only after both emitters have stable roots and layout information
+D08,P0,F02 F07,replace,linux,tools/abi5/host.c,103,fy_mut_struct_slice,"Generated slice types, aggregate results and inferred layouts","Verify alignment, lengths, entry registers, six event words and trace sizes with a supported boundary"
+D09,P0,F03,replace,web,tools/web/build.py,76,def patch_adapter(,Revision-specific Go adapter patch,Build with an installed SDK and reject unreviewed sources or a mismatched lock
+D10,P0,F03 F07,replace,web,tools/web/scalar.c,42,prepare_plan,Direct inclusion of the Fairy example host and its private storage,"Match preparation, ranges, signatures, generation checks and isolated instance memory"
+D11,P0,F03,replace,web,tools/web/build.py,123,def link_module(,Three browser loader text substitutions,"Keep export, memory and import inspection before instantiation and test independent instances"
+D12,P1,F03,replace,web,tools/web/movement.patch,4,validateMovement,Movement example patch and single Worker entry,"Preserve array restrictions, input ownership, deadlines and rollback in a maintained adapter"
+D13,P0,F03 F09,keep,web,tools/web/target.json,17,compileFlags,"Reviewed Wasm options, memory and export sets",Review changed flags explicitly and measure both modules in separate runs
+D14,P0,F04,keep,all,tools/abi5/vm.fy,10,bc5_stopped,"VM cancellation, deadline polls and Fuel order","Compare first stop, error offset and spend at poll and Fuel boundaries"
+D15,P0,F04,keep,linux,tools/abi5/platform.h,48,bc5_expired,"Clock provider, profile ownership and registry guard","Preserve reference reentry denial, native revocation and failure of the clock"
+D16,P0,F04 F03,keep,web,tools/web/typed-client.mjs,234,recover,"Host deadline, termination and explicit recovery",Reject stale snapshots and never replay interrupted work automatically
+D17,P1,F05,replace,all,tools/abi5/cell_codec.h,31,bc5_mul,Unsigned C arithmetic over signed carriers,"Compare checked, wrapping and saturated cases, zero divisors and signed extrema before replacing primitives"
+D18,P1,F05 F02,keep,all,tools/abi5/cells.fy,7,bc5_cell_from_words,Low and high words and explicit bounded narrowing,"Retain exact bits above 2^53, index error sites and BigInt round trips"
+D19,P1,F06 F05,replace,all,tools/abi5/vm.fy,127,raw=cells::add,Bytewise scalar wire assembly,"Compare unaligned LE and BE reads, sign extension, truncation and original offsets"
+D20,P1,F06 F08,replace,all,tools/abi5/bulk.fy,131,raw=(raw<<8),Scalar projected field assembly,"Check tails, stride, first match and full-width sums against the scalar oracle"
+D21,P1,F07,replace,all,tools/abi5/bulk.fy,31,byte_slice::from_raw_parts,Raw-pointer views in VM and reductions,"Demonstrate call-scoped read-only slices, no escape, valid empty inputs and unchanged byte limits"
+D22,P1,F07 F02,replace,linux,tools/abi5/host.c,112,image->scratch,"Manual register, view and stack partitioning","Prove disjoint scratch planes, alignment, exact size and short-buffer failure before using typed scratch"
+D23,P1,F07,keep,native,tools/abi5/composition.inc,145,feed_frames,Conditional input borrowing and owned partial frames,"Check output pressure, caller overwrite, final truncation and consumed counts"
+D24,P1,F08 F04,keep,native,tools/abi5/lanes.h,87,bc5_lane32,SSE2 and AVX2 codecs as accelerated control,"Require matching values, tails, polling and measured benefit before replacing native kernels"
+D25,P1,F08 F04,keep,all,tools/abi5/bulk.fy,7,bc5_width,"Width dispatch, tail handling and cancellation",Keep scalar fallback and prevent lane calls on unsupported targets
+D26,P2,F09,keep,all,tools/web/measure-ticks.cjs,155,--profile,Separate cost attribution and baseline controls,"Preserve uninstrumented runs, measure preparation, VM, transfer, code size and latency separately"
