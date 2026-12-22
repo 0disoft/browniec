@@ -2,7 +2,7 @@ import {maxBytes,modes} from "./worker-compat.mjs";
 import {checkedCell} from "./typed-cells.mjs";
 export {forecastFuel} from "./typed-batch.mjs";
 export {cellFromJSON,cellToJSON,tickDiagnostics} from "./typed-cells.mjs";
-import {packRows,packSteps} from "./typed-batch.mjs";
+import {packRows,packSteps,unpackResults,resultThreshold} from "./typed-batch.mjs";
 import {tickDeadline} from "./deadline.mjs";
 
 function freeze(obj) {
@@ -195,7 +195,8 @@ export class TypedWorker {
         }
     }
 
-    async [multi](snapshot,steps,{tickFuel,tickTimeoutMs,signal}={}) {
+    async [multi](snapshot,steps,{tickFuel,tickTimeoutMs,signal,packedResults=false}={}) {
+        if (typeof packedResults!=="boolean") throw TypeError("expected boolean packedResults");
         if (tickTimeoutMs===undefined) throw TypeError("missing tickTimeoutMs");
         const remaining = tickDeadline(tickTimeoutMs);
         const live = this.#live;
@@ -205,9 +206,12 @@ export class TypedWorker {
         const op = this.#begin(signal);
         try {
             const {request,slots} = packSteps(snapshot,steps,tickFuel,maxBytes);
+            if (packedResults && request.count>=resultThreshold) request.packedResults = true;
             const ms = Math.min(...snapshot.plans.map(p=>p.limits.deadline_ms),remaining());
             const reply = await this.#request(op,live.worker,"steps",request,ms);
-            const report = checkReport(reply.result,snapshot,slots,tickFuel);
+            const report = request.packedResults && reply.result.committed!==false ?
+                unpackResults(reply.result,snapshot,request.count,slots,tickFuel) :
+                checkReport(reply.result,snapshot,slots,tickFuel);
             this.#check(op);
             if (live!==this.#live || reply.id!==op.id || report.generation!==snapshot.generation)
                 throw Error("stale result");
@@ -237,7 +241,9 @@ export class TypedWorker {
         return report.committed ? report.events[0] : report.event;
     }
 
-    async tickMany(plan,rows,{signal,tickTimeoutMs,timeoutMs,batch=false,tickFuel,caps}={}) {
+    async tickMany(plan,rows,{signal,tickTimeoutMs,timeoutMs,batch=false,tickFuel,caps,packedResults=false}={}) {
+        if (typeof packedResults!=="boolean" || (packedResults && tickFuel===undefined))
+            throw TypeError("packedResults requires shared Fuel");
         const shared = tickFuel!==undefined;
         if ((shared && !batch) || (!shared && caps!==undefined))
             throw TypeError("shared Fuel requires batch and tickFuel");
@@ -255,10 +261,13 @@ export class TypedWorker {
         try {
             if (batch) {
                 const packed = packRows(plan.signature.params,rows,maxBytes,tickFuel,caps);
+                if (packedResults && packed.count>=resultThreshold) packed.packedResults = true;
                 const report = await this.#request(op,live.worker,shared ? "fuelBatch" : "batch",packed,Math.min(cap,remaining()));
+                const result = packed.packedResults && report.committed!==false ?
+                    unpackResults(report,plan,packed.count,null,tickFuel) : report;
                 this.#check(op);
                 remaining();
-                return report;
+                return result;
             }
             const inputs = rows.map(args=>{
                 if (!Array.isArray(args) || args.length!==plan.signature.params.length)

@@ -1,6 +1,6 @@
 {
   "schema": "brownie.targets/1",
-  "web_features": ["movement", "typed-worker", "bytes", "single-worker", "movement-replay", "shared-fuel", "plan-session", "typed-replay"],
+  "web_features": ["movement", "typed-worker", "bytes", "single-worker", "movement-replay", "shared-fuel", "plan-session", "typed-replay", "packed-results"],
   "execution_modes": {
     "typed-worker": {
       "rows": {"plans":1,"budget":"row","steps":4096,"payload":null,"header":0,"packet_header":0,"previous":false,"replay":false},

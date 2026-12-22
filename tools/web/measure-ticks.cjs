@@ -4,7 +4,7 @@ const {execFileSync} = require("node:child_process");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const http = require("node:http");
 
-async function measure({mode,count,scenario,grants,memoryBytes,samples,probe=false}) {
+async function measure({mode,count,scenario,grants,memoryBytes,samples,probe=false,compareReplies=false,packedResults=false}) {
     const check = ok=>{ if (!ok) throw Error("invalid benchmark result"); };
     const {TypedWorker,TypedPlanSession} = await import("./typed-client.mjs");
     const {inspect} = await import("./scalar.mjs");
@@ -18,10 +18,21 @@ async function measure({mode,count,scenario,grants,memoryBytes,samples,probe=fal
     const shared = {tickTimeoutMs:60000,tickFuel:BigInt(count*bound)};
     const packed = {batch:true,tickTimeoutMs:60000};
     const options = mode==="rows" ? {tickTimeoutMs:60000} : mode==="batch" ? packed : {...packed,...shared};
+    if (packedResults) {
+        shared.packedResults = true;
+        options.packedResults = true;
+    }
+    let replyBytes = 0;
     const Native = window.Worker;
     let active;
     let messages = 0, transferred = 0, prepares = 0, peak = 0;
     window.Worker = class extends Native {
+        constructor(...args) {
+            super(...args);
+            if (compareReplies) this.addEventListener("message",({data})=>{
+                replyBytes = data.result?.buffer?.byteLength ?? 0;
+            });
+        }
         postMessage(m,...rest) {
             active = this;
             if (m.op==="prepare" || m.op==="prepareSession") prepares++;
@@ -97,6 +108,8 @@ async function measure({mode,count,scenario,grants,memoryBytes,samples,probe=fal
             times.push(end-begin);
             if (probe) host.push({pack:globalThis.packMs,check:end-globalThis.receivedAt});
             validate(result);
+            if (compareReplies)
+                check(replyBytes===(packedResults && stop<0 && count>=256 ? count*20 : 0));
             counts.push([messages,transferred]);
             peak = Math.max(peak,performance.memory?.usedJSHeapSize ?? 0);
         }
@@ -128,7 +141,7 @@ async function measure({mode,count,scenario,grants,memoryBytes,samples,probe=fal
         }
         times.sort((a,b)=>a-b);
         const percentile = q=>times[Math.ceil(q*times.length)-1];
-        return {mode,count,scenario,...(probe?{phases}:{}),meanMs,prepareMs,firstMs,p50:percentile(.5),p95:percentile(.95),p99:percentile(.99),
+        return {mode,count,scenario,...(compareReplies?{replyBytes}:{}),...(probe?{phases}:{}),meanMs,prepareMs,firstMs,p50:percentile(.5),p95:percentile(.95),p99:percentile(.99),
             messages:counts[0][0],transferBytes:counts[0][1],prepareMessages:prepares,instances,
             wasmBytes:instances*memoryBytes,mainHeapPeak:peak || null};
     } finally { worker?.close(); window.Worker=Native; }
@@ -142,6 +155,8 @@ async function main() {
     const profile = process.argv.includes("--profile");
     const compare = process.argv.indexOf("--compare-web");
     const other = compare<0 ? null : path.resolve(process.argv[compare+1]);
+    const compareReplies = process.argv.includes("--packed-results");
+    if (compareReplies && !other) throw Error("--packed-results requires --compare-web");
     if (profile && other) throw Error("compare only without probes");
     const candidate = other && json(path.join(other,"build.json"));
     if (candidate && (candidate.memoryBytes!==record.memoryBytes ||
@@ -182,7 +197,7 @@ async function main() {
             if (!await page.evaluate(()=>crossOriginIsolated) || !await diagnostic.evaluate(()=>crossOriginIsolated))
                 throw Error("profiling needs isolated clocks");
             const meta={version:record.brownie,
-                ...(other ? {candidate:candidate.brownie,experiment:candidate.experiment} : {}),cpu:os.cpus()[0].model,chrome:browser.version(),
+                ...(other ? {candidate:candidate.brownie,experiment:compareReplies?"packed-results":candidate.experiment} : {}),cpu:os.cpus()[0].model,chrome:browser.version(),
                 samples,rounds:5,unit:"ms",isolated:true};
             console.log(JSON.stringify(meta));
             for (let round=1;round<=meta.rounds;round++) for (const count of [1,100,1000,4096])
@@ -194,7 +209,8 @@ async function main() {
                         let baseline;
                         for (const second of round%2 ? [false,true] : [true,false]) {
                             const result=await (second?diagnostic:page).evaluate(measure,
-                                {mode,count,scenario,grants:pair,memoryBytes:record.memoryBytes,samples,probe:profile && second});
+                                {mode,count,scenario,grants:pair,memoryBytes:record.memoryBytes,samples,probe:profile && second,
+                                compareReplies,packedResults:compareReplies && second});
                             if (result.messages!==1 || (baseline && baseline.transferBytes!==result.transferBytes))
                                 throw Error("unexpected request size");
                             baseline=result;

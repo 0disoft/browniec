@@ -43,11 +43,14 @@ import {forecastFuel, type TypedPlanSession,type TypedWorker,type Step} from "./
 declare const session: TypedPlanSession, worker: TypedWorker;
 const step = bind(session);
 const calls: Step[] = [step("checkout",30000n,true,5000n),step("move",10,-3)];
+session.tick(session.snapshot!,calls,{tickFuel:100n,tickTimeoutMs:1000,packedResults:true});
+worker.tickMany(worker.plan!,[[1,2]],{batch:true,tickFuel:100n,tickTimeoutMs:1000,packedResults:true});
 forecastFuel(session.snapshot!,calls,{tickFuel:100n});
 forecastFuel(worker.plan!,2,{tickFuel:10n,caps:[5,5]});
 const packet: [Uint8Array] = bytes(worker)("ledger",new Uint8Array(5));
 const value: [bigint] = wide(worker)("wide",1n);`;
     const invalid = [
+        'worker.tickMany(worker.plan!,[[1,2]],{batch:true,tickTimeoutMs:1000,packedResults:true})',
         'forecastFuel(session.snapshot!,calls,{tickFuel:100})',
         'forecastFuel(worker.plan!,calls,{tickFuel:10n})',
         'step("unknown",10,-3)', 'step("move",10)', 'step("move",10n,-3)',

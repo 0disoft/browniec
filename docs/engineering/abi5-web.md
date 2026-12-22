@@ -1,10 +1,32 @@
-# Brownie C 3.65.0 experimental browser SDK
+# Brownie C 3.66.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## Packed Worker results
+
+In 3.66, opt in with `packedResults: true` on a shared-budget batch
+or a plan session. Check for `packed-results` in the selected SDK's
+targets.json web_features before requesting this transport. Keep the
+client and Worker modules from the same immutable directory.
+
+```js
+const options = {tickFuel: 50000n, tickTimeoutMs: 1000, packedResults: true};
+const result = await worker.tickMany(plan, rows, {...options, batch: true});
+const mixed = await session.tick(snapshot, steps, options);
+```
+
+At 256 steps or more a fully successful tick transfers a versioned
+ArrayBuffer. A 20-byte little-endian record contains a slot/type word,
+Fuel, source offset and the eight-byte scalar value. The envelope binds
+the plan generations, session generation where applicable and total spend.
+The host validates the reply and returns the existing event objects.
+Small requests, independent grants and non-committed replies retain their
+existing transport. No partial prefix, retry or new Fuel charge is introduced.
+See the [paired measurements](abi5-366-results.md) for the selection decision.
 
 ## Single Worker profiling
 

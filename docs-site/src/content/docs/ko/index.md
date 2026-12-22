@@ -5,13 +5,13 @@ description: Fairy C로 구현 중인 작고 결정적인 임베디드 규칙·�
 
 Brownie C는 프로그램 안에 끼워 넣어 **작은 규칙 계산이나 바이트 데이터 검사를 안전하게 돌리기 위해 만든 미니 언어와 VM 런타임**입니다. 언어 자체의 컴파일러·검증기·VM이 모두 Fairy C로 작성되고 있습니다.
 
-Linux AMD64용 **개발 SDK 3.65.0(ABI 5)**은 `./brownie`를 사용합니다. 공개 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)를 사용한다면 해당 태그의 CLI와 문서를 참고하세요.
+Linux AMD64용 **개발 SDK 3.66.0(ABI 5)**은 `./brownie`를 사용합니다. 공개 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)를 사용한다면 해당 태그의 CLI와 문서를 참고하세요.
 
 > **주의**: `v7.7.0` 버전이 나오기 전까지는 중요한 프로젝트에 사용하는 것을 권장하지 않습니다. `v7.0.0`이 릴리스되면 이전의 모든 릴리스와 하위 의존성은 제거됩니다.
 
 ## 어디부터 볼까요?
 
-- **Brownie C 3.65.0 (ABI 5, 권장)**: [첫 v3 규칙 실행](./v3/first-rule/) · [v3 언어 가이드](./v3/language-guide/) · [brownie CLI 워크플로](./v3/cli-workflow/) · [라우트·파이프라인·텔레메트리](./v3/routes-and-telemetry/)
+- **Brownie C 3.66.0 (ABI 5, 권장)**: [첫 v3 규칙 실행](./v3/first-rule/) · [v3 언어 가이드](./v3/language-guide/) · [brownie CLI 워크플로](./v3/cli-workflow/) · [라우트·파이프라인·텔레메트리](./v3/routes-and-telemetry/)
 - **시작하기**: [소개](./start/introduction/) · [설치와 환경 준비](./start/installation/) · [첫 프로그램 (레거시)](./start/first-program/)
 - **문법 배우기 (레거시 `browniec`)**: [변수, 타입, 연산자와 함수](./language/basics/) · [조건문, 반복문, switch](./language/control-flow-and-switch/) · [구조체, Option/Result, ?](./language/structs-and-error-handling/) · [배열, 슬라이스, UTF-8 리터럴](./language/arrays-slices-and-utf8/) · [빌림(ref), 재빌림과 수명](./language/memory-and-resources/)
 - **예제 (레거시)**: [공개 CLI 실행 예제](./examples/cli-examples/)

@@ -1,6 +1,7 @@
 const {verifyForecast} = require("./verify-forecast.cjs");
 // Ubuntu integration runner. Serve only the generated module and test assets.
 const {verifyTypedReplay} = require("./verify-typed-replay.cjs");
+const {verifyResults} = require("./verify-results.cjs");
 const {verifyInputs} = require("./verify-inputs.cjs");
 const {verifyDiagnostics} = require("./verify-diagnostics.cjs");
 const {snapshotCases,compareSnapshots} = require("./verify-snapshot.cjs");
@@ -893,6 +894,7 @@ async function main() {
         const {cases,bundles,modules,forecasts} = snapshotCases(sdk);
         const fuelForecast = await page.evaluate(verifyForecast,{bundles,fixtures:forecasts});
         for (const [name,source] of Object.entries(modules)) baseline.set(name,source);
+        const packedResults = await page.evaluate(verifyResults,{...bundles,move:multi.move,damage:multi.damage});
         const generatedInputs = await page.evaluate(verifyInputs,bundles);
         const snapshotPreflight = await page.evaluate(compareSnapshots,{cases,bundles,modes});
         assert.deepEqual(snapshotPreflight.verified.sort(),Object.keys(modes).sort());
@@ -904,7 +906,7 @@ async function main() {
         assert.deepEqual(result.direct,expected);
         assert.deepEqual(result.worker,expected);
         for (const event of result.events) assert.deepEqual(event,expected[0]);
-        const report = {fuelForecast,generatedInputs,typedReplay,diagnostics,snapshotPreflight,sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
+        const report = {packedResults,fuelForecast,generatedInputs,typedReplay,diagnostics,snapshotPreflight,sprite_batch_v2:sprite,tickFuelBaseline,planSession,ranges,typedBatch,preflightCases:fixtures.length,singleWorker,bytesProfile,chrome:browser.version(),cpu:os.cpus()[0].model,events:expected,
             memoryBytes:record.memoryBytes,stackBytes:record.stackBytes,
             runtimeBytes:runtime.reduce((sum,file)=>sum+read(file).length,0)};
         if (process.argv.includes("--bench")) {

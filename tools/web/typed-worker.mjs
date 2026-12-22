@@ -1,6 +1,6 @@
 import {cellBytes,maxBytes,modes} from "./worker-compat.mjs";
 import {checkedCell,cellFromJSON} from "./typed-cells.mjs";
-import {executeRows,executeSteps} from "./typed-batch.mjs";
+import {executeRows,executeSteps,packResults,resultThreshold} from "./typed-batch.mjs";
 import {loadScalar} from "./scalar.mjs";
 
 const encoder = new TextEncoder();
@@ -163,7 +163,12 @@ async function dispatch(op,args) {
 
 self.onmessage = async ({data:{id,op,args}})=>{
     try {
-        self.postMessage({id,result:await dispatch(op,args)});
+        const result = await dispatch(op,args);
+        if ((op==="steps" || op==="fuelBatch") && args.packedResults===true &&
+            result.committed && result.events.length>=resultThreshold) {
+            const packed = packResults(result,session ? session.snapshot.plans : [single.info]);
+            self.postMessage({id,result:packed},[packed.buffer]);
+        } else self.postMessage({id,result});
     } catch (err) {
         self.postMessage({id,failure:err instanceof WebAssembly.RuntimeError ? "Wasm trap" : "invalid approval or input"});
         self.close();

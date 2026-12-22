@@ -29,6 +29,10 @@ def summarize(source, output):
             1, 1, row["count"] * stride, 2 if session else 1
         ):
             raise ValueError(f"unexpected transport for {key}")
+        if header.get("experiment") == "packed-results":
+            packed = row["candidate"] and row["count"] >= 256 and row["scenario"] != "stop"
+            if row["replyBytes"] != (20 * row["count"] if packed else 0):
+                raise ValueError(f"unexpected result transport for {key}")
         if row["wasmBytes"] != row["instances"] * 16777216:
             raise ValueError("unexpected linear memory")
         if not 0 < row["p50"] <= row["p95"] <= row["p99"]:

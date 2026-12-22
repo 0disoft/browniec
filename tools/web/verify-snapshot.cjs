@@ -27,6 +27,8 @@ function snapshotCases(sdk) {
         prepare("damage","damage_v1");
         prepare("checkout","checkout");
         prepare("wide","wide","rule wide(x: u64): u64 { return x }");
+        prepare("signed","signed","rule signed(x: i64): i64 { return x }");
+        prepare("flag","flag","rule flag(x: bool): bool { return x }");
         prepare("small","small","rule small(x: u16): u16 { return x }");
         prepare("ledger","ledger",null,"--input-bytes","261");
         const move = {key:"move",args:[10,-3],generation:7,snapshot:1};

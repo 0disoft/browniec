@@ -261,3 +261,65 @@ export function executeSteps(snapshot,{generation,buffer,count,tickFuel},engines
     const report = runShared(count,tickFuel,i=>steps[i]);
     return {generation,...report,...(report.committed ? {} : {key:report.event.key})};
 }
+
+// Private success-only wire v1. Each LE record is 20 bytes: slot and type
+// in one word, Fuel, offset, and the exact eight-byte scalar representation.
+const resultFormat = "brownie.worker-results/1";
+const outputs = ["bool","i32","i64","u64"];
+const resultStride = 3*word+cellBytes;
+export const resultThreshold = 256;
+
+export function packResults(report,plans) {
+    const {events,spent,generation} = report;
+    if (!report.committed || report.unknown!==false || events.length<resultThreshold)
+        throw TypeError("expected large successful tick");
+    const buffer = new ArrayBuffer(events.length*resultStride);
+    const view = new DataView(buffer);
+    for (let i=0,pos=0;i<events.length;i++,pos+=resultStride) {
+        const event = events[i];
+        const slot = event.key===plans[0].key ? 0 : 1;
+        const plan = plans[slot];
+        if (!plan || event.key!==plan.key || event.generation!==plan.generation ||
+            event.output!==plan.signature.output || event.outcome!=="return" ||
+            event.error!==0 || event.reason!==null)
+            throw TypeError("inconsistent success event");
+        view.setUint32(pos,slot | (outputs.indexOf(event.output)<<8),true);
+        view.setUint32(pos+word,event.fuel_used,true);
+        view.setUint32(pos+2*word,event.offset,true);
+        writeCell(view,pos+3*word,event.output,event.value);
+    }
+    return {format:resultFormat,buffer,generation,generations:plans.map(p=>p.generation),spent};
+}
+
+export function unpackResults(reply,handle,count,slots,budget) {
+    const {format,buffer,generation,generations,spent} = reply;
+    const plans = slots ? handle.plans : [handle];
+    if (format!==resultFormat || !(buffer instanceof ArrayBuffer) || buffer.resizable ||
+        buffer.byteLength!==count*resultStride || count<resultThreshold ||
+        generation!==(slots ? handle.generation : undefined) ||
+        !Array.isArray(generations) || generations.length!==plans.length ||
+        plans.some((p,i)=>p.generation!==generations[i]) ||
+        typeof spent!=="bigint" || spent<0n || spent>budget)
+        throw TypeError("invalid packed tick");
+    const view = new DataView(buffer);
+    const events = new Array(count);
+    let total = 0n;
+    for (let i=0,pos=0;i<count;i++,pos+=resultStride) {
+        const tag = view.getUint32(pos,true), slot = tag & 255;
+        const plan = plans[slot], output = outputs[tag>>>8];
+        const fuel_used = view.getUint32(pos+word,true);
+        if (!plan || slot!==(slots ? slots[i] : 0) || output!==plan.signature.output ||
+            fuel_used>plan.bound)
+            throw TypeError("invalid packed event");
+        const offset = view.getUint32(pos+2*word,true);
+        const value = decodeCell(output,view.getBigUint64(pos+3*word,true));
+        total += BigInt(fuel_used);
+        const event = {generation:plan.generation,output,outcome:"return",value,
+            error:0,reason:null,offset,fuel_used};
+        if (slots) event.key = plan.key;
+        events[i] = event;
+    }
+    if (total!==spent) throw TypeError("invalid packed charge");
+    const result = {committed:true,events,spent,unknown:false};
+    return slots ? {generation,...result} : result;
+}

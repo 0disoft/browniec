@@ -74,6 +74,7 @@ type Options = {signal?:AbortSignal; timeoutMs?:number};
 type Rows = Options & {batch?:false; tickTimeoutMs?:number; tickFuel?:never; caps?:never};
 type Packed = {batch:true; tickTimeoutMs:number; signal?:AbortSignal; timeoutMs?:never};
 type Shared = {tickFuel:bigint; caps?:readonly number[]};
+type SharedTick = Shared & {packedResults?:boolean};
 declare class Lifecycle {
     cancel():void;
     revoke():void;
@@ -84,7 +85,7 @@ export class TypedWorker extends Lifecycle {
     prepare(bundle:Bundle,options?:Options):Promise<Plan>;
     recover(options?:Options):Promise<Plan>;
     tick(plan:Plan,args:readonly Cell[],options?:Rows | (Packed & (Shared | {tickFuel?:never;caps?:never}))):Promise<TickEvent>;
-    tickMany(plan:Plan,rows:readonly (readonly Cell[])[],options:Packed & Shared):Promise<Batch & Fuel>;
+    tickMany(plan:Plan,rows:readonly (readonly Cell[])[],options:Packed & SharedTick):Promise<Batch & Fuel>;
     tickMany(plan:Plan,rows:readonly (readonly Cell[])[],options?:Rows | (Packed & {tickFuel?:never;caps?:never})):Promise<Batch>;
 }
 export type Binding = {key:string; bundle:Bundle};
@@ -92,7 +93,7 @@ export class TypedPlanSession extends Lifecycle {
     readonly snapshot:Snapshot|undefined;
     prepare(approval:{generation:number; plans:readonly [Binding] | readonly [Binding,Binding]},options?:Options):Promise<Snapshot>;
     recover(options?:Options):Promise<Snapshot>;
-    tick(snapshot:Snapshot,steps:readonly Step[],options:{tickFuel:bigint; tickTimeoutMs:number; signal?:AbortSignal}):Promise<TickReport>;
+    tick(snapshot:Snapshot,steps:readonly Step[],options:{tickFuel:bigint; tickTimeoutMs:number; signal?:AbortSignal; packedResults?:boolean}):Promise<TickReport>;
 }
 
 export function cellToJSON(kind:"i64"|"u64",value:bigint):string;
