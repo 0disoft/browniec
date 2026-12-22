@@ -1,0 +1,229 @@
+{
+  "base": {
+    "version": "3.70.0",
+    "abiRevision": 5,
+    "compilerRevision": "2359bd86574a09bbcdf7eb06ede4ccc4f3b08fbf",
+    "sourceDigest": "fysrc1-sha256-267f6b835fed4ae9c5bac501254edfd2da346823ce4f997606e4cb12bccebbe0",
+    "librarySha256": "3dda70e8d4bff8f13191385b0d36eda07093cea6f911ebcb44a0875d2036740c",
+    "target": "x86_64-linux-gnu",
+    "profile": "native",
+    "engineFiles": {
+      "arithmetic.fy": "0a697ce810ec68b90069035320d0db92756698579f864e9d06437ee2001505c8",
+      "bridge.fy": "f09dae0370df9038522a7232ab31c9ed7e271db9a8f69af328470cd906c89220",
+      "bulk.fy": "9c2a0a4be60aeb6f0c5443d63da9c663a1ac92c9022d5be7f105b8df24c890bc",
+      "catalog_digest.fy": "be483833d27e5b67b7a6f15a1ecff4836efe886e5053c1a00a4e5ddf112515cf",
+      "cells.fy": "e0c9a61bac134c708d90486c1163218bfff6f53f95810442dfa5e5c109836428",
+      "compiler.fy": "27e00e000944ac55d49239a7b8361f9733d6a8155d05e87a3541387e1a696de9",
+      "emitter.fy": "5608761916c957fb5ae90ebed1c2aed860c83644093dd6b30b9435813a0ab4d9",
+      "errors.fy": "8afa7f89825feefb54044c79d8ffda1fa7baedaca6953804998f8c1c12742f87",
+      "expressions.fy": "de0a65ba172a603aba1ac81fbfb7082252e1a9190e5f68bc5f3cbb999e739899",
+      "ir.fy": "beffdbf4fedbf20152968c120ab0085e54f89764a719099875c2fa3f83f92ff1",
+      "layouts.fy": "dc9094515878676371d5f810d5d2b99c5dbcff1c4f3b63de3b9e366c619e1f63",
+      "lexer.fy": "5e3bdda1d022833817b5d362b1f0c632ac5d723d2117b51ff34c43127a19e306",
+      "literal_source.fy": "f4667cc41709acad08e36adb9cf165f757d9f75e14a87715fbc361f62f36d01e",
+      "main.fy": "59a3f609ee8451562e295ed02284b19d8cfc9e023ce6ff8bce1975947a5ff262",
+      "migration.fy": "debc7b43a609903234115c47e7529748b69b8d08cb0e45b808e469aad3360ea1",
+      "numeric.fy": "2f9ea20b1772f58deb0e6ebf7a28eebf63791ef03040afe1e1decea96006a67d",
+      "optimize.fy": "8446f506636fef6d353d423efc0cdd98aef8f64d537a0631d2ae9caba2451791",
+      "proof.fy": "e62a8c4e99ae742e1b13dfa03a40a256abe4d12c4350f57092f1d63bd6a64c0f",
+      "registers.fy": "d0dee97647c0f5a6816b330975ed19fb1d53177d37c7da11fa7fe7c42eca4a3e",
+      "scalar.fy": "c8bb0d0f6a521de5da394755bc7dc8e7741431915f9830389a5f789658d7aaa0",
+      "source_snapshot.fy": "d5b177de5432d07fe38bac0d94f5da718dd6c3799d433a15905e4fd2051a7c35",
+      "syntax.fy": "20e37260574f6874ccb9f7f70b077d5288642718bcdba887f636401e13e3ab07",
+      "verifier.fy": "5bdf72bd3acb9f563049b210784ff33d76ab040b317b530cb4bc7917c1c3e19d",
+      "vm.fy": "f70633a6d6e8864151cdbb665a884d1619d0a4afa7d920f2919ff4f12740d735"
+    },
+    "header": "d1789c26f11b5cf283e8e5962901a75dc83a9ef777dfe8eb5ba901ac329e93eb",
+    "webModule": "d09dbf5a0e907f5648b5a5660478e459a32c9e8e912fb1c3d848380b4f840554",
+    "bytes": {
+      "native": 1083288,
+      "reference": 1330842,
+      "web": 3487488,
+      "native/bin/brownie": 65720,
+      "native/lib/libbrownie.so.5": 554656,
+      "web/scalar.wasm": 811861
+    }
+  },
+  "candidate": {
+    "version": "3.70.0",
+    "abiRevision": 5,
+    "compilerRevision": "2359bd86574a09bbcdf7eb06ede4ccc4f3b08fbf",
+    "sourceDigest": "fysrc1-sha256-267f6b835fed4ae9c5bac501254edfd2da346823ce4f997606e4cb12bccebbe0",
+    "librarySha256": "3dda70e8d4bff8f13191385b0d36eda07093cea6f911ebcb44a0875d2036740c",
+    "target": "x86_64-linux-gnu",
+    "profile": "native",
+    "engineFiles": {
+      "arithmetic.fy": "0a697ce810ec68b90069035320d0db92756698579f864e9d06437ee2001505c8",
+      "bridge.fy": "f09dae0370df9038522a7232ab31c9ed7e271db9a8f69af328470cd906c89220",
+      "bulk.fy": "9c2a0a4be60aeb6f0c5443d63da9c663a1ac92c9022d5be7f105b8df24c890bc",
+      "catalog_digest.fy": "be483833d27e5b67b7a6f15a1ecff4836efe886e5053c1a00a4e5ddf112515cf",
+      "cells.fy": "e0c9a61bac134c708d90486c1163218bfff6f53f95810442dfa5e5c109836428",
+      "compiler.fy": "27e00e000944ac55d49239a7b8361f9733d6a8155d05e87a3541387e1a696de9",
+      "emitter.fy": "5608761916c957fb5ae90ebed1c2aed860c83644093dd6b30b9435813a0ab4d9",
+      "errors.fy": "8afa7f89825feefb54044c79d8ffda1fa7baedaca6953804998f8c1c12742f87",
+      "expressions.fy": "de0a65ba172a603aba1ac81fbfb7082252e1a9190e5f68bc5f3cbb999e739899",
+      "ir.fy": "beffdbf4fedbf20152968c120ab0085e54f89764a719099875c2fa3f83f92ff1",
+      "layouts.fy": "dc9094515878676371d5f810d5d2b99c5dbcff1c4f3b63de3b9e366c619e1f63",
+      "lexer.fy": "5e3bdda1d022833817b5d362b1f0c632ac5d723d2117b51ff34c43127a19e306",
+      "literal_source.fy": "f4667cc41709acad08e36adb9cf165f757d9f75e14a87715fbc361f62f36d01e",
+      "main.fy": "59a3f609ee8451562e295ed02284b19d8cfc9e023ce6ff8bce1975947a5ff262",
+      "migration.fy": "debc7b43a609903234115c47e7529748b69b8d08cb0e45b808e469aad3360ea1",
+      "numeric.fy": "2f9ea20b1772f58deb0e6ebf7a28eebf63791ef03040afe1e1decea96006a67d",
+      "optimize.fy": "8446f506636fef6d353d423efc0cdd98aef8f64d537a0631d2ae9caba2451791",
+      "proof.fy": "e62a8c4e99ae742e1b13dfa03a40a256abe4d12c4350f57092f1d63bd6a64c0f",
+      "registers.fy": "d0dee97647c0f5a6816b330975ed19fb1d53177d37c7da11fa7fe7c42eca4a3e",
+      "scalar.fy": "c8bb0d0f6a521de5da394755bc7dc8e7741431915f9830389a5f789658d7aaa0",
+      "source_snapshot.fy": "d5b177de5432d07fe38bac0d94f5da718dd6c3799d433a15905e4fd2051a7c35",
+      "syntax.fy": "20e37260574f6874ccb9f7f70b077d5288642718bcdba887f636401e13e3ab07",
+      "verifier.fy": "5bdf72bd3acb9f563049b210784ff33d76ab040b317b530cb4bc7917c1c3e19d",
+      "vm.fy": "f70633a6d6e8864151cdbb665a884d1619d0a4afa7d920f2919ff4f12740d735"
+    },
+    "header": "d1789c26f11b5cf283e8e5962901a75dc83a9ef777dfe8eb5ba901ac329e93eb",
+    "webModule": "d09dbf5a0e907f5648b5a5660478e459a32c9e8e912fb1c3d848380b4f840554",
+    "bytes": {
+      "native": 1083288,
+      "reference": 1330842,
+      "web": 3487488,
+      "native/bin/brownie": 65720,
+      "native/lib/libbrownie.so.5": 554656,
+      "web/scalar.wasm": 811861
+    }
+  },
+  "axis": "control",
+  "cpu": 2,
+  "system": "Linux-7.0.0-48-generic-x86_64-with-glibc2.43",
+  "model": "12th Gen Intel(R) Core(TM) i5-12450H",
+  "gcc": "15.2.0",
+  "history": "6a3c28fb8b7607b7e0b21437150fb481aa15cdc517739a4bf0e96b782ec2d511",
+  "bench-abi5-phases.c": "76136be2944e66284c29ce5974b4531aab36b74f05949972f3af8deed9f70ca5",
+  "ns": {
+    "clock": {
+      "n": 201,
+      "p50": 36.0,
+      "p95": 38.0,
+      "p99": 40.0
+    },
+    "compile": {
+      "n": 201,
+      "p50": 54212.0,
+      "p95": 62422.0,
+      "p99": 79737.0
+    },
+    "approve": {
+      "n": 201,
+      "p50": 98.0,
+      "p95": 150.0,
+      "p99": 208.0
+    },
+    "first": {
+      "n": 201,
+      "p50": 415.0,
+      "p95": 725.0,
+      "p99": 1124.0
+    },
+    "repeat": {
+      "n": 201,
+      "p50": 299.0,
+      "p95": 485.0,
+      "p99": 515.0
+    },
+    "approve_range": {
+      "n": 201,
+      "p50": 40781.0,
+      "p95": 49139.0,
+      "p99": 69005.0
+    },
+    "range_denied": {
+      "n": 201,
+      "p50": 128.0,
+      "p95": 226.0,
+      "p99": 321.0
+    },
+    "add": {
+      "n": 201,
+      "p50": 314.794921875,
+      "p95": 336.2705078125,
+      "p99": 339.47314453125
+    },
+    "range": {
+      "n": 201,
+      "p50": 318.637451171875,
+      "p95": 343.72705078125,
+      "p99": 347.643798828125
+    },
+    "chain": {
+      "n": 201,
+      "p50": 650.547607421875,
+      "p95": 696.400634765625,
+      "p99": 699.01953125
+    },
+    "sum_scalar": {
+      "n": 201,
+      "p50": 4188290.0,
+      "p95": 4737695.0,
+      "p99": 4978980.0
+    },
+    "sum_16": {
+      "n": 201,
+      "p50": 914289.0,
+      "p95": 1041020.0,
+      "p99": 1073910.0
+    },
+    "sum_32": {
+      "n": 201,
+      "p50": 678778.0,
+      "p95": 778549.0,
+      "p99": 798942.0
+    },
+    "sum_auto": {
+      "n": 201,
+      "p50": 670862.0,
+      "p95": 774325.0,
+      "p99": 809541.0
+    },
+    "chain_delta": {
+      "n": 201,
+      "p50": 41.729522705078125,
+      "p95": 46.887969970703125,
+      "p99": 47.81396484375
+    },
+    "range_delta": {
+      "n": 201,
+      "p50": 5.90966796875,
+      "p95": 25.5234375,
+      "p99": 56.44384765625
+    }
+  },
+  "MiB_per_s": {
+    "sum_scalar": 238.76092629688966,
+    "sum_16": 1093.7460693500632,
+    "sum_32": 1473.2357265556632,
+    "sum_auto": 1490.6195312895945
+  },
+  "bench-abi5-scalars.c": "f432f198a108c34325a2e3144ac5f2402197a9c9d793fc45186208158fb4d03f",
+  "bench-abi5-packets.c": "233e006d16d302f23fe9c88b102bf3beab21deaf7a3127a75b60a40f8ec3ee2b",
+  "paired_candidate_over_base": {
+    "shipping-0-0": 1.0033592030998038,
+    "shipping-0-1": 0.9968929819594974,
+    "shipping-1-0": 1.0126842436685561,
+    "shipping-1-1": 0.9882047606462858,
+    "checkout-0-0": 0.9673061437920852,
+    "checkout-0-1": 1.0044189540530901,
+    "checkout-1-0": 0.986626011260212,
+    "checkout-1-1": 0.991846225506208,
+    "ratio-0-0": 0.9942180677855337,
+    "ratio-0-1": 0.9955845825524995,
+    "ratio-1-0": 0.997319539924916,
+    "ratio-1-1": 0.9920414141956453,
+    "eight-0-0": 0.9726947897370264,
+    "eight-0-1": 0.9992040289402394,
+    "eight-1-0": 0.9940432859154262,
+    "eight-1-1": 0.9941190444942212,
+    "header-65536": 1.0014524603341788,
+    "checksum-65536": 1.0337161972137148,
+    "packed-65536": 1.0030078290572086,
+    "header-1048576": 0.9959069486852918,
+    "checksum-1048576": 1.0002018380751063,
+    "packed-1048576": 0.9921961918701967
+  }
+}
