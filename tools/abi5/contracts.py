@@ -412,7 +412,7 @@ def target_matrix(spec, parity, contract):
     modes = spec["execution_modes"]
     typed_modes = modes["typed-worker"]
     if (
-        set(typed_modes) != {"rows", "batch", "fuelBatch", "session"}
+        set(typed_modes) != {"rows", "batch", "fuelBatch", "session", "linked"}
         or modes["single-worker"]["movement"]["fixed_sources"]
         != spec["targets"]["single-worker"]["fixed_sources"]
     ):
@@ -422,16 +422,17 @@ def target_matrix(spec, parity, contract):
     if contract["input"]["scalar_cell_bytes"] != 2 * word:
         raise ValueError("expected 64-bit Worker cells")
     for mode, limits in typed_modes.items():
-        shared = mode in ("fuelBatch", "session")
-        packet_words = {"rows": 0, "batch": 2, "fuelBatch": 2, "session": 1}[mode]
+        shared = mode in ("fuelBatch", "session", "linked")
+        linked = mode == "linked"
+        packet_words = {"rows": 0, "batch": 2, "fuelBatch": 2, "session": 1, "linked": 1}[mode]
         if (
             limits["steps"] != contract["batch_rows"]
-            or limits["plans"] != (2 if mode == "session" else 1)
+            or limits["plans"] != (2 if mode in ("session", "linked") else 1)
             or limits["budget"] != ("tick" if shared else "row")
-            or limits["header"] != (2 * word if shared else 0)
+            or limits["header"] != ((3 if linked else 2) * word if shared else 0)
             or limits["packet_header"] != packet_words * word
             or limits["payload"] != (None if mode == "rows" else contract["execution"]["input_bytes"])
-            or limits["previous"] or limits["replay"] != (limits["budget"] == "tick")
+            or limits["previous"] != linked or limits["replay"] != (shared and not linked)
         ):
             raise ValueError(f"inconsistent typed mode {mode}")
     matrix["_modes"] = modes

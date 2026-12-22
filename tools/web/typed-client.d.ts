@@ -32,6 +32,8 @@ export interface Step {
     cap?: number;
     previous?: null;
 }
+// Experimental. Omit the named input from args, preserving the remaining order.
+export type LinkedStep = Omit<Step,"previous"> & {previous?: string | null};
 export interface FuelForecast {
     advisory: true;
     tick_fuel: string;
@@ -49,6 +51,8 @@ export function forecastFuel(plan: Plan, count: number, options: Shared): FuelFo
 export function forecastFuel(snapshot: Snapshot, steps: readonly Step[],
     options: {tickFuel: bigint; caps?: never}): FuelForecast;
 
+export function forecastLinkedFuel(snapshot: Snapshot, steps: readonly LinkedStep[],
+    options: {tickFuel: bigint; caps?: never}): FuelForecast;
 export interface TickEvent {
     generation: number;
     output: Scalar;
@@ -94,6 +98,7 @@ export class TypedPlanSession extends Lifecycle {
     prepare(approval:{generation:number; shareModule?:boolean; plans:readonly [Binding] | readonly [Binding,Binding]},options?:Options):Promise<Snapshot>;
     recover(options?:Options):Promise<Snapshot>;
     tick(snapshot:Snapshot,steps:readonly Step[],options:{tickFuel:bigint; tickTimeoutMs:number; signal?:AbortSignal; packedResults?:boolean}):Promise<TickReport>;
+    tickLinked(snapshot:Snapshot,steps:readonly LinkedStep[],options:{tickFuel:bigint; tickTimeoutMs:number; signal?:AbortSignal; packedResults?:boolean}):Promise<TickReport>;
 }
 
 export function cellToJSON(kind:"i64"|"u64",value:bigint):string;

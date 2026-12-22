@@ -15,8 +15,10 @@ def decimal(value, signed):
     return n if low <= n < (1 << (63 if signed else 64)) else None
 
 
-def check_row(meta, args, limits, interface, cell_bytes):
+def check_row(meta, args, limits, interface, cell_bytes, previous=None):
     inputs = meta["inputs"]
+    if previous is not None:
+        inputs = [field for field in inputs if field["name"] != previous]
     if not isinstance(args, list) or len(args) != len(inputs):
         return "argument_count", 0
     size = limits["header"]
@@ -67,7 +69,7 @@ def forecast_fuel(doc, plans):
         grant = plan["run_limits"]["fuel"]
         cap = step.get("cap", 2**32 - 1)
         total += bound
-        key = step["key"] if doc["mode"] == "session" else None
+        key = step["key"] if doc["mode"] in ("session", "linked") else None
         if local is None and min(cap, grant) < bound:
             local = dict(index=index, key=key, bound=bound, cap=cap, grant=grant,
                          cap_low=cap < bound, grant_low=grant < bound)
@@ -144,7 +146,7 @@ def inspect_snapshot(doc, spec, resolve, cell_bytes, *, forecast=False):
     ):
         return stop("tick_timeout")
     if forecast and limits["budget"] != "tick":
-        raise ValueError("--forecast-fuel requires fuelBatch or session")
+        raise ValueError("--forecast-fuel requires fuelBatch or session or linked")
     if limits["budget"] == "tick":
         if decimal(doc.get("tickFuel"), False) is None:
             return stop("tick_fuel")
@@ -221,14 +223,23 @@ def inspect_snapshot(doc, spec, resolve, cell_bytes, *, forecast=False):
             actual = step.get(field, expected)
             if type(actual) is not int or actual != expected:
                 return stop(field + "_mismatch", i, key)
-        if step.get("previous") is not None:
-            return stop("previous_unsupported", i, key)
+        previous = step.get("previous")
+        if previous is not None:
+            if not limits["previous"]:
+                return stop("previous_unsupported", i, key)
+            if not i:
+                return stop("previous_first", i, key)
+            field = next((f for f in meta["inputs"] if f["name"] == previous), None)
+            if field is None:
+                return stop("previous_field", i, key)
+            if field["type"] != plans[steps[i-1]["key"]]["output"]:
+                return stop("previous_type", i, key)
         if "cap" in step and (
             limits["budget"] != "tick" or not unsigned(step["cap"], 2**32 - 1)
         ):
             return stop("step_cap", i, key)
         error, size = check_row(
-            meta, step.get("args"), limits, spec["interfaces"]["typed"], cell_bytes
+            meta, step.get("args"), limits, spec["interfaces"]["typed"], cell_bytes, previous
         )
         if error:
             return stop(error, i, key)
@@ -260,7 +271,7 @@ def emit_worker(report, output):
         raise ValueError("expected --emit-worker PATH.mjs")
     types = {"i32": "number", "i64": "bigint", "u64": "bigint",
              "bool": "boolean", "bytes": "Uint8Array"}
-    session = report["mode"] == "session"
+    session = report["mode"] in ("session", "linked")
     host = "TypedPlanSession" if session else "TypedWorker"
     plans = []
     overloads = []

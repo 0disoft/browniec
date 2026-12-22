@@ -5,7 +5,7 @@
   "required": ["schema", "mode", "generation", "plans", "steps"],
   "properties": {
     "schema": {"const": "brownie.worker-snapshot/1"},
-    "mode": {"enum": ["rows", "batch", "fuelBatch", "session"]},
+    "mode": {"enum": ["rows", "batch", "fuelBatch", "session", "linked"]},
     "generation": {"$ref": "#/$defs/generation"},
     "tickTimeoutMs": {"type": "integer", "minimum": 1, "maximum": 60000},
     "tickFuel": {"type": "string", "pattern": "^(0|[1-9][0-9]{0,19})$"},
@@ -18,7 +18,7 @@
       "type":"object","additionalProperties":false,"required":["key","args"],
       "properties":{
         "key":{"$ref":"#/$defs/key"}, "generation":{"$ref":"#/$defs/generation"},
-        "snapshot":{"$ref":"#/$defs/generation"}, "previous":{"type":"null"},
+        "snapshot":{"$ref":"#/$defs/generation"}, "previous":{"anyOf":[{"type":"null"},{"$ref":"#/$defs/key"}]},
         "cap":{"type":"integer","minimum":0,"maximum":4294967295},
         "args":{"type":"array","maxItems":8,"items":{"oneOf":[
           {"type":"boolean"},{"type":"integer","minimum":-2147483648,"maximum":2147483647},
@@ -30,9 +30,12 @@
     }}
   },
   "allOf":[
-    {"if":{"properties":{"mode":{"enum":["session","fuelBatch"]}}},"then":{"required":["tickFuel"]},
+    {"if":{"properties":{"mode":{"enum":["session","fuelBatch","linked"]}}},"then":{"required":["tickFuel"]},
      "else":{"not":{"required":["tickFuel"]},"properties":{"steps":{"items":{"not":{"required":["cap"]}}}}}},
-    {"if":{"properties":{"mode":{"const":"session"}}},"else":{"properties":{"plans":{"maxItems":1}}}},
+    {"if":{"properties":{"mode":{"enum":["session","linked"]}}},"else":{"properties":{"plans":{"maxItems":1}}}},
+    {"if":{"properties":{"mode":{"const":"linked"}}},
+     "then":{"properties":{"steps":{"prefixItems":[{"properties":{"previous":{"type":"null"}}}]}}},
+     "else":{"properties":{"steps":{"items":{"properties":{"previous":{"type":"null"}}}}}}},
     {"if":{"properties":{"mode":{"const":"rows"}}},"else":{"required":["tickTimeoutMs"]}}
   ],
   "$defs":{"generation":{"type":"integer","minimum":1,"maximum":9007199254740991},

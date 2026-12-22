@@ -16,21 +16,44 @@ function checkCap(cap) {
     if (!Number.isInteger(cap) || cap<0 || cap>0xffffffff) throw RangeError("expected u32 cap");
 }
 
-function stepSlot(snapshot,{key,previous,generation,snapshot:epoch}) {
+function stepSlot(snapshot,{key,previous,generation,snapshot:epoch},linked=false) {
     const slot = snapshot.plans.findIndex(plan=>plan.key===key);
     const plan = snapshot.plans[slot];
     if (!plan || (epoch!==undefined && epoch!==snapshot.generation) ||
         (generation!==undefined && generation!==plan.generation) ||
-        (previous!==undefined && previous!==null)) throw TypeError("invalid independent step");
+        (!linked && previous!==undefined && previous!==null)) throw TypeError("invalid independent step");
     return slot;
 }
 
+function linkIndex(plan,name,prior) {
+    if (name==null) return -1;
+    const field = plan.signature.params.findIndex(([key])=>key===name);
+    if (!prior || field<0 || plan.signature.params[field][1]!==prior.signature.output)
+        throw TypeError("invalid previous field or type");
+    return field;
+}
+
+function inRange(plan,name,value) {
+    const range = plan.ranges?.[name];
+    return !range || (value>=range.min && value<=range.max);
+}
+
 // Advisory only. No argument reads, execution, reservation or estimate of actual spend.
-export function forecastFuel(handle,steps,{tickFuel,caps}) {
+export function forecastFuel(handle,steps,options) {
+    return forecast(handle,steps,options,false);
+}
+
+export function forecastLinkedFuel(snapshot,steps,options) {
+    if (!Array.isArray(snapshot.plans)) throw TypeError("expected snapshot");
+    return forecast(snapshot,steps,options,true);
+}
+
+function forecast(handle,steps,{tickFuel,caps},linked) {
+    let prior;
     checkFuel(tickFuel);
     const session = Array.isArray(handle.plans);
     const count = session ? steps?.length : steps;
-    const limits = session ? modes.session : modes.fuelBatch;
+    const limits = linked ? modes.linked : session ? modes.session : modes.fuelBatch;
     if (session && !Array.isArray(steps)) throw TypeError("expected session steps");
     if (!Number.isInteger(count) || count<1 || count>limits.steps)
         throw RangeError("invalid step count");
@@ -39,7 +62,9 @@ export function forecastFuel(handle,steps,{tickFuel,caps}) {
     let total = 0n, local = null, pressure = null;
     for (let index=0;index<count;index++) {
         const step = session ? steps[index] : null;
-        const plan = session ? handle.plans[stepSlot(handle,step)] : handle;
+        const plan = session ? handle.plans[stepSlot(handle,step,linked)] : handle;
+        if (linked) linkIndex(plan,step.previous,prior);
+        prior = plan;
         const key = session ? plan.key : null;
         const {bound,limits:{fuel:grant}} = plan;
         if (![bound,grant].every(n=>Number.isInteger(n) && n>0 && n<=0xffffffff))
@@ -170,7 +195,7 @@ function runShared(count,tickFuel,stepAt) {
     const events = [];
     let spent = 0n;
     for (let i=0;i<count;i++) {
-        const {args,cap,generation,execute,key} = stepAt(i);
+        const {args,cap,generation,execute,key} = stepAt(i,events);
         const left = tickFuel-spent;
         const event = execute(args,left<BigInt(cap) ? Number(left) : cap);
         spent += BigInt(event.fuel_used ?? 0);
@@ -184,9 +209,9 @@ function runShared(count,tickFuel,stepAt) {
 
 // Per step: snapshot slot and cap (u32 LE), then fixed cells or a
 // length-prefixed packet. The approved signature determines the layout.
-export function packSteps(snapshot,steps,tickFuel,maxBytes) {
+export function packSteps(snapshot,steps,tickFuel,maxBytes,linked=false) {
     checkFuel(tickFuel);
-    const limits = modes.session;
+    const limits = linked ? modes.linked : modes.session;
     const count = steps?.length;
     if (!Array.isArray(steps) || !Number.isInteger(count) || count<1 || count>limits.steps)
         throw RangeError("invalid step count");
@@ -194,31 +219,37 @@ export function packSteps(snapshot,steps,tickFuel,maxBytes) {
     const staged = [];
     for (let i=0;i<count;i++) {
         const step = steps[i];
-        const slot = stepSlot(snapshot,step);
+        const slot = stepSlot(snapshot,step,linked);
         const plan = snapshot.plans[slot];
+        const field = linked ? linkIndex(plan,step.previous,staged[i-1]?.plan) : -1;
         const {args,cap=0xffffffff} = step;
         checkCap(cap);
         const {params} = plan.signature;
-        if (!Array.isArray(args) || args.length!==params.length) throw TypeError("invalid row");
+        if (!Array.isArray(args) || args.length!==params.length-(field>=0 ? 1 : 0)) throw TypeError("invalid row");
         const packet = params[0]?.[1]==="bytes" ? fixedPacket(args[0],maxBytes) : null;
-        size += limits.header + (packet ? limits.packet_header+packet.byteLength : params.length*cellBytes);
+        if (linked && packet && packet.byteLength>plan.limits.input_bytes) throw TypeError("invalid packet");
+        size += limits.header + (packet ? limits.packet_header+packet.byteLength : args.length*cellBytes);
         if (size>limits.payload) throw RangeError("tick exceeds 1 MiB");
-        staged.push({slot,cap,packet,params,args});
+        staged.push({slot,cap,packet,params,args,field,plan});
     }
     const buffer = new ArrayBuffer(size);
     const view = new DataView(buffer);
     const bytes = new Uint8Array(buffer);
     let pos = 0;
-    for (const {slot,cap,packet,params,args} of staged) {
+    for (const {slot,cap,packet,params,args,field,plan} of staged) {
         view.setUint32(pos,slot,true);
         view.setUint32(pos+word,cap,true);
+        if (linked) view.setUint32(pos+2*word,field+1,true);
         pos += limits.header;
         if (packet) {
             view.setUint32(pos,packet.byteLength,true);
             bytes.set(packet,pos+limits.packet_header);
             pos += limits.packet_header+packet.byteLength;
-        } else for (let j=0;j<params.length;j++) {
-            writeCell(view,pos,params[j][1],args[j]);
+        } else for (let j=0,k=0;j<params.length;j++) {
+            if (j===field) continue;
+            const value = args[k++];
+            writeCell(view,pos,params[j][1],value);
+            if (linked && !inRange(plan,params[j][0],value)) throw TypeError("input outside range");
             pos += cellBytes;
         }
     }
@@ -227,9 +258,9 @@ export function packSteps(snapshot,steps,tickFuel,maxBytes) {
         slots:Uint8Array.from(staged,step=>step.slot)};
 }
 
-export function executeSteps(snapshot,{generation,buffer,count,tickFuel},engines,maxBytes) {
+export function executeSteps(snapshot,{generation,buffer,count,tickFuel},engines,maxBytes,linked=false) {
     checkFuel(tickFuel);
-    const limits = modes.session;
+    const limits = linked ? modes.linked : modes.session;
     if (generation!==snapshot.generation || !(buffer instanceof ArrayBuffer) ||
         buffer.resizable || buffer.byteLength>limits.payload ||
         !Number.isInteger(count) || count<1 || count>limits.steps || count*limits.header>buffer.byteLength)
@@ -240,25 +271,44 @@ export function executeSteps(snapshot,{generation,buffer,count,tickFuel},engines
     for (let i=0;i<count;i++) {
         const slot = view.getUint32(pos,true);
         const cap = view.getUint32(pos+word,true);
+        const field = linked ? view.getUint32(pos+2*word,true)-1 : -1;
         pos += limits.header;
         const plan = snapshot.plans[slot];
         if (!plan) throw TypeError("unknown plan");
-        const args = plan.signature.params.map(([,kind])=>{
+        const {params} = plan.signature;
+        if (field>=0 && (field>=params.length || !i || params[field][1]!==steps[i-1].output))
+            throw TypeError("invalid dependency");
+        const args = params.map(([name,kind],j)=>{
+            if (j===field) return undefined;
             if (kind==="bytes") {
                 const size = view.getUint32(pos,true);
-                if (size>maxBytes) throw TypeError("invalid packet");
+                if (size>maxBytes || (linked && size>plan.limits.input_bytes)) throw TypeError("invalid packet");
                 const packet = new Uint8Array(buffer,pos+limits.packet_header,size);
                 pos += limits.packet_header+size;
                 return packet;
             }
             const value = decodeCell(kind,view.getBigUint64(pos,true));
             pos += cellBytes;
+            if (linked && !inRange(plan,name,value)) throw TypeError("input outside range");
             return value;
         });
-        steps.push({key:plan.key,generation:plan.generation,cap,args,execute:engines[slot].capped});
+        const output = plan.signature.output;
+        const capped = engines[slot].capped;
+        const execute = field<0 ? capped : (row,fuel)=>{
+            if (fuel<plan.bound)
+                return {output,outcome:"deferred",value:null,error:null,reason:null,offset:null,fuel_used:0};
+            if (!inRange(plan,params[field][0],row[field]))
+                return {output,outcome:"denied",value:null,error:4,reason:null,offset:null,fuel_used:null};
+            return capped(row,fuel);
+        };
+        steps.push({key:plan.key,generation:plan.generation,cap,args,execute,field,output});
     }
     if (pos!==buffer.byteLength) throw TypeError("unexpected trailing bytes");
-    const report = runShared(count,tickFuel,i=>steps[i]);
+    const report = runShared(count,tickFuel,(i,events)=>{
+        const step = steps[i];
+        if (step.field>=0) step.args[step.field] = events[i-1].value;
+        return step;
+    });
     return {generation,...report,...(report.committed ? {} : {key:report.event.key})};
 }
 

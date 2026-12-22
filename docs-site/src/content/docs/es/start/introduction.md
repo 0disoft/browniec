@@ -9,7 +9,7 @@ Brownie C es un **lenguaje embebido de reglas y transformación de bytes + VM ac
 
 ## SDK de reglas actual frente a la CLI heredada
 
-El SDK actual **Brownie C 3.67.0 (`ABI 5`)** para Linux AMD64 (`./brownie`, `libbrownie.so.5`) integra el compilador, el verificador y la VM acotada con enlaces C y Rust, sintaxis de reglas v3, layouts empaquetados, pipelines nativos, flujos reanudables y rutas de instantáneas. Empieza por [Primera regla v3](../../v3/first-rule/).
+El SDK actual **Brownie C 3.68.0 (`ABI 5`)** para Linux AMD64 (`./brownie`, `libbrownie.so.5`) integra el compilador, el verificador y la VM acotada con enlaces C y Rust, sintaxis de reglas v3, layouts empaquetados, pipelines nativos, flujos reanudables y rutas de instantáneas. Empieza por [Primera regla v3](../../v3/first-rule/).
 
 La CLI heredada `browniec` (`0.73`) sigue documentada para archivos `.brc` individuales (hasta `4,096` bytes UTF-8) y proyectos (`16` fuentes por defecto, `32` con `--project-32`), con aislamiento AppContainer/Job en Windows, trabajadores seccomp para reglas de bytes en Linux y paquetes del SDK de C revisión 2.
 

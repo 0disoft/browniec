@@ -1,6 +1,6 @@
 import {maxBytes,modes} from "./worker-compat.mjs";
 import {checkedCell} from "./typed-cells.mjs";
-export {forecastFuel} from "./typed-batch.mjs";
+export {forecastLinkedFuel,forecastFuel} from "./typed-batch.mjs";
 export {cellFromJSON,cellToJSON,tickDiagnostics} from "./typed-cells.mjs";
 import {packRows,packSteps,unpackResults,resultThreshold} from "./typed-batch.mjs";
 import {tickDeadline} from "./deadline.mjs";
@@ -137,11 +137,11 @@ export class TypedWorker {
                         Object.assign(error,{outcome:"denied",error:4});
                     return finish(error);
                 }
-                finish(null,action==="steps" ? data : data.result);
+                finish(null,action==="steps" || action==="linked" ? data : data.result);
             };
             try {
                 const message = {id,op:action,args};
-                if (action==="batch" || action==="fuelBatch" || action==="steps") worker.postMessage(message,[args.buffer]);
+                if (action==="batch" || action==="fuelBatch" || action==="steps" || action==="linked") worker.postMessage(message,[args.buffer]);
                 else worker.postMessage(message);
                 op.sent = true;
             }
@@ -195,7 +195,7 @@ export class TypedWorker {
         }
     }
 
-    async [multi](snapshot,steps,{tickFuel,tickTimeoutMs,signal,packedResults=false}={}) {
+    async [multi](snapshot,steps,{tickFuel,tickTimeoutMs,signal,packedResults=false}={},linked=false) {
         if (typeof packedResults!=="boolean") throw TypeError("expected boolean packedResults");
         if (tickTimeoutMs===undefined) throw TypeError("missing tickTimeoutMs");
         const remaining = tickDeadline(tickTimeoutMs);
@@ -205,10 +205,10 @@ export class TypedWorker {
             throw interruption("cancelled",snapshot.generation,false);
         const op = this.#begin(signal);
         try {
-            const {request,slots} = packSteps(snapshot,steps,tickFuel,maxBytes);
+            const {request,slots} = packSteps(snapshot,steps,tickFuel,maxBytes,linked);
             if (packedResults && request.count>=resultThreshold) request.packedResults = true;
             const ms = Math.min(...snapshot.plans.map(p=>p.limits.deadline_ms),remaining());
-            const reply = await this.#request(op,live.worker,"steps",request,ms);
+            const reply = await this.#request(op,live.worker,linked ? "linked" : "steps",request,ms);
             const report = request.packedResults && reply.result.committed!==false ?
                 unpackResults(reply.result,snapshot,request.count,slots,tickFuel) :
                 checkReport(reply.result,snapshot,slots,tickFuel);
@@ -308,6 +308,7 @@ export class TypedPlanSession {
     get snapshot() { return this.#host.plan; }
     prepare(approval,options) { return this.#host.prepare(approval,options); }
     tick(snapshot,steps,options) { return this.#host[multi](snapshot,steps,options); }
+    tickLinked(snapshot,steps,options) { return this.#host[multi](snapshot,steps,options,true); }
     recover(options) { return this.#host.recover(options); }
     cancel() { this.#host.cancel(); }
     revoke() { this.#host.revoke(); }

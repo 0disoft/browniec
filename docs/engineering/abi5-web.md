@@ -1,10 +1,52 @@
-# Brownie C 3.67.0 experimental browser SDK
+# Brownie C 3.68.0 experimental browser SDK
 
 This separate Ubuntu build runs trusted `move_x(x: i32, dx: i32): i32`
 and typed scalar and byte-input source in a browser. Each module contains the compiler,
 verifier, Fuel analysis and VM. There are no Wasm imports. No bytecode loader or guest file,
 network or GPU API is provided. The existing Linux ABI 5 SDK is unchanged.
 This does not expose arbitrary Linux plans or the entire ABI 5 API in JS.
+
+## Linked Worker steps
+
+In 3.68 the experimental `linked` mode forwards one successful scalar
+to a named input of the immediately following step. For a prepared
+move_x plan keyed by move, this tick returns 7 and 12.
+
+```js
+import {requireWorkerMode} from "./worker-compat.mjs";
+import {forecastLinkedFuel} from "./typed-client.mjs";
+
+requireWorkerMode(targets, "linked");
+const steps = [
+    {key:"move", args:[10,-3]},
+    {key:"move", previous:"x", args:[5]}
+];
+const options = {tickFuel:10n, tickTimeoutMs:1000};
+const forecast = forecastLinkedFuel(snapshot, steps, options);
+const report = await session.tickLinked(snapshot, steps, options);
+if (report.committed) publish(report.events);
+```
+
+Omit the named field from args, keeping the other arguments in signature
+order. Use a full row for a step with no link. The first step cannot link.
+Types must match exactly, including signedness. Bytes cannot receive a
+scalar. The linked header contains the slot, cap and one-based field index
+as little-endian u32 words. Zero means independent. No placeholder travels.
+The Worker checks the entire request and static ranges before execution.
+The forecast checks links and Fuel bounds without inspecting argument values.
+
+A low cap or remaining budget defers the step. Otherwise a forwarded value
+outside policy stops before the next VM with denied, error 4 and unknown
+false. Only earlier Fuel is charged. Native offline tick-record reports this
+same stop as host error 4 with unknown true. Neither path publishes a prefix.
+Use mode `linked` with the same steps and decimal tickFuel in CLI snapshot
+preflight. Generated builders still construct complete rows. Construct the
+linked rows explicitly. Shared module preparation and packed success replies
+remain optional. Worker recording does not yet support links.
+
+Keep the guard pinned when switching SDKs. Require both the linked-session
+feature and matching mode declaration. On rollback disable linked requests.
+Ordinary tick rejects dependencies and cannot substitute for tickLinked.
 
 ## Two-plan module preparation
 
@@ -67,7 +109,7 @@ See [the measured results](abi5-364-profile.md) for limitations.
 
 ## Shared Fuel forecast
 
-Use a reviewed fuelBatch or session snapshot with the optional 3.63 flag.
+Use a reviewed fuelBatch, session or linked snapshot with the optional 3.63 flag.
 
 ```sh
 brownie preflight ./prepared --target typed-worker --snapshot request.json --forecast-fuel --json
@@ -163,6 +205,7 @@ retain only the rows and batch fallback described below.
 | batch | 1 | row | 0 | 8 |
 | fuelBatch | 1 | tick | 8 | 8 |
 | session | 2 | tick | 8 | 4 |
+| linked | 2 | tick | 12 | 4 |
 
 Sizes are in bytes. Each scalar occupies eight bytes. Packed requests
 include all headers in the 1 MiB limit. All modes accept 1–4096 steps.
@@ -174,7 +217,7 @@ Keep worker-compat.mjs in the host. After verifying the selected bundle,
 load targets.json from the same immutable directory as the client.
 Call `requireWorkerMode(targets, mode)` before dispatch. In particular,
 3.50 accepts rows and batch but lacks shared Fuel. Older JavaScript
-clients can ignore unknown options. Refuse fuelBatch or session before
+clients can ignore unknown options. Refuse fuelBatch, session or linked before
 calling an older client. Do not retry as an ordinary batch. On rollback
 prepare compatible rules with a new reviewed generation in a fresh Worker
 and discard outstanding requests. Retain prior directories until their
@@ -259,10 +302,10 @@ The default single-directory check keeps its preflight/1 contract.
 
 The packaged targets.json and target-matrix.json declare modes separately
 from per-vector coverage. Consult the verified bundle's Chrome checks for
-executed cases. Typed rows and batch use per-row Fuel. fuelBatch and session
-share a tick budget. Only session supports two plans. Its optional step
+executed cases. Typed rows and batch use per-row Fuel. fuelBatch, session and linked
+share a tick budget. Session and linked support two plans. The optional step
 snapshot must equal the active snapshot generation. The step generation
-checks the selected plan. Previous-result dependencies are unsupported.
+checks the selected plan. Only linked accepts previous-result dependencies.
 Only the dedicated movement session has movement replay for fixed add/sub.
 
 Use typed-client.d.mts with ESM or typed-client.d.ts for the same API.

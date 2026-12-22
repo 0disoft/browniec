@@ -285,6 +285,16 @@
         "packet_header": 4,
         "previous": false,
         "replay": true
+      },
+      "linked": {
+        "plans": 2,
+        "budget": "tick",
+        "steps": 4096,
+        "payload": 1048576,
+        "header": 12,
+        "packet_header": 4,
+        "previous": true,
+        "replay": false
       }
     },
     "single-worker": {

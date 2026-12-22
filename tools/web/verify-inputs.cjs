@@ -39,7 +39,7 @@ function generateInputs(sdk,dir,bundles) {
     const valid = `import {bind} from "./calls.mjs";
 import {bind as bytes} from "./packet.mjs";
 import {bind as wide} from "./wide-row.mjs";
-import {forecastFuel, type TypedPlanSession,type TypedWorker,type Step} from "./typed-client.mjs";
+import {forecastLinkedFuel,forecastFuel, type TypedPlanSession,type TypedWorker,type Step} from "./typed-client.mjs";
 declare const session: TypedPlanSession, worker: TypedWorker;
 declare const approval: Parameters<TypedPlanSession["prepare"]>[0];
 session.prepare({...approval,shareModule:true});
@@ -48,10 +48,14 @@ const calls: Step[] = [step("checkout",30000n,true,5000n),step("move",10,-3)];
 session.tick(session.snapshot!,calls,{tickFuel:100n,tickTimeoutMs:1000,packedResults:true});
 worker.tickMany(worker.plan!,[[1,2]],{batch:true,tickFuel:100n,tickTimeoutMs:1000,packedResults:true});
 forecastFuel(session.snapshot!,calls,{tickFuel:100n});
+const chain = [step("move",10,-3),{key:"move",previous:"x",args:[5]}];
+session.tickLinked(session.snapshot!,chain,{tickFuel:10n,tickTimeoutMs:1000});
+forecastLinkedFuel(session.snapshot!,chain,{tickFuel:10n});
 forecastFuel(worker.plan!,2,{tickFuel:10n,caps:[5,5]});
 const packet: [Uint8Array] = bytes(worker)("ledger",new Uint8Array(5));
 const value: [bigint] = wide(worker)("wide",1n);`;
     const invalid = [
+        'session.tick(session.snapshot!,chain,{tickFuel:10n,tickTimeoutMs:1000})',
         'session.prepare({...approval,shareModule:1})',
         'worker.tickMany(worker.plan!,[[1,2]],{batch:true,tickTimeoutMs:1000,packedResults:true})',
         'forecastFuel(session.snapshot!,calls,{tickFuel:100})',

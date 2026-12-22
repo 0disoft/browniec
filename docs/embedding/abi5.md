@@ -1,4 +1,4 @@
-# Brownie C 3.67.0 rule SDK
+# Brownie C 3.68.0 rule SDK
 
 ## Rust multi-plan ticks in 3.47
 
@@ -1893,11 +1893,11 @@ Use JSON numbers for i32, booleans for bool, canonical decimal strings
 for i64, u64 and tickFuel, and a single argument such as {"hex":"0041"}
 for bytes. Convert wide strings to BigInt and hex to Uint8Array before
 Worker execution. Snapshot and plan generations are positive safe integers.
-Optional step snapshot and generation must match. Omit previous or use null.
+Optional step snapshot and generation must match. Outside linked mode, omit previous or use null.
 
 Modes rows and batch take one plan and per-row grants. Omit tickFuel and
-cap. Modes fuelBatch and session require tickFuel and allow u32 step caps.
-Only session accepts two plans. All modes except rows require tickTimeoutMs.
+cap. Modes fuelBatch, session and linked require tickFuel and allow u32 step caps.
+Session and linked accept two plans. All modes except rows require tickTimeoutMs.
 See spec/targets.json and the _modes entry in spec/target-matrix.json for
 limits and replay support. Payload sizes exclude the message envelope.
 Rows has no combined transfer buffer. Typed replay requires fuelBatch or session and a representable observation.
@@ -1954,6 +1954,14 @@ includes values in the trace. A deferred step has no guest event, and
 a terminated Worker has no deterministic replay. Preserve its diagnostics
 separately. Never rerun a live tick to obtain a recording.
 
+## 3.68 · Experimental linked Worker steps
+
+Use `preflight --target typed-worker --snapshot request.json` with mode
+`linked` to check the static inputs and adjacent output types. The
+[linked session example](../engineering/abi5-web.md#linked-worker-steps)
+uses one budget and publishes results only after the whole tick succeeds.
+The native C ABI and the independent session mode remain unchanged.
+
 ## 3.67 · Two-plan Worker preparation
 
 See the [two-plan preparation study](../engineering/abi5-367-preparation.md)
@@ -1981,8 +1989,8 @@ by the local benchmark only. SDK calls, approval and Fuel are unchanged.
 
 ## 3.63 · Shared Fuel forecast
 
-Add `--forecast-fuel` to a typed Worker snapshot preflight for fuelBatch
-or session. The [forecast](../engineering/abi5-web.md#shared-fuel-forecast)
+Add `--forecast-fuel` to a typed Worker snapshot preflight for fuelBatch,
+session or linked. The [forecast](../engineering/abi5-web.md#shared-fuel-forecast)
 uses proven bounds without executing any rule. It never grants approval,
 changes a budget or predicts the amount actually charged.
 

@@ -1,9 +1,9 @@
 ---
 title: Primera regla v3
-description: Compila el SDK Brownie C 3.67.0 (ABI 5) e inspecciona una regla v3 con check, analyze y limits.
+description: Compila el SDK Brownie C 3.68.0 (ABI 5) e inspecciona una regla v3 con check, analyze y limits.
 ---
 
-Brownie C 3.67.0 (`ABI 5`) usa la sintaxis de reglas v3 (`rule nombre(...): T { ... }`) sin punto y coma ni `module main;`. Primero compila el SDK de Linux AMD64 siguiendo [Instalación y configuración](../../start/installation/).
+Brownie C 3.68.0 (`ABI 5`) usa la sintaxis de reglas v3 (`rule nombre(...): T { ... }`) sin punto y coma ni `module main;`. Primero compila el SDK de Linux AMD64 siguiendo [Instalación y configuración](../../start/installation/).
 
 ## 1. Verificar una regla escalar (`examples/v3/checkout.brc`)
 

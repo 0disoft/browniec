@@ -1,12 +1,13 @@
 {
   "schema": "brownie.targets/1",
-  "web_features": ["movement", "typed-worker", "bytes", "single-worker", "movement-replay", "shared-fuel", "plan-session", "typed-replay", "packed-results", "shared-module"],
+  "web_features": ["movement", "typed-worker", "bytes", "single-worker", "movement-replay", "shared-fuel", "plan-session", "typed-replay", "packed-results", "shared-module", "linked-session"],
   "execution_modes": {
     "typed-worker": {
       "rows": {"plans":1,"budget":"row","steps":4096,"payload":null,"header":0,"packet_header":0,"previous":false,"replay":false},
       "batch": {"plans":1,"budget":"row","steps":4096,"payload":1048576,"header":0,"packet_header":8,"previous":false,"replay":false},
       "fuelBatch": {"plans":1,"budget":"tick","steps":4096,"payload":1048576,"header":8,"packet_header":8,"previous":false,"replay":true},
-      "session": {"plans":2,"budget":"tick","steps":4096,"payload":1048576,"header":8,"packet_header":4,"previous":false,"replay":true}
+      "session": {"plans":2,"budget":"tick","steps":4096,"payload":1048576,"header":8,"packet_header":4,"previous":false,"replay":true},
+      "linked": {"plans":2,"budget":"tick","steps":4096,"payload":1048576,"header":12,"packet_header":4,"previous":true,"replay":false}
     },
     "single-worker": {
       "movement": {"plans":2,"budget":"tick","fixed_sources":["add","subtract"],"replay":true}

@@ -38,7 +38,7 @@ function snapshotCases(sdk) {
                 key,generation:7,deployment_digest:bundles[key].run.deployment_digest
             }));
             const request = {schema:"brownie.worker-snapshot/1",mode,generation:1,
-                plans,steps,tickTimeoutMs:1000,...(["session","fuelBatch"].includes(mode) ? {tickFuel:"10000"} : {}),
+                plans,steps,tickTimeoutMs:1000,...(["session","fuelBatch","linked"].includes(mode) ? {tickFuel:"10000"} : {}),
                 ...override};
             fs.writeFileSync(pathToRequest,JSON.stringify(request));
             const res = spawnSync(cli,["preflight",dir,"--target","typed-worker",
@@ -53,7 +53,7 @@ function snapshotCases(sdk) {
                 assert.equal(report.diagnostics[0].index,steps.length-1);
             }
             if (!code && steps.every(s=>s.key==="move")) {
-                assert.equal(report.payload_bytes,{rows:32,batch:32,fuelBatch:48,session:48}[mode]);
+                assert.equal(report.payload_bytes,{rows:32,batch:32,fuelBatch:48,session:48,linked:48}[mode]);
                 assert.deepEqual(report.plans.move.ranges,{x:{min:0,max:100}});
             }
             cases.push({request,report});
@@ -72,6 +72,14 @@ function snapshotCases(sdk) {
         run([move,{key:"small",args:[1]}],"output_type");
         run([move,{key:"ledger",args:[{hex:"00"},1]}],"argument_count");
         run([move,{key:"ledger",args:[{hex:"00".repeat(262)}]}],"input_bytes");
+        const next = {key:"move",args:[5],previous:"x"};
+        run([move,next],null,"linked");
+        run([next],"previous_first","linked");
+        run([move,{...next,previous:"missing"}],"previous_field","linked");
+        run([move,{...next,args:[10,5]}],"argument_count","linked");
+        run([move,{...next,previous:"dx",args:[101]}],"range_denied","linked");
+        run([move,{key:"flag",args:[],previous:"x"}],"previous_type","linked");
+        run([{key:"signed",args:["1"]},{key:"wide",args:[],previous:"x"}],"previous_type","linked");
         // Request-level failures have no offending step. No Worker is issued.
         for (const [patch,code] of [
             [{tickFuel:"18446744073709551616"},"tick_fuel"],
@@ -89,7 +97,7 @@ function snapshotCases(sdk) {
             assert.deepEqual(JSON.parse(res.stdout).diagnostics,[{code,index:null,plan:null}]);
         }
         // Exercise the real CLI with the same payload sizes as the browser codecs.
-        for (const [mode,overhead] of [["batch",8],["fuelBatch",16],["session",12]]) {
+        for (const [mode,overhead] of [["batch",8],["fuelBatch",16],["session",12],["linked",16]]) {
             const plan = {key:"ledger",generation:7,deployment_digest:bundles.ledger.run.deployment_digest};
             for (const delta of [-1,0,1]) {
                 const packet = n=>({key:"ledger",args:[{hex:"00".repeat(n)}]});
@@ -108,8 +116,9 @@ function snapshotCases(sdk) {
                     [{code:"payload_limit",index:4095,plan:"ledger"}]);
             }
         }
+        const linked = require("./verify-linked.cjs").linkedCases(cli,dir);
         const forecasts = require("./verify-forecast.cjs").forecastCases(sdk,dir,bundles);
-        return {cases,bundles,forecasts,modules:require("./verify-inputs.cjs").generateInputs(sdk,dir,bundles)};
+        return {cases,bundles,linked,forecasts,modules:require("./verify-inputs.cjs").generateInputs(sdk,dir,bundles)};
     } finally { fs.rmSync(dir,{recursive:true,force:true}); }
 }
 
@@ -125,21 +134,22 @@ async function compareSnapshots({cases,bundles,modes}) {
     }
     for (const [mode,limits] of Object.entries(modes)) {
         if (JSON.stringify(generated[mode])!==JSON.stringify(limits)) throw Error("generated limits drift");
-        const target = value=>({...legacy,execution_modes:{"typed-worker":{[mode]:value}}});
+        const target = value=>({...legacy,web_features:["typed-worker","linked-session"],execution_modes:{"typed-worker":{[mode]:value}}});
         requireWorkerMode(target(limits),mode);
+        if (mode==="linked") reject(()=>requireWorkerMode({...target(limits),web_features:["typed-worker"]},mode),RangeError);
         reject(()=>requireWorkerMode(target({...limits,header:99}),mode),RangeError);
         if (limits.budget==="tick") reject(()=>requireWorkerMode(legacy,mode),RangeError);
         else requireWorkerMode(legacy,mode);
     }
     const params = [["packet","bytes"]];
-    const snapshot = {generation:1,plans:[{generation:7,key:"ledger",signature:{params}}]};
-    for (const [mode,overhead] of [["batch",8],["fuelBatch",16],["session",12]]) {
-        const multi = mode==="session", shared = mode==="fuelBatch";
+    const snapshot = {generation:1,plans:[{generation:7,key:"ledger",limits:{input_bytes:261},signature:{params}}]};
+    for (const [mode,overhead] of [["batch",8],["fuelBatch",16],["session",12],["linked",16]]) {
+        const multi = mode==="session" || mode==="linked", shared = mode==="fuelBatch";
         const pack = rows=>multi ?
-            packSteps(snapshot,rows.map(args=>({key:"ledger",args})),4096n,261).request :
+            packSteps(snapshot,rows.map(args=>({key:"ledger",args})),4096n,261,mode==="linked").request :
             packRows(params,rows,261,shared ? 4096n : undefined);
         const entered = ()=>{ throw Error("oversized buffer entered VM"); };
-        const decode = (req,execute)=>multi ? executeSteps(snapshot,req,[{capped:execute}],261) :
+        const decode = (req,execute)=>multi ? executeSteps(snapshot,req,[{capped:execute}],261,mode==="linked") :
             executeRows(req,params,7,execute,261,shared);
         const row = delta=>[new Uint8Array(256-overhead+delta)];
         reject(()=>pack([]),RangeError);
@@ -175,15 +185,17 @@ async function compareSnapshots({cases,bundles,modes}) {
         const plans = request.plans.map(({key})=>({key,bundle:bundles[key]}));
         const steps = request.steps.map(s=>({...s,args:s.args.map(v=>typeof v==="string" ? BigInt(v) :
             typeof v==="object" ? Uint8Array.fromHex(v.hex) : v)}));
-        const session = mode==="session" ? new TypedPlanSession() : new TypedWorker();
+        const multi = mode==="session" || mode==="linked";
+        const session = multi ? new TypedPlanSession() : new TypedWorker();
         const options = {tickTimeoutMs};
         if (request.tickFuel) options.tickFuel = BigInt(request.tickFuel);
         let admitted;
         try {
             let result;
-            if (mode==="session") {
+            if (multi) {
                 const snapshot = await session.prepare({generation,plans});
-                result = await session.tick(snapshot,steps,options);
+                result = mode==="linked" ? await session.tickLinked(snapshot,steps,options) :
+                    await session.tick(snapshot,steps,options);
             } else {
                 const plan = await session.prepare(plans[0].bundle);
                 result = await session.tickMany(plan,steps.map(s=>s.args),{...options,batch:mode!=="rows"});

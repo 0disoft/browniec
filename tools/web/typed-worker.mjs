@@ -137,7 +137,7 @@ async function approveSession({generation,plans,shareModule=false}) {
     for (const item of checked)
         engines.push(instantiate(item,pair ? pair[engines.length] : await loadScalar()));
     const snapshot = {generation,plans:engines.map(({info},i)=>({key:plans[i].key,...info}))};
-    return {snapshot,run:args=>executeSteps(snapshot,args,engines,maxBytes)};
+    return {snapshot,run:(args,linked)=>executeSteps(snapshot,args,engines,maxBytes,linked)};
 }
 
 let single, session, preparing = false;
@@ -153,7 +153,7 @@ async function dispatch(op,args) {
             return single.info;
         }
     }
-    if (op==="steps" && session) return session.run(args);
+    if ((op==="steps" || op==="linked") && session) return session.run(args,op==="linked");
     if (op==="tick" && single) return single.execute(args);
     if ((op==="batch" || op==="fuelBatch") && single) {
         const shared = op==="fuelBatch";
@@ -166,7 +166,7 @@ async function dispatch(op,args) {
 self.onmessage = async ({data:{id,op,args}})=>{
     try {
         const result = await dispatch(op,args);
-        if ((op==="steps" || op==="fuelBatch") && args.packedResults===true &&
+        if ((op==="steps" || op==="linked" || op==="fuelBatch") && args.packedResults===true &&
             result.committed && result.events.length>=resultThreshold) {
             const packed = packResults(result,session ? session.snapshot.plans : [single.info]);
             self.postMessage({id,result:packed},[packed.buffer]);
