@@ -1,0 +1,29 @@
+id,requirements,input_kind,input_or_condition,required_observation,status
+T01,P01 P05,hex,0003 010100,Empty list succeeds with zero children,proposed
+T02,P01 P05,hex,0005 010101 1100,One child with present empty data,proposed
+T03,P01 P05,hex,000b 010101 1106 000102030405,Six bytes preserved including leading zero,proposed
+T04,P01 P09,hex,000c 010101 1107 00010203040506,Reject items[0].length at byte 6 before reading its data,proposed
+T05,P02 P06,hex,00,"Await input until final, then report missing prefix byte 1",proposed
+T06,P02 P09,hex,001f,Reject length 31 at byte 0 without waiting for the body,proposed
+T07,P02 P09,hex,0000,Reject body shorter than the minimum at byte 0,proposed
+T08,P03 P04,hex,0004 02010000,"Version 2, no sequence, zero children",proposed
+T09,P03,hex,0006 020101 0000 00,Sequence present and equal to zero,proposed
+T10,P03 P06 P09,hex,0006 020101 34,"Await input, on final report sequence at byte 6 with 2 required and 1 available",proposed
+T11,P03 P04,hex,0006 020101 3412 00,Decode little-endian sequence 4660,proposed
+T12,P04,hex,0004 0102 1234,"Status 4660, no list traversal",proposed
+T13,P04 P09,hex,0003 010300,Reject unknown kind at byte 3 without guessing a layout,proposed
+T14,P03 P04 P09,hex,0004 02018000,Reject reserved flags at byte 4,proposed
+T15,P04 P09,hex,0003 030100,Reject unsupported version at byte 2,proposed
+T16,P05 P09,hex,0003 010104,Reject count 4 at byte 4 before iterating,proposed
+T17,P05 P08,hex,001e 020101 3412 03 1106000102030405 1206060708090a0b 13060c0d0e0f1011,"Accept exactly 30 body bytes, three children and 18 data bytes",proposed
+T18,P01 P02 P05 P09,hex,0006 010101 1102 aa 0003 010100,"Reject items[0].data at first missing byte 8, need 2 have 1, preserve next frame",proposed
+T19,P04 P09,hex,0005 01021234ff,Reject trailing byte 6 after status,proposed
+T20,P05 P09,hex,0008 010102 1100 1202 aa,Reject items[1].data at first missing byte 10,proposed
+T21,P06 P07 P08,scenario,T17 all 31 single cuts and bytewise,"Same frame and logical Fuel as contiguous input, no duplicate work or output",proposed
+T22,P06 P07,scenario,"T03 then T12, output capacity 0 then 1","Respect consumed count, retry only the suffix, publish each frame once in order",proposed
+T23,P06 P07,scenario,"T03 split after byte 7, overwrite consumed memory before resuming","Original six bytes survive, no stale caller reference",proposed
+T24,P06 P09,scenario,T12 then T10 with final input,"Keep first result, second frame index 1 at relative 6, absolute 12",proposed
+T25,P05 P08,scenario,"Unbounded repeat, depth above approved limit, or overflow in count times width","Reject each description before strict approval, never wrap or clamp",proposed
+T26,P08,scenario,"T17 with proven maximum B, ceiling B then B-1",Strict approval accepts B and rejects B-1 with other limits satisfied,proposed
+T27,P06 P08,scenario,"T17 paused for output, repeat empty feeds then expire or revoke","No reparse, duplicate charge or new deadline. Stop without pending output",proposed
+T28,P07 P08,scenario,T03 contiguous versus fragmented under an owned-state limit,No extra field copy on the supported borrow path. Reject an insufficient storage bound before activation,proposed

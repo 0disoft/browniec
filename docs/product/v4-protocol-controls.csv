@@ -1,0 +1,11 @@
+profile,section,case,observation_json
+native,events,ledger/valid,"{""outcome"":""return"",""value"":""10094"",""reason"":null,""error"":0,""offset"":0,""fuel_used"":130}"
+native,events,ledger/checksum,"{""outcome"":""fail"",""value"":null,""reason"":""InvalidChecksum"",""error"":40,""offset"":650,""fuel_used"":64}"
+native,events,ledger/cut-3,"{""outcome"":""fail"",""value"":null,""reason"":""Truncated"",""error"":40,""offset"":214,""fuel_used"":9}"
+native,events,records-5-3/partial,"{""outcome"":""trap"",""value"":null,""reason"":null,""error"":14,""offset"":79,""fuel_used"":11}"
+native,events,range/outside,"{""outcome"":""trap"",""value"":null,""reason"":null,""error"":14,""offset"":44,""fuel_used"":5}"
+native,events,sum/1048577,"{""outcome"":""denied"",""error"":4}"
+native,streams,pressure,"{""hex"":""0d000000464201020102341203030201dd0d000000464201020102341203030201dc0e000000464201020102341203030201dd78"",""chunks"":[52],""first_capacity"":0,""calls"":[[0,17,0,0,1,0],[0,17,1,1,1,0],[0,18,1,2,1,0],[0,0,1,3,2,0]],""results"":[{""outcome"":""return"",""value"":""10094"",""reason"":null,""error"":0,""offset"":0,""fuel_used"":130},{""outcome"":""fail"",""value"":null,""reason"":""InvalidChecksum"",""error"":40,""offset"":650,""fuel_used"":64},{""outcome"":""fail"",""value"":null,""reason"":""InvalidLength"",""error"":40,""offset"":557,""fuel_used"":39}]}"
+native,streams,body,"{""hex"":""0d000000464201020102341203030201dd0d000000464201020102341203030201dc0e000000464201020102341203030201dd"",""chunks"":[51],""first_capacity"":1,""calls"":[[0,34,1,1,1,0],[1,17,1,2,3,2]],""results"":[{""outcome"":""return"",""value"":""10094"",""reason"":null,""error"":0,""offset"":0,""fuel_used"":130},{""outcome"":""fail"",""value"":null,""reason"":""InvalidChecksum"",""error"":40,""offset"":650,""fuel_used"":64}]}"
+native,streams,header,"{""hex"":""0d000000464201020102341203030201dd0400"",""chunks"":[19],""first_capacity"":1,""calls"":[[1,19,1,1,3,1]],""results"":[{""outcome"":""return"",""value"":""10094"",""reason"":null,""error"":0,""offset"":0,""fuel_used"":130}]}"
+native,streams,oversize,"{""hex"":""01020000"",""chunks"":[4],""first_capacity"":1,""calls"":[[2,4,0,0,3,3]],""results"":[]}"
