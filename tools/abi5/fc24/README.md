@@ -8,47 +8,52 @@ Use the published [Fairy C v4.38.0](https://github.com/0disoft/fairyc/releases/t
 compiler from commit 9727260478b8cf284b676163b4e285edc2f6a7b2.
 The Linux archive SHA-256 is
 13f28df72f067171a5453d31d53d39b5bebb58e18aec413629a09eb635dba9bd.
-The separate **published** verification SDK from the release owner contains
-that exact compiler, the reviewed host bridge and the migration tool.
-Its verification-sdk.tar.gz SHA-256 is
-7c81242cb99db57c87e2983bf3482c3931a2b7eb2391a807b70f927a773d4e8f.
-Verify before extraction. Use Node 26, GCC, glibc headers and binutils.
-Do not substitute an earlier rehearsal archive.
+Verify the archive before extracting it. Use the executable named fairyc
+from this archive. Keep a local Fairy Git repository at the path configured
+in the root toolchain.json, with the pinned commit available. Its working
+tree is never compiled. The build reads the runtime sources and the two
+compiler-specific bridge files from the pinned Git objects.
 
 ## Native build
 
-Run from the Brownie checkout with KIT pointing at the extracted
-verification-sdk and OUT an unused absolute path outside that SDK.
+Run from the Brownie checkout on Linux AMD64 with the reviewed GCC toolchain.
+Set FAIRYC24 to the absolute compiler path and OUT to a fresh directory.
+The regular command remains on language 21 unless explicitly selected.
+The language 24 profile requires --candidate and never switches SDK links.
 
 ~~~sh
-python3 -B tools/build-abi5-fc24.py "$KIT" "$OUT"
+python3 -B tools/build-abi5.py --candidate "$OUT" --fairyc24 "$FAIRYC24"
 /usr/bin/python3 -B tools/verify-abi5.py "$OUT/native"
 python3 -B tools/verify_rule_baseline.py "$OUT/native"
 python3 -B tools/verify_binary_baseline.py "$OUT/native" --require-lane 32
 ~~~
 
-The builder stages the current 24 engine files through the same source
-collector as the ABI 5 build. The pinned migration checks the input tree,
-applies the first two edition steps, then accepts only the reviewed
---plan-effects changes to source_snapshot.freeze_wide and duplicate.
-Both declare alloc. Inspect OUT/effects.json and OUT/engine/src.
-The reviewed engine digest, dependency graph and host release lock must
-match. A new engine or host requires a fresh review. No second copy of
-the language 21 or 24 source tree is maintained in Git.
+The sources under src are the reviewed language 24 engine. Their starting
+point is the v3.70 language 21 port with the approved alloc declarations
+on source_snapshot.freeze_wide and duplicate. Maintain this profile directly.
+The parent language 21 sources remain available for legacy builds.
+The two profiles have separate host and SIMD adapters. They share ABI
+headers, SDK packaging, runtime generation, engine extensions and checks.
 
-The shared library is built by fairyc build-lib --host-library --locked
---release. The standard library in this profile is 2.2.0. The compiler's
-legacy identity still reports 2.0.0. The C shim and runtime are the sealed
-verification SDK inputs, not an arbitrary local host source selection.
-To refresh a reviewed lock, run prepare --host-library --release on a
-disposable engine with the reviewed host directory and fairy.host.json.
-Compare the entire regenerated lock before updating this profile.
+The build stages .build/native/engine and records .build/native/effects.json.
+It verifies compiler bytes, SDK identity, allowed allocation effects and the
+locked host release. The native compiler checks the lock against the actual
+GCC and host inputs. The shared runtime generator preserves five extra blank
+lines compared with the original verification kit. Only the host-release
+entry in fairy.lock changed. The engine graph and output library match.
+When deliberately changing inputs, prepare --host-library --release in a
+disposable staged engine and review the full diff before updating fairy.lock.
+Normal builds must never refresh the lock automatically.
+
+The old build-abi5-fc24.py command forwards to the same build with the
+compiler from the supplied kit. It preserves the engine and effects paths.
+The kit's sealed migration and host copies are no longer build inputs.
 
 ## Reference and browser integration
 
 Use the Fairy tag's tools/brownie-baseline/p0.sh --paired24 procedure
 in VALIDATION.md with a clean matching kit, the 3.70 frozen bundle,
-KIT/inputs/control.json and the pinned web24 digest. PAIR is the fresh
+the published verification SDK inputs/control.json and the pinned web24 digest. PAIR is the fresh
 P0 work directory. In the trusted Fairy checkout first run
 
 ~~~sh

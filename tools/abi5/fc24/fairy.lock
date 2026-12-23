@@ -1,6 +1,6 @@
 {
   "native": {
-    "x86_64-linux-gnu/host-release": "60d02741149039527de4e8e1b5e2cf78e1cd451c24d74e2078d6d0b4580cf240"
+    "x86_64-linux-gnu/host-release": "0d9679b6023719e79a0c1bb4fd1c1363387d5cbea5f058ed48b45e9b4a448bd2"
   },
   "schema": "fairyc.lock/v2",
   "packageInstanceAlgorithm": "fairyc.package-instance/v1",

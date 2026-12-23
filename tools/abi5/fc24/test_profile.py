@@ -2,11 +2,37 @@
 
 import hashlib
 import json
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from companions import stage
+
+
+class BuildSelectionTests(unittest.TestCase):
+    def reject(self, reason, *args):
+        builder = Path(__file__).resolve().parents[2] / "build-abi5.py"
+        with TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "fairyc"
+            fake.write_bytes(b"not the approved compiler")
+            result = subprocess.run(
+                [sys.executable, "-B", builder, "--fairyc24", fake, *args],
+                cwd=tmp, capture_output=True, text=True, timeout=20,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(reason, result.stderr)
+            self.assertFalse((Path(tmp) / "out/native/receipt.json").exists())
+
+    def test_no_live_switch(self):
+        self.reject("--fairyc24 requires --candidate")
+
+    def test_no_implicit_reference_fallback(self):
+        self.reject("excludes --reference", "--reference", "--candidate", "out")
+
+    def test_compiler_pin_before_execution(self):
+        self.reject("Expected the pinned Fairy C", "--candidate", "out")
 
 
 class ProfileTests(unittest.TestCase):

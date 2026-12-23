@@ -82,26 +82,14 @@ def stage_engine(engine):
     shutil.copyfile(src / "fairy.toml", engine / "fairy.toml")
 
 
-def build(reference=False, candidate=None):
-    if platform.system() != "Linux" or platform.machine() != "x86_64":
-        raise RuntimeError("Linux AMD64 required")
-    import_module("abi5.contracts").generate()
+def compile_legacy(engine, out, lib, reference):
+    src = ROOT / "tools/abi5"
     compiler = ROOT / "build/toolchain/fairyc"
     target = json.loads((ROOT / "toolchain.json").read_bytes())["platforms"][
         "linux/amd64"
     ]
     if hashlib.sha256(compiler.read_bytes()).hexdigest() != target["sha256"]:
         raise RuntimeError("Unexpected Fairy C compiler")
-    profile = "reference" if reference else "native"
-    if candidate is None:
-        out = Path(tempfile.mkdtemp(prefix="abi5-", dir=ROOT / "build"))
-    else:
-        candidate = candidate.resolve()
-        out = candidate / ".build" / profile
-        out.mkdir(parents=True)
-    print(out, flush=True)
-    src = ROOT / "tools/abi5"
-    engine = out / "engine"
     stage_engine(engine)
     source = emit(compiler, engine, out / "generated.c", LINUX_TARGET)
     write(out / "bindings.h", preview_bindings(source, "bc5_marker", "V", 10))
@@ -116,9 +104,6 @@ def build(reference=False, candidate=None):
             contract["runtimeInputs"],
         ),
     )
-    sdk = out / "sdk" if candidate is None else candidate / profile
-    (sdk / "lib").mkdir(parents=True)
-    lib = sdk / "lib/libbrownie.so.5"
     linux_stage(
         "ABI 5",
         [
@@ -148,6 +133,33 @@ def build(reference=False, candidate=None):
         ],
         timeout=300,
     )
+    return target["compiler"]["revision"]
+
+
+def build(reference=False, candidate=None, *, fairyc24=None):
+    if fairyc24 is not None and (reference or candidate is None):
+        raise ValueError("Fairy 24 requires a native --candidate build")
+    if platform.system() != "Linux" or platform.machine() != "x86_64":
+        raise RuntimeError("Linux AMD64 required")
+    import_module("abi5.contracts").generate()
+    profile = "reference" if reference else "native"
+    if candidate is None:
+        out = Path(tempfile.mkdtemp(prefix="abi5-", dir=ROOT / "build"))
+    else:
+        candidate = candidate.resolve()
+        out = candidate / ".build" / profile
+        out.mkdir(parents=True)
+    print(out, flush=True)
+    engine = out / "engine"
+    sdk = out / "sdk" if candidate is None else candidate / profile
+    (sdk / "lib").mkdir(parents=True)
+    lib = sdk / "lib/libbrownie.so.5"
+    if fairyc24 is None:
+        revision = compile_legacy(engine, out, lib, reference)
+    else:
+        from abi5.fc24.build import compile_host
+
+        revision = compile_host(fairyc24.resolve(), engine, lib)
     root = next(
         p
         for p in json.loads((engine / "fairy.lock").read_bytes())["packages"]
@@ -159,7 +171,7 @@ def build(reference=False, candidate=None):
             {
                 "version": root["version"],
                 "abiRevision": 5,
-                "compilerRevision": target["compiler"]["revision"],
+                "compilerRevision": revision,
                 "sourceDigest": root["sourceDigest"],
                 "librarySha256": hashlib.sha256(lib.read_bytes()).hexdigest(),
                 "target": LINUX_TARGET,
@@ -193,5 +205,11 @@ if __name__ == "__main__":
         type=Path,
         help="stage in DIR without switching development links",
     )
+    parser.add_argument(
+        "--fairyc24", type=Path, metavar="COMPILER",
+        help="build the pinned language 24 native host in a new --candidate directory",
+    )
     args = parser.parse_args()
-    build(args.reference, args.candidate)
+    if args.fairyc24 and (not args.candidate or args.reference):
+        parser.error("--fairyc24 requires --candidate and excludes --reference")
+    build(args.reference, args.candidate, fairyc24=args.fairyc24)
