@@ -100,3 +100,35 @@ transferable buffer to a dedicated Worker and receives only its length.
 100 samples per size after one warmup each. At 24000 bytes the median was
 0.085 ms. This includes scheduling and acknowledgment, excludes rule
 processing, and does not model full reply serialization.
+
+## Cross-revision Chrome timing control for the 4.38 port
+
+The pinned 3.70 Linux and language 24 host candidates ship identical JS,
+Wasm and rule bytes. The ordinary --compare-web revision guard still applies.
+Use --migration-pair only for this specific experiment. It verifies both
+web manifests and all 32 executable and fixture files before starting Chrome.
+Use trusted SDK roots and check their native receipts separately.
+
+~~~sh
+set -e
+mkdir "$RESULTS"
+for n in 1 2 3; do
+    first=$BASE
+    second=$PORT
+    if [ "$n" = 2 ]; then first=$PORT; second=$BASE; fi
+    taskset -c 0,2,4,6 node tools/web/measure-ticks.cjs "$first" \
+        --migration-pair "$second/web" >"$RESULTS/$n.jsonl"
+done
+python3 -B tools/web/migration-pairs.py "$RESULTS/1.jsonl" "$RESULTS/2.jsonl" \
+    "$RESULTS/3.jsonl" "$RESULTS/summary.csv"
+~~~
+
+Each run uses a fresh browser and two isolated pages. They share grants
+prepared by the first SDK. Each of 28 cases gets five paired rounds of
+100 samples per page. The first page runs first on odd rounds. Reverse
+the SDKs in the middle run to expose page-order effects. Each reported
+ratio is the median of five candidate/base p95 ratios after normalizing
+direction. The last column counts runs above 1.05. Inspect all three
+ratios, including the reversed run, before attributing any difference.
+This experiment measures browser timing variation with identical code.
+It does not measure compiler speed, native approval or changed Wasm.

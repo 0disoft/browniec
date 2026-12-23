@@ -147,16 +147,44 @@ async function measure({mode,count,scenario,grants,memoryBytes,samples,probe=fal
     } finally { worker?.close(); window.Worker=Native; }
 }
 
+// Cross-revision timing control for the two reviewed Brownie 3.70 builds.
+// Pin both manifests in either order and verify identical code and rule bytes.
+function verifyMigration(web, other) {
+    const hash = bytes=>require("node:crypto").createHash("sha256").update(bytes).digest("hex");
+    const pins = new Set([
+        "098af5d2ef5fe1b9d15c7c725fa82b72dfec3e35c4f316cce7a7494ddfe953a3",
+        "4fb2860865da9d5d8c8e7327b9c19f6c77b0eda6ee81a5375646b16d4d354843"
+    ]);
+    const inputs = [web,other].map(dir=>{
+        const bytes = fs.readFileSync(path.join(dir,"build.json"));
+        if (!pins.delete(hash(bytes))) throw Error("unreviewed migration pair");
+        const record = JSON.parse(bytes);
+        const files = fs.readdirSync(dir).filter(n=>/\.(mjs|wasm|brc)$/.test(n)).sort();
+        const assets = files.map(name=>{
+            const digest = hash(fs.readFileSync(path.join(dir,name)));
+            if (digest !== record.sha256[name]) throw Error("migration asset mismatch: "+name);
+            return [name,digest];
+        });
+        return {revision:record.fairyRevision,assets};
+    });
+    if (inputs[0].assets.length!==32 || JSON.stringify(inputs[0].assets)!==JSON.stringify(inputs[1].assets))
+        throw Error("migration requires identical executable assets and rules");
+    return inputs.map(input=>input.revision);
+}
+
 async function main() {
     const root = path.resolve(process.argv[2]), web=path.join(root,"web");
-    const tmp = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-measure-"));
     const json = file=>JSON.parse(fs.readFileSync(file));
     const record = json(path.join(web,"build.json"));
     const profile = process.argv.includes("--profile");
-    const compare = process.argv.indexOf("--compare-web");
+    const migration = process.argv.includes("--migration-pair");
+    const compare = process.argv.indexOf(migration ? "--migration-pair" : "--compare-web");
     const other = compare<0 ? null : path.resolve(process.argv[compare+1]);
     const compareReplies = process.argv.includes("--packed-results");
     const preparation = process.argv.includes("--prepare-pairs");
+    if (migration && (process.argv.includes("--compare-web") || preparation || compareReplies || profile))
+        throw Error("migration pairing is a separate uninstrumented comparison");
+    const revisions = migration && verifyMigration(web,other);
     if (preparation && (!other || compareReplies)) throw Error("expected two SDKs for preparation");
     if (preparation && !json(path.join(other,"targets.json")).web_features.includes("shared-module"))
         throw Error("candidate does not declare shared-module support");
@@ -164,7 +192,7 @@ async function main() {
     if (profile && other) throw Error("compare only without probes");
     const candidate = other && json(path.join(other,"build.json"));
     if (candidate && (candidate.memoryBytes!==record.memoryBytes ||
-        candidate.fairyRevision!==record.fairyRevision)) throw Error("incompatible web comparison");
+        (!migration && candidate.fairyRevision!==record.fairyRevision))) throw Error("incompatible web comparison");
     const assets = profile ? require("./profile-ticks.cjs").probes(web,record) : null;
     const server = http.createServer(({url},res)=>{
         const diagnostic = (profile || other) && url.startsWith("/probe/");
@@ -176,6 +204,7 @@ async function main() {
             "Cross-Origin-Embedder-Policy":"require-corp"}).end((diagnostic && assets?.get(url.slice(1))) || fs.readFileSync(path.join(diagnostic && other ? other : web,url)));
     });
     let browser;
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(),"brownie-measure-"));
     try {
         const grants = {};
         for (const [key,name] of [["move","move_x_v1"],["damage","damage_v1"]]) {
@@ -221,6 +250,7 @@ async function main() {
             }
             const meta={version:record.brownie,
                 ...(other ? {candidate:candidate.brownie,experiment:compareReplies?"packed-results":candidate.experiment} : {}),cpu:os.cpus()[0].model,chrome:browser.version(),
+                ...(migration ? {experiment:"migration-pair",revisions} : {}),
                 samples,rounds:5,unit:"ms",isolated:true};
             console.log(JSON.stringify(meta));
             for (let round=1;round<=meta.rounds;round++) for (const count of [1,100,1000,4096])
