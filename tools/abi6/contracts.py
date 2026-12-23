@@ -1,0 +1,71 @@
+"""Generate the ABI 6 result vocabulary and the JSON exchange contracts."""
+import json
+
+TAGS = ["value", "allow", "deny", "no_match"]
+MAX = str(2**64 - 1)
+# Decimal strings preserve generations even across JS / JSON boundaries.
+limits = [MAX, "[1-9][0-9]{0,18}", "0"]
+for i, digit in enumerate(MAX):
+    low = int(i == 0)
+    if int(digit) > low:
+        limits.append(MAX[:i] + f"[{low}-{int(digit)-1}][0-9]{{{19-i}}}")
+U64 = {"type": "string", "pattern": "^(?:" + "|".join(limits) + ")$(?![\\s\\S])"}
+HASH = {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64}
+REASON = {"type": "integer", "minimum": 1, "maximum": 4294967295}
+
+def record(**fields):
+    return dict(type="object", properties=fields, required=list(fields), additionalProperties=False)
+
+def schemas():
+    result = {"oneOf": [record(tag={"const": tag}, **(
+        {"bits": U64} if tag == "value" else {} if tag == "no_match" else {"reason": REASON}
+    )) for tag in TAGS]}
+    wire = {"enum": ["cells", "fixed", "u32le"]}
+    config = record(wire=wire, input_bytes={"type":"integer","minimum":0,"maximum":1048576},
+                    decision={"oneOf":[{"type":"null"},record(allow=REASON,deny=REASON)]},
+                    ranges={"type":"array","maxItems":8,"items":record(
+                        field={"type":"integer","minimum":0,"maximum":7},minimum=U64,maximum=U64)})
+    project = dict(source_sha256=HASH, contract=config,
+                   inputs={"type":"array","maxItems":8,"items":{"type":"integer"}})
+    deployment = dict(**project, target={"const":"linux-amd64"}, features={"enum":[1,3,5,7]},
+                      abi={"const":6}, language={"const":24}, fuel={"const":5}, digest=HASH,
+                      rule={"type":"string"}, output={"type":"integer"}, frame_fuel=U64, session_bytes=U64)
+    approval = dict(digest=HASH,generation=U64,frame_fuel=U64,total_fuel=U64,memory=U64,
+                    frames=U64,feeds=U64,deadline_ms=U64)
+    run = dict(generation=U64, frame_index=U64, consumed=U64, fuel_used={"oneOf":[U64,{"type":"null"}]},
+               final={"type":"boolean"},status={"type":"integer","minimum":0,"maximum":12},
+               guest={"enum":["none","return","fail","trap","invalid"]},
+               progress={"enum":["need_input","need_output","complete","halted"]},
+               produced={"enum":[0,1]},result={"oneOf":[result,{"type":"null"}]},
+               error={"type":"integer"},reason={"type":"string"},required=U64,available=U64,
+               **{k: {"oneOf":[U64,{"type":"null"}]} for k in
+                  ("source_offset","relative_offset","absolute_offset","field_index")})
+    for name, rev, fields in [('project',5,project),('deployment',5,deployment),
+                              ('approval',1,approval),('run',5,run),
+                              ('evidence',1,dict(digest=HASH,library=HASH,input_sha256=HASH,run_sha256=HASH))]:
+        spec=record(schema={"const":f"brownie.{name}/{rev}"},**fields)
+        spec["$schema"]="https://json-schema.org/draft/2020-12/schema"
+        if name=="run":
+            spec["oneOf"]=[{"properties":props} for props in [
+                dict(progress={"const":"complete"},status={"const":0},guest={"const":"return"},
+                     produced={"const":1},result=result),
+                dict(progress={"enum":["need_input","need_output"]},status={"const":0},
+                     guest={"const":"none"},produced={"const":0},result={"type":"null"},final={"const":False}),
+                dict(progress={"const":"halted"},status={"minimum":1},guest={"enum":["none","fail","trap","invalid"]},
+                     produced={"const":0},result={"type":"null"},final={"const":True})]]
+        yield name,spec
+
+def generate(out):
+    (out/"include/brownie_v6_tags.h").write_text("enum bc6_tag { " +
+        ", ".join("B6_"+s.upper()+"="+str(i) for i,s in enumerate(TAGS,1))+" };\n")
+    (out/"schemas").mkdir()
+    for name,spec in schemas():
+        (out/"schemas"/(name+".schema.json")).write_text(json.dumps(spec,indent=2)+"\n")
+    (out/"tags.rs").write_text("#[repr(u32)]\n#[derive(Debug,PartialEq)]\npub enum Tag {"+
+        ", ".join(s.title().replace("_","")+"="+str(i) for i,s in enumerate(TAGS,1))+"}\n")
+    (out/"brownie.d.ts").write_text("export type Outcome =\n"+" |\n".join(
+        "  {tag: '"+s+"'"+("; bits: bigint" if s=="value" else "" if s=="no_match" else "; reason: number")+"}"
+        for s in TAGS)+";\nexport type Event = {generation: bigint; fuelUsed: bigint | null} & (\n"
+        "  {progress:'complete'; produced:1; result:Outcome} |\n"
+        "  {progress:'need_input'|'need_output'|'halted'; produced:0; result:null});\n")
+    (out/"tags.json").write_text(json.dumps(TAGS)+"\n")

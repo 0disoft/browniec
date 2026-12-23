@@ -1,0 +1,49 @@
+"""Link the reviewed Fairy C 4.38 scalar engine into a separate Linux SDK."""
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(HERE.parent))
+from abi5.fc24.integrated import verify_contract, PIN, digest
+
+def build():
+    sdk = (ROOT / "build/abi5-dev/sdk").resolve(strict=True)
+    verify_contract(sdk)
+    work = sdk / ".build"
+    host = work / "native/engine/host"
+    obj = work / "reference/fc5.o"
+    out = Path(tempfile.mkdtemp(prefix="abi6-", dir=ROOT / "build"))
+    for name in ("include", "lib", "bin"):
+        (out / name).mkdir()
+    shutil.copy(ROOT / "include/brownie_v6.h", out / "include")
+    from contracts import generate
+    generate(out)
+    shutil.copyfile(ROOT / "docs/embedding/abi6.md",out / "README.md")
+    if digest(out/"include/brownie_v6_tags.h") != digest(ROOT/"include/brownie_v6_tags.h"):
+        raise ValueError("stale ABI 6 result tags")
+    for notice in ("LICENSE","NOTICE","LICENSE-LLVM-EXCEPTION","THIRD_PARTY_NOTICES.md"):
+        shutil.copyfile(sdk/"native"/notice, out/notice)
+    shutil.copyfile(HERE / "lib.rs",out / "lib.rs")
+    shutil.copyfile(HERE / "cli.py",out / "bin/brownie")
+    (out / "bin/brownie").chmod(0o755)
+    lib = out / "lib/libbrownie.so.6"
+    subprocess.run(["gcc", "-std=gnu11", "-D_GNU_SOURCE", "-O2", "-fPIC", "-shared",
+                    "-pthread", "-ffunction-sections", "-fdata-sections",
+                    "-Wl,--gc-sections,-z,defs,-soname,libbrownie.so.6,--version-script=" + str(HERE/"exports.map"),
+                    "-I", out/"include", "-I", host, HERE/"session.c", host/"reference_clock.c",
+                    host/"runtime.c", obj, "-l:libcrypto.so.3", "-o", lib], check=True)
+    (out/"lib/libbrownie.so").symlink_to(lib.name)
+    (out/"receipt.json").write_text(json.dumps(dict(version="4.0.0", abi=6, fuel=5,
+        compilerRevision=PIN["revision"], engine=digest(obj), library=digest(lib)),indent=2)+"\n")
+    link = out/"current"
+    link.symlink_to(out)
+    link.replace(ROOT/"build/sdk6")
+    print(out)
+
+if __name__ == "__main__":
+    build()

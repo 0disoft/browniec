@@ -1,0 +1,106 @@
+"""Exercise a relocated SDK using only its public ABI. Run with /usr/bin/python3."""
+import hashlib
+import json
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from jsonschema import Draft202012Validator
+
+ROOT=Path(__file__).resolve().parents[2]
+TEST=ROOT/"tests/abi6"
+
+def run(*args,fail=False):
+    p=subprocess.run(args,check=False,capture_output=True,text=True,timeout=60)
+    if p.returncode not in ((1,2) if fail else (0,)):
+        raise RuntimeError((args,p.returncode,p.stdout,p.stderr))
+    return p.stdout.strip()
+
+def consumers(sdk,tmp):
+    lib=sdk/"lib"
+    symbols=run("nm","-D","--defined-only",lib/"libbrownie.so.6")
+    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6"]
+    run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/"session.c",
+        "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/"c")
+    print(run(tmp/"c"))
+    old=ROOT/"build/sdk5"
+    run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include","-I",old/"include",
+        TEST/"parallel.c",lib/"libbrownie.so.6",old/"lib/libbrownie.so.5",
+        "-Wl,-rpath,"+str(lib)+":"+str(old/"lib"),"-o",tmp/"parallel")
+    print(run(tmp/"parallel"))
+    run("rustc","--edition=2021","-Dwarnings","--crate-type=rlib","--crate-name=brownie6",
+        sdk/"lib.rs","-o",tmp/"libbrownie6.rlib")
+    run("rustc","--edition=2021","-Dwarnings",TEST/"consumer.rs","--extern",
+        "brownie6="+str(tmp/"libbrownie6.rlib"),"-L",lib,"-C","link-arg=-Wl,-rpath,"+str(lib),"-o",tmp/"rs")
+    print(run(tmp/"rs"))
+    run("tsc","--strict","--noEmit",sdk/"brownie.d.ts")
+
+def exchange(sdk,tmp):
+    cli=sdk/"bin/brownie"
+    def read(p):
+        return json.loads(p.read_bytes())
+    validators={}
+    for path in (sdk/"schemas").glob("*.schema.json"):
+        schema=read(path)
+        Draft202012Validator.check_schema(schema)
+        validators[path.name.split(".")[0]]=Draft202012Validator(schema)
+    assert len(validators)==5
+    for case,wire,cap,payload,want in [
+        ("record","fixed",3,"010203",dict(tag="value",bits="770")),
+        ("record","u32le",3,"03000000010203",dict(tag="value",bits="770")),
+        ("access","cells",8,"00"*8,dict(tag="deny",reason=12)),
+        ("access","cells",8,"01"+"00"*7,dict(tag="allow",reason=11)),
+        ("access","cells",8,"02"+"00"*7,dict(tag="no_match"))]:
+        src=ROOT/"examples/v4"/(case+".brc")
+        target=tmp/(wire+want["tag"])
+        params=[src,"--wire",wire,"--size",str(cap)]
+        if case=="access":
+            params.extend(["--decision","11","12"])
+        report=json.loads(run(cli,"migrate",*params,"--output",target))
+        assert report["migration"]==("automatic" if wire=="fixed" else "review")
+        run(cli,"migrate",*params,"--output",target,fail=True)
+        assert (target/"rule.brc").read_bytes()==src.read_bytes()
+        dep=read(target/"deployment.json")
+        validators["deployment"].validate(dep)
+        validators["project"].validate(read(target/"project.json"))
+        grant=dict(schema="brownie.approval/1",digest=dep["digest"],generation=str(2**64-1),
+                   frames="1",feeds="2",deadline_ms="5000",memory=dep["session_bytes"],
+                   frame_fuel=dep["frame_fuel"],total_fuel=dep["frame_fuel"])
+        validators["approval"].validate(grant)
+        approval=target/"grant.json"
+        command=[cli,"run",*params,"--approval",approval,"--hex",payload]
+        for bad in (dict(schema="brownie.policy/5"),dict(generation=2**64-1),
+                    dict(generation=str(2**64)),dict(generation="01"),dict(generation="0"),
+                    dict(frame_fuel=str(int(grant["frame_fuel"])-1))):
+            approval.write_text(json.dumps({**grant,**bad}))
+            assert not run(*command,fail=True)
+        approval.write_text(json.dumps(grant))
+        evidence=target/"evidence.json"
+        text=run(*command,"--evidence",evidence)
+        result=json.loads(text)
+        validators["run"].validate(result)
+        assert result["result"]==want and result["generation"]==grant["generation"]
+        assert not validators["run"].is_valid({**result,"produced":0})
+        validators["evidence"].validate(read(evidence))
+        assert read(evidence)["run_sha256"]==hashlib.sha256(text.encode()).hexdigest()
+        assert int(result["fuel_used"])<=int(grant["frame_fuel"])
+        if wire=="u32le":
+            bad=json.loads(run(*command[:-1],payload[:-2],fail=True))
+            validators["run"].validate(bad)
+            assert bad["status"]==10 and bad["result"] is None and bad["absolute_offset"]=="6"
+            run(*command[:-1],payload+"00",fail=True)
+    src=tmp/"unbounded.brc"
+    src.write_text("rule f(n: index): index { for i in 0..n {}\nreturn n }")
+    report=json.loads(run(cli,"migrate",src,"--wire","cells","--size","8","--output",tmp/"stay",fail=True))
+    assert report=={"migration":"stay","status":4} and not (tmp/"stay").exists()
+    print("PASS TypeScript, five schemas, CLI migration, approval and evidence")
+
+if __name__=="__main__":
+    if not __debug__:
+        raise RuntimeError("tests require assertions")
+    with tempfile.TemporaryDirectory() as temp:
+        tmp=Path(temp)
+        sdk=tmp/"sdk"
+        shutil.copytree(ROOT/"build/sdk6",sdk,symlinks=True)
+        consumers(sdk,tmp)
+        exchange(sdk,tmp)

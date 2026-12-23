@@ -1,0 +1,31 @@
+use brownie6::{Approval, Contract, Image, Outcome, Wire};
+fn main() {
+    let cfg = Contract::new(Wire::Cells, 8, Some((11, 22)), &[]).unwrap();
+    let image = Image::compile(include_bytes!("../../examples/v4/access.brc"), &cfg).unwrap();
+    let proof = image.inspect().unwrap();
+    let grant = Approval::new(
+        proof.digest,
+        u64::MAX,
+        proof.frame_fuel,
+        proof.frame_fuel,
+        proof.session_bytes,
+        1,
+        4,
+        3000,
+    );
+    let plan = image.approve(&grant).unwrap();
+    let mut buf = vec![0; proof.session_bytes.div_ceil(8) as usize];
+    for (i, want) in [Outcome::Deny(22), Outcome::Allow(11), Outcome::NoMatch]
+        .into_iter()
+        .enumerate()
+    {
+        let mut session = plan.open(&mut buf).unwrap();
+        let (rc, e, v) = session.step(&(i as u64).to_le_bytes(), true, false);
+        assert_eq!((rc, e.progress, v), (0, 2, None));
+        let (rc, e, v) = session.step(&[], false, true);
+        assert_eq!((rc, e.generation, v), (0, u64::MAX, Some(want)));
+    }
+    image.revoke(u64::MAX).unwrap();
+    assert!(plan.open(&mut buf).is_err());
+    println!("PASS Rust decision roundtrip and generation");
+}

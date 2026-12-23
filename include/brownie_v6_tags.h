@@ -1,0 +1,1 @@
+enum bc6_tag { B6_VALUE=1, B6_ALLOW=2, B6_DENY=3, B6_NO_MATCH=4 };

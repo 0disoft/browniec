@@ -4,6 +4,7 @@
 
 Brownie C (`.brc`) lets applications embed rules for tasks such as calculating a discount or checking a binary record. A bounded bytecode VM written in Fairy C checks each program before execution.
 
+[4.0.0 development SDK (ABI 6)](docs/embedding/abi6.md) ·
 [3.70.0 SDK Guide (ABI 5)](docs/embedding/abi5.md) ·
 [Verified local bundles and rollback](docs/engineering/abi5-bundles.md) ·
 [Language Guide](tools/abi5/spec/language.md) ·

@@ -1,0 +1,66 @@
+#ifndef BROWNIE_V6_H
+#define BROWNIE_V6_H
+#include <stddef.h>
+#include <stdint.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define BC6_ABI 6u
+#define BC6_FUEL 5u
+#define BC6_LINUX_AMD64 1u
+#define BC6_FEATURES 7u
+#define BC6_UNKNOWN UINT64_MAX
+enum bc6_status { B6_OK, B6_ARGUMENT, B6_UNSUPPORTED, B6_COMPILE, B6_UNPROVEN,
+    B6_LIMIT, B6_DENIED, B6_STALE, B6_BUSY, B6_STOPPED, B6_INPUT, B6_DEADLINE, B6_CANCELLED };
+enum bc6_wire { B6_CELLS=1, B6_FIXED, B6_U32LE };
+enum bc6_progress { B6_READY, B6_NEED_INPUT, B6_NEED_OUTPUT, B6_COMPLETE, B6_HALTED };
+enum bc6_guest { B6_NONE, B6_RETURN, B6_FAIL, B6_TRAP, B6_INVALID };
+#include "brownie_v6_tags.h"
+typedef struct bc6_image bc6_image;
+typedef struct bc6_plan bc6_plan;
+typedef struct bc6_session bc6_session;
+typedef struct { uint64_t field, minimum, maximum; } bc6_range;
+typedef struct {
+    uint32_t size, abi, fuel_version, target, features, wire, input_bytes, range_count;
+    uint32_t decision, allow_reason, deny_reason, reserved;
+    bc6_range ranges[8];
+} bc6_contract;
+typedef struct {
+    char digest[64], rule[65];
+    uint8_t output, count, types[8];
+    uint64_t frame_fuel, session_bytes;
+} bc6_proof;
+typedef struct {
+    uint32_t size, abi;
+    char digest[64];
+    uint64_t generation, frame_fuel, total_fuel, memory, frames, feeds, deadline_ms;
+} bc6_approval;
+typedef struct { uint32_t tag, reason; uint64_t bits; } bc6_output;
+typedef struct {
+    uint32_t progress, guest, error, produced, fuel_known, final;
+    uint64_t consumed, required, available, generation, frame_index, relative_offset,
+             absolute_offset, source_offset, fuel_used, field_index;
+    char reason[65];
+} bc6_event;
+/* Linux AMD64. Keep handles live throughout calls. Session memory must
+   be disjoint, 8-byte aligned and exclusively owned until close.
+   Each successful publication transfers one complete output. */
+typedef struct {
+    uint32_t size, abi, features, fuel_version;
+    uint32_t (*compile)(const uint8_t *,size_t,const bc6_contract *,bc6_image **);
+    uint32_t (*inspect)(const bc6_image *,bc6_proof *);
+    uint32_t (*approve)(bc6_image *,const bc6_approval *,bc6_plan **);
+    uint32_t (*open)(bc6_plan *,void *,size_t,bc6_session **);
+    uint32_t (*step)(bc6_session *,uint64_t,const uint8_t *,size_t,uint32_t,
+                     bc6_output *,bc6_event *);
+    uint32_t (*cancel)(bc6_session *);
+    uint32_t (*revoke)(bc6_image *,uint64_t);
+    void (*close)(bc6_session *);
+    void (*drop_plan)(bc6_plan *);
+    void (*drop_image)(bc6_image *);
+} bc6_api;
+uint32_t bc_get_api_v6(uint32_t abi,size_t capacity,bc6_api *);
+#ifdef __cplusplus
+}
+#endif
+#endif

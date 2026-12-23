@@ -1,0 +1,9 @@
+rule access(level: i32): i32 {
+    if level == 1 {
+        return 1
+    }
+    if level == 0 {
+        return 0
+    }
+    return 2
+}

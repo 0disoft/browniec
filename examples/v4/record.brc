@@ -1,0 +1,11 @@
+layout Item {
+    kind: u8
+    price: u16le
+}
+rule record(packet: bytes): i32 {
+    if packet.len != size[Item] {
+        fail InvalidLength
+    }
+    item := read[Item](packet, 0)
+    return i32(item.price)
+}
