@@ -1,0 +1,49 @@
+{
+  "schema": "fairyc.host-library/v1",
+  "profile": "brownie-abi5",
+  "sources": [
+    "host.c",
+    "reference_clock.c",
+    "runtime.c"
+  ],
+  "headers": [
+    "bridge.inc",
+    "brownie.h",
+    "brownie_compile_session.h",
+    "brownie_engine_v1.h",
+    "brownie_preview.h",
+    "brownie_scalar_entry.h",
+    "brownie_v3.h",
+    "brownie_v4.h",
+    "brownie_v5.h",
+    "cell_codec.h",
+    "compile_metrics.inc",
+    "composition.inc",
+    "engine.inc",
+    "fc5.h",
+    "lanes.h",
+    "platform.h",
+    "route.inc",
+    "shadow.inc",
+    "telemetry.inc"
+  ],
+  "imports": [
+    "bc5_add",
+    "bc5_bounded_word",
+    "bc5_cell_from_words",
+    "bc5_cell_high",
+    "bc5_cell_low",
+    "bc5_div",
+    "bc5_expired",
+    "bc5_extend",
+    "bc5_lane16",
+    "bc5_lane32",
+    "bc5_mul",
+    "bc5_rem",
+    "bc5_stopped",
+    "bc5_sub",
+    "bc5_width",
+    "fy_std_text_scan_utf8_v0",
+    "fy_std_text_utf8_valid_v0"
+  ]
+}
