@@ -133,6 +133,8 @@ if __name__ == "__main__":
         parser = argparse.ArgumentParser()
         parser.add_argument("--candidate", type=Path)
         candidate = parser.parse_args().candidate
+        if candidate is None and (ROOT / "build/abi5-dev").is_symlink():
+            candidate = (ROOT / "build/abi5-dev/sdk").resolve(strict=True)
         if candidate and json.loads((candidate / "web/build.json").read_bytes()).get("language") == 24:
             sys.path.insert(0, str(ROOT / "tools"))
             from abi5.fc24.integrated import verify_contract

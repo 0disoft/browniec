@@ -2,7 +2,10 @@
 
 ## Linux AMD64
 
-Linux and Windows AMD64 use [Fairy C v3.30.0](https://github.com/0disoft/fairyc/releases/tag/v3.30.0),
+For current Linux ABI 5 development use the [v4.38.0 profile](../../tools/abi5/fc24/README.md).
+The following setup applies to the historical root and legacy builds.
+
+Legacy Linux and Windows AMD64 builds use [Fairy C v3.30.0](https://github.com/0disoft/fairyc/releases/tag/v3.30.0),
 revision `2359bd86574a09bbcdf7eb06ede4ccc4f3b08fbf`. The platform entries
 in `toolchain.json` pin each archive and compiler executable separately.
 Brownie manifests select language 21, standard library 2.0.0 and runtime

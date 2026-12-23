@@ -212,4 +212,9 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.fairyc24 and (not args.candidate or args.reference):
         parser.error("--fairyc24 requires --candidate and excludes --reference")
-    build(args.reference, args.candidate, fairyc24=args.fairyc24)
+    from abi5 import bundle
+
+    if args.candidate is None and bundle.development_enabled():
+        print(bundle.rebuild_development() / ("reference" if args.reference else "native"))
+    else:
+        build(args.reference, args.candidate, fairyc24=args.fairyc24)

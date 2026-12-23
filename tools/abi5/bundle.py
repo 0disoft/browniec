@@ -56,7 +56,30 @@ def run(*args):
     return proc.stdout
 
 
+DEV = ROOT / "build/abi5-dev"
+
+
+def development_enabled():
+    return DEV.is_symlink() or DEV.exists()
+
+
+def rebuild_development():
+    """Publish all three development views through a single SDK pointer."""
+    root = DEV.resolve(strict=True)
+    with exclusive(root):
+        work = Path(tempfile.mkdtemp(prefix="rebuild-", dir=root))
+        sdk = work / "bundle"
+        build(sdk, root / "kit")
+        describe(sdk)
+        link = work / "current"
+        link.symlink_to(sdk)
+        link.replace(root / "sdk")
+        return sdk
+
+
 def build(folder, kit=None):
+    if kit is None and development_enabled():
+        kit = DEV / "kit"
     if kit is not None:
         from .fc24.integrated import build as build24
 

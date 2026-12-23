@@ -25,7 +25,7 @@ We aim to keep the runtime small and ship only the artifacts each target needs. 
 
 These instructions follow `HEAD`. For the published code, use tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) and its own documentation.
 
-The current development line is the Linux AMD64 **Brownie C 3.70.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. It is built with the pinned Linux Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** toolchain (`toolchain.json`).
+The current development line is the Linux AMD64 **Brownie C 3.70.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. Linux ABI 5 development uses [Fairy C v4.38.0 and language 24](tools/abi5/fc24/README.md) in configured workspaces. The historical root toolchain remains separate.
 
 - **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker range policies support `i32`, `i64` and `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust supports multi-plan ticks. Trace intermediate differences, review replay suites and probe a new session before switching.
@@ -96,7 +96,7 @@ sdk="$prefix/native"
 "$sdk/bin/brownie" limits --json
 ```
 
-To build from source and update the development link, use the pinned Fairy C `v3.30.0` toolchain under `build/toolchain`.
+With the [ABI 5 development profile](tools/abi5/fc24/README.md) enabled, the following build refreshes native, reference and web together. Without this profile the existing language 21 workflow remains available.
 
 ```sh
 python3 -B tools/build-abi5.py

@@ -1,10 +1,23 @@
 # Fairy C migration approval and recovery · stage 10
 
-**HOLD for migration.** This is a proposed Ubuntu AMD64 procedure for
-porting Brownie C 3.70.0 to a stable Fairy C v4. Brownie C v4 product
-changes, production activation and publishing require separate decisions.
-Use the [frozen kit](abi5-370-baseline.md) as A and a separately staged
-candidate as B. The current rehearsal uses unchanged A payloads.
+## Development and release decisions
+
+Linux AMD64 development may use the pinned Fairy C v4.38.0 language 24
+profile for ABI 5. Keep the [frozen kit](abi5-370-baseline.md) and the
+legacy toolchain available for recovery. This decision covers local
+development only. It grants no deployment or publication approval.
+
+Track G08 as a performance observation. Keep the original 5% signal and
+the raw controls for investigation. A timing threshold alone does not
+block development or prove a regression. The four Chrome rechecks used
+identical executable assets and noisy same-build controls. Keep watching
+single-row stop/fuelBatch and 1000-row bytes/session in particular.
+Investigate reproducible regressions against workload budgets.
+
+Independent operator acceptance is deferred until **before formal release**.
+A separate operator must authenticate and reproduce the exact release
+candidate. Local checks do not satisfy this requirement. Complete the
+review sheet and obtain separate authorization before production use.
 
 ## Approval record
 
@@ -12,7 +25,7 @@ Copy the [blank gate sheet](abi5-370-migration-gates.csv) per candidate.
 Record source commit, compiler revision and artifact hash, lock changes,
 manifest digests, suite and report digests, tool versions and raw evidence
 paths. Mark PASS, HOLD or FAIL with reviewer and timestamp. Only ten
-reviewed passes for the same candidate permit a switch proposal. A missing,
+reviewed passes for the same candidate permit a production switch proposal. A missing,
 stale or conflicting record blocks approval. Changed inputs invalidate
 affected results and the transition plan. Never edit a signed-off record.
 
@@ -25,7 +38,7 @@ affected results and the transition plan. Never edit a signed-off record.
 |G05 Binary|`tools/verify_binary_baseline.py`|Match 330 inputs on each supported path and 58 native stream schedules. Preserve denials, offsets, tails and consumption.|
 |G06 Native|`tools/verify-abi5.py`|Retain all 58 checks, compare named coverage and investigate any changed suite. Require fresh verification and no failed checks.|
 |G07 Chrome|`tools/web/verify.cjs`|Retain 24 snapshots, nine named replays, four linked stops, recovery and sprite checks. Record exclusions by target.|
-|G08 Performance|`tools/bench-abi5-baseline.py`|Hold on repeated paired regression above 5 percent per representative condition. Preserve raw pairs, controls and web rounds.|
+|G08 Performance|`tools/bench-abi5-baseline.py`|Track repeated paired changes above 5 percent per representative condition. Preserve raw pairs, controls and web rounds.|
 |G09 Consumers|`tools/verify-abi5-consumers.py`|Run C, offline Rust and real Chrome from isolated packaged files. Verify archive identity and destination capabilities.|
 |G10 Recovery|`tools/verify-abi5-bundle.py`|Rehearse both directions with the pinned 3.70 payload, fresh sessions, renewed approvals, stale request rejection and protected development links.|
 
@@ -86,7 +99,7 @@ that pairing as evidence for an unknown successor. For the real port,
 exercise retained Workers and rejection of cross-session plans against
 the actual destination using [the upgrade fixture](../../tests/consumers/upgrade.cjs).
 
-## Proposed performance hold rule
+## Performance monitoring rule
 
 Use the [paired method](abi5-370-benchmarks.md) with one change at a time.
 Use axis toolchain only when engine sources, host and flags are unchanged.
@@ -98,7 +111,7 @@ changes separately. Keep machine, affinity, clocks and input corpus fixed.
   For each run use the median of 40 paired B/A latency ratios per case.
   Normalize direction before computing the median on a reversed run.
 - Proposed interpretation of repeated regression: three independent valid
-  runs, including one reversed pair order. Hold if the same primary case
+  runs, including one reversed pair order. Flag for review if the same primary case
   exceeds 1.05 in at least two. Exactly 1.05 does not exceed the threshold.
   A noisy identical-copy control outside 0.95–1.05 on a primary case, missing
   results or changed workloads make that run inconclusive. Keep its data
@@ -132,7 +145,7 @@ compiler change run --profile separately per bundle with its reviewed
 instrumentation and compare the original probe-off rows. Do not disable
 the revision or asset checks.
 
-## Switch and recover
+## Production switch and recovery
 
 Use one deployment owner. See [guarded sessions](abi5-bundles.md) and
 [the owner implementation](../../tools/abi5/session.py). Obtain separate

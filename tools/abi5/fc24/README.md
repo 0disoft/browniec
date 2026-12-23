@@ -1,8 +1,8 @@
 # Linux AMD64 language 24 migration profile
 
-This opt-in port builds Brownie 3.70.0, ABI 5, Engine 1, Rule 3 and Fuel 4.
+This development profile builds Brownie 3.70.0, ABI 5, Engine 1, Rule 3 and Fuel 4.
 The output is a development candidate. It has no deployment approval.
-Keep the existing toolchain.json, build/sdk5, build/web5 and old bundles intact.
+Keep the existing root toolchain.json and archived bundles intact.
 
 Use the published [Fairy C v4.38.0](https://github.com/0disoft/fairyc/releases/tag/v4.38.0)
 compiler from commit 9727260478b8cf284b676163b4e285edc2f6a7b2.
@@ -14,12 +14,33 @@ in the root toolchain.json, with the pinned commit available. Its working
 tree is never compiled. The build reads the runtime sources and the two
 compiler-specific bridge files from the pinned Git objects.
 
-## Native build
+## Development selection
+
+On Linux AMD64 the local build/abi5-dev link selects a directory with
+kit/bin/fairyc, kit/bin/fairyc-brownie, kit/share/brownie and an sdk link
+to a verified development bundle. Use the [bundle workflow](../../../docs/engineering/abi5-bundles.md)
+with an explicit --fairy-kit for the initial build. Verify the bundle
+and keep the previous SDK paths before changing the development links.
+Point build/sdk5, build/sdk5-reference and build/web5 to abi5-dev/sdk/native,
+abi5-dev/sdk/reference and abi5-dev/sdk/web respectively. These are local
+development links only. Leave deployment roots untouched.
+
+With this selection, python3 -B tools/build-abi5.py (including --reference)
+and python3 -B tools/web/build.py rebuild all three components together.
+They require the matching native and Emscripten build environments.
+The sdk pointer moves only after the build and contract checks succeed.
+Run bundle verification separately before using any build as a candidate.
+The bundle CLI also selects this kit unless an explicit kit is supplied.
+To recover, stop development builds, restore the three previous SDK links,
+then remove the abi5-dev selector. The historical root compiler and its
+setup receipt remain available for language 21 throughout.
+
+## Isolated native build
 
 Run from the Brownie checkout on Linux AMD64 with the reviewed GCC toolchain.
 Set FAIRYC24 to the absolute compiler path and OUT to a fresh directory.
-The regular command remains on language 21 unless explicitly selected.
-The language 24 profile requires --candidate and never switches SDK links.
+For a native-only language 24 candidate, pass both flags below. This
+explicit candidate command leaves development links untouched.
 
 ~~~sh
 python3 -B tools/build-abi5.py --candidate "$OUT" --fairyc24 "$FAIRYC24"

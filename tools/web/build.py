@@ -455,7 +455,14 @@ if __name__ == "__main__":
         help="also build and exercise a disposable VM entry counter module",
     )
     args = parser.parse_args()
-    if args.review:
+    sys.path.insert(0, str(ROOT / "tools"))
+    from abi5 import bundle
+
+    if args.candidate is None and bundle.development_enabled():
+        if args.review or args.verify_fuel:
+            parser.error("legacy review and fuel probes require a language 21 workspace")
+        print(bundle.rebuild_development() / "web")
+    elif args.review:
         with tempfile.TemporaryDirectory() as temp:
             current = stage_current(Path(temp) / "engine")
         print(json.dumps(dict(current, change=review(current, TARGET)), indent=2))

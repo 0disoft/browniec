@@ -19,7 +19,7 @@ python3 -B tools/abi5-bundle.py build "$candidate"
 python3 -B tools/abi5-bundle.py verify "$candidate"
 ```
 
-The build command runs the following individual builders. Use either the
+In a configured [language 24 workspace](../../tools/abi5/fc24/README.md), the bundle command selects the development kit automatically. For the legacy language 21 workflow use either the
 wrapper or these commands. Keep .build for the staged engine checks.
 
 ```sh

@@ -46,7 +46,7 @@ def emit(folder, kit):
     graph = read(PROFILE / "fairy.lock")
     del graph["native"]
     (engine / "fairy.lock").write_text(json.dumps(graph, indent=2) + "\n")
-    host = engine / "host"
+    host = work / "native/engine/host"
     host_inputs = "".join(digest(f) + "  " + f.name + "\n" for f in sorted(host.iterdir()))
     require(hashlib.sha256(host_inputs.encode()).hexdigest() == PIN["hostInputs"],
             "staged host inputs changed")

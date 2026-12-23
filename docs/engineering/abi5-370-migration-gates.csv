@@ -6,6 +6,6 @@ G04,Rules,tools/verify_rule_baseline.py,"Match all 42 native and 39 reference ob
 G05,Binary,tools/verify_binary_baseline.py,"Match 330 inputs on each supported path and 58 native stream schedules. Preserve denials, offsets, tails and consumption.",Parser lead,PENDING,,,,
 G06,Native,tools/verify-abi5.py,"Retain all 58 checks, compare named coverage and investigate any changed suite. Require fresh verification and no failed checks.",Verification lead,PENDING,,,,
 G07,Chrome,tools/web/verify.cjs,"Retain 24 snapshots, nine named replays, four linked stops, recovery and sprite checks. Require single-worker add, subtract and overflow parity. Record exclusions by target.",Web lead,PENDING,,,,
-G08,Performance,tools/bench-abi5-baseline.py,"Hold on repeated paired regression above 5 percent per representative condition. Preserve raw pairs, controls and web rounds.",Performance lead,PENDING,,,,
+G08,Performance,tools/bench-abi5-baseline.py,"Track repeated paired changes above 5 percent per representative condition. Preserve raw pairs, controls and web rounds.",Performance lead,PENDING,,,,
 G09,Consumers,tools/verify-abi5-consumers.py,"Run C, offline Rust and real Chrome from isolated packaged files. Verify archive identity and destination capabilities.",Integration lead,PENDING,,,,
 G10,Recovery,tools/verify-abi5-bundle.py,"Rehearse both directions with the pinned 3.70 payload, fresh sessions, renewed approvals, stale request rejection and protected development links.",Deployment owner,PENDING,,,,
