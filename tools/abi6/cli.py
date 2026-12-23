@@ -17,6 +17,22 @@ def fields(t,keys):
 Range=struct("Range",*fields(L,"field minimum maximum"))
 Config=struct("Config",*fields(U,"size abi fuel target features wire input_bytes count decision allow deny reserved"),
               ("ranges",Range*8))
+Length=struct("Length",*fields(U,"width order unit_bytes includes_prefix minimum maximum"))
+class Framed(Config):
+    _fields_=[("prefix",Length),("field",Length),("field_offset",U),("padding",U)]
+
+def length(params):
+    fmt,unit,mode,minimum,maximum=params
+    match=re.fullmatch(r"u(8|16|32|64)(le|be)",fmt)
+    if not match or mode not in ("includes","excludes"):
+        raise ValueError("expected unsigned width and byte order, unit bytes, includes/excludes and bounds")
+    unit,minimum,maximum=map(int,(unit,minimum,maximum))
+    if not (1<=unit<=1048576 and 0<=minimum<=maximum<=1048576):
+        raise ValueError("invalid length domain")
+    descriptor=Length(int(match[1])//8,1 if match[2]=="le" else 2,unit,mode=="includes",minimum,maximum)
+    return descriptor,dict(format=fmt,unit_bytes=unit,includes_prefix=mode=="includes",
+                           minimum=minimum,maximum=maximum)
+
 Proof=struct("Proof",("digest",C.c_char*64),("rule",C.c_char*65),("output",C.c_uint8),
              ("count",C.c_uint8),("types",C.c_uint8*8),*fields(L,"frame_fuel session_bytes"))
 limits="generation frame_fuel total_fuel memory frames feeds deadline_ms".split()
@@ -47,18 +63,35 @@ def number(text):
     return int(text)
 
 def config(args):
-    wire=["cells","fixed","u32le"].index(args.wire)+1
+    wire=["cells","fixed","u32le","span"].index(args.wire)+1
     if not 0<=args.size<=1048576 or len(args.range)>8:
         raise ValueError("invalid bound")
     allow,deny=args.decision or (0,0)
     if args.decision and not (0<allow<2**32 and 0<deny<2**32):
         raise ValueError("invalid reason")
-    flags=1+2*bool(args.decision)+4*(wire==3)
-    c=Config(C.sizeof(Config),6,5,1,flags,wire,args.size,len(args.range),bool(args.decision),allow,deny)
+    flags=1+2*bool(args.decision)+4*(wire==3)+8*(wire==4)
+    cls=Framed if wire==4 else Config
+    c=cls(C.sizeof(cls),6,5,1,flags,wire,args.size,len(args.range),bool(args.decision),allow,deny)
     ranges=[]
     for i,(field,lo,hi) in enumerate(args.range):
         c.ranges[i]=Range(number(field),number(lo),number(hi))
         ranges.append(dict(field=int(field),minimum=lo,maximum=hi))
+    if wire==4:
+        if not args.prefix or args.range:
+            raise ValueError("span requires --prefix and rejects scalar ranges")
+        c.prefix,header=length([*args.prefix,args.size])
+        child=None
+        if args.field:
+            offset=int(args.field[0])
+            if not 0<=offset<=args.size:
+                raise ValueError("field offset outside body")
+            c.field_offset=offset
+            c.field,child=length(args.field[1:])
+            child["offset"]=offset
+        return c,dict(wire="span",prefix=header,field=child,input_bytes=args.size,ranges=[],
+                      decision=dict(allow=allow,deny=deny) if args.decision else None)
+    if args.prefix or args.field:
+        raise ValueError("length descriptors require --wire span")
     return c,dict(wire=args.wire,input_bytes=args.size,ranges=ranges,
                   decision=dict(allow=allow,deny=deny) if args.decision else None)
 
@@ -75,7 +108,7 @@ def emit(args,src,c,contract,proof):
     (directory/"rule.brc").write_bytes(src)
     write(directory/"project.json",dict(schema="brownie.project/5",**project))
     write(directory/"deployment.json",dep)
-    print(json.dumps(dict(migration="review" if c.decision or c.wire==3 else "automatic",deployment=dep)))
+    print(json.dumps(dict(migration="review" if c.decision or c.wire>=3 else "automatic",deployment=dep)))
 
 def run(args,image,proof):
     g=json.loads(args.approval.read_bytes())
@@ -96,6 +129,8 @@ def run(args,image,proof):
                 raise ValueError("expected exactly one u32le frame")
             out,e=Output(),Event()
             status=api.step(session,a.generation,raw,len(raw),1,ref(out),ref(e))
+            if args.wire=="span" and status==0 and e.consumed!=len(raw):
+                raise ValueError("expected exactly one span frame")
             result=None
             if e.produced:
                 tag=json.loads((SDK/"tags.json").read_text())[out.tag-1]
@@ -127,13 +162,15 @@ def run(args,image,proof):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--version",action="version",version="Brownie C 4.0.0 ABI 6 Fuel 5")
+    parser.add_argument("--version",action="version",version="Brownie C 4.1.0 ABI 6 Fuel 5")
     cmds=parser.add_subparsers(required=True,dest="cmd")
     for op in ("migrate","run"):
         sub=cmds.add_parser(op)
         sub.add_argument("source",type=Path)
-        sub.add_argument("--wire",choices=["cells","fixed","u32le"],required=True)
+        sub.add_argument("--wire",choices=["cells","fixed","u32le","span"],required=True)
         sub.add_argument("--size",type=int,required=True)
+        sub.add_argument("--prefix",nargs=4,metavar=("FORMAT","UNIT_BYTES","INCLUSION","MIN"))
+        sub.add_argument("--field",nargs=6,metavar=("OFFSET","FORMAT","UNIT_BYTES","INCLUSION","MIN","MAX"))
         sub.add_argument("--range",nargs=3,action="append",default=[])
         sub.add_argument("--decision",nargs=2,type=int)
         if op=="migrate":

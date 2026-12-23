@@ -27,5 +27,39 @@ fn main() {
     }
     image.revoke(u64::MAX).unwrap();
     assert!(plan.open(&mut buf).is_err());
+    let length = brownie6::Length {
+        width: 2,
+        order: 2,
+        unit_bytes: 1,
+        includes_prefix: 0,
+        minimum: 3,
+        maximum: 30,
+    };
+    let frame = Image::compile_frame(
+        include_bytes!("../../examples/v4/frame.brc"),
+        length,
+        None,
+        None,
+    )
+    .unwrap();
+    let proof = frame.inspect().unwrap();
+    let grant = Approval::new(
+        proof.digest,
+        1,
+        proof.frame_fuel,
+        proof.frame_fuel,
+        proof.session_bytes,
+        1,
+        2,
+        3000,
+    );
+    let plan = frame.approve(&grant).unwrap();
+    let mut buf = vec![0; proof.session_bytes.div_ceil(8) as usize];
+    let mut session = plan.open(&mut buf).unwrap();
+    assert_eq!(session.step(&[0], false, true).1.progress, 1);
+    assert_eq!(
+        session.step(&[3, 1, 1, 0], true, true).2,
+        Some(Outcome::Value(2))
+    );
     println!("PASS Rust decision roundtrip and generation");
 }

@@ -7,6 +7,7 @@ extern unsigned char *SHA256(const unsigned char *, size_t, unsigned char *);
 struct bc6_image {
     bc5_image *engine;
     bc6_contract contract;
+    bc6_frame frame;
     bc6_proof proof;
     pthread_mutex_t gate;
     _Atomic size_t refs;
@@ -40,21 +41,31 @@ static void release_plan(bc6_plan *p) {
         free(p);
     }
 }
-static size_t prefix(const bc6_contract *c) { return c->wire==B6_U32LE ? 4 : 0; }
-static uint64_t overhead(const bc6_contract *c) {
-    return 2 + c->decision + (prefix(c)!=0); /* finish, publish/diagnose, resolve, length */
+#include "frame.inc"
+
+static size_t prefix(const bc6_image *im) {
+    return im->contract.wire==B6_U32LE ? 4 : im->frame.prefix.width;
+}
+static uint64_t overhead(const bc6_image *im) {
+    return 2 + im->contract.decision + (prefix(im)!=0) + (im->frame.field.width!=0);
 }
 static void ranges(const bc6_contract *c,bc5_range *r) {
     for (size_t i=0;i<c->range_count;i++)
         r[i]=(bc5_range){c->ranges[i].field,c->ranges[i].minimum,c->ranges[i].maximum};
 }
 static uint32_t compile6(const uint8_t *src,size_t n,const bc6_contract *cfg,bc6_image **out) {
-    if (!out || !cfg || cfg->size!=sizeof *cfg) return B6_ARGUMENT;
+    if (!out || !cfg || (cfg->size!=sizeof *cfg && cfg->size!=sizeof(bc6_frame_contract))) return B6_ARGUMENT;
     *out=NULL;
     bc6_contract c=*cfg;
+    bc6_frame frame={0};
+    if (c.wire==B6_SPAN) {
+        if (c.size!=sizeof(bc6_frame_contract)) return B6_ARGUMENT;
+        frame=((const bc6_frame_contract *)cfg)->frame;
+        if (!valid_frame(&frame,c.input_bytes)) return B6_ARGUMENT;
+    } else if (c.size!=sizeof c) return B6_ARGUMENT;
     if (c.abi!=6 || c.fuel_version!=5 || c.target!=BC6_LINUX_AMD64 ||
-        c.features!= (1u | (c.decision?2u:0u) | (c.wire==B6_U32LE?4u:0u)) ||
-        c.wire<B6_CELLS || c.wire>B6_U32LE || c.reserved || c.decision>1)
+        c.features!= (1u | (c.decision?2u:0u) | (c.wire==B6_U32LE?4u:c.wire==B6_SPAN?BC6_SPAN_FEATURE:0u)) ||
+        c.wire<B6_CELLS || c.wire>B6_SPAN || c.reserved || c.decision>1)
         return B6_UNSUPPORTED;
     if (c.input_bytes>BC5_INPUT_MAX || c.range_count>8 ||
         (c.wire!=B6_CELLS && (!c.input_bytes || c.range_count)) ||
@@ -82,23 +93,30 @@ static uint32_t compile6(const uint8_t *src,size_t n,const bc6_contract *cfg,bc6
     rc=B6_LIMIT;
     if (!cost || cost>BC5_FUEL_MAX) goto fail;
     im->contract=c;
+    im->frame=frame;
     bc6_proof *p=&im->proof;
     memcpy(p->rule,d.rule,sizeof p->rule);
     p->count=d.count;
     p->output=d.output;
     for (size_t i=0;i<d.count;i++) p->types[i]=d.fields[i].type;
-    p->frame_fuel=cost+overhead(&c);
-    size_t fixed=sizeof(bc6_session)+prefix(&c)+c.input_bytes;
+    p->frame_fuel=cost+overhead(im);
+    size_t fixed=sizeof(bc6_session)+prefix(im)+c.input_bytes;
     if (im->engine->scratch.words>(SIZE_MAX-fixed)/8) goto fail;
     p->session_bytes=fixed+im->engine->scratch.words*8;
     /* Fixed Linux LE encoding. No padding or caller addresses in the key. */
     _Static_assert(sizeof(bc6_contract)==240,"contract encoding");
-    unsigned char key[64+sizeof c+16], hash[32];
+    _Static_assert(sizeof(bc6_frame)==56,"frame encoding");
+    unsigned char key[64+sizeof c+16+sizeof frame], hash[32];
     memcpy(key,d.digest,64);
     memcpy(key+64,&c,sizeof c);
     memcpy(key+64+sizeof c,&p->frame_fuel,8);
     memcpy(key+72+sizeof c,&p->session_bytes,8);
-    if (!SHA256(key,sizeof key,hash)) goto fail;
+    size_t length=sizeof key-sizeof frame;
+    if (c.wire==B6_SPAN) {
+        memcpy(key+length,&frame,sizeof frame);
+        length+=sizeof frame;
+    }
+    if (!SHA256(key,length,hash)) goto fail;
     const char *hex="0123456789abcdef";
     for (size_t i=0;i<32;i++) {
         p->digest[2*i]=hex[hash[i]>>4];
@@ -123,13 +141,13 @@ static uint32_t approve6(bc6_image *im,const bc6_approval *grant,bc6_plan **out)
     const bc6_proof *p=&im->proof;
     if (a.abi!=6 || !a.generation || memcmp(a.digest,p->digest,64)) return B6_DENIED;
     if (a.memory<p->session_bytes || a.frame_fuel<p->frame_fuel ||
-        !a.frames || a.frames>BC5_BATCH_MAX || (c->wire!=B6_U32LE && a.frames!=1) ||
+        !a.frames || a.frames>BC5_BATCH_MAX || (!prefix(im) && a.frames!=1) ||
         a.total_fuel/a.frames<p->frame_fuel || a.feeds<a.frames ||
         !a.deadline_ms || a.deadline_ms>BC5_MS_MAX) return B6_LIMIT;
     bc6_plan *plan=calloc(1,sizeof *plan);
     if (!plan) return B6_LIMIT;
     bc5_approval inner={.generation=a.generation,
-        .limits={p->frame_fuel-overhead(c),a.deadline_ms,c->input_bytes}};
+        .limits={p->frame_fuel-overhead(im),a.deadline_ms,c->input_bytes}};
     memcpy(inner.digest,im->engine->desc.digest,64);
     bc5_range r[8];
     ranges(c,r);
@@ -185,17 +203,22 @@ static uint32_t revoke6(bc6_image *im,uint64_t generation) {
 static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_event *e) {
     bc6_plan *p=s->plan;
     const bc6_contract *c=&p->image->contract;
-    const size_t head=prefix(c);
+    const size_t head=prefix(p->image);
     uint8_t *buf=(uint8_t *)(s->storage+p->image->engine->scratch.words);
     size_t target=head ? (s->filled<head?head:s->width+head) : c->input_bytes;
-    if (n>(uint64_t)(BC5_INPUT_MAX+4)*BC5_BATCH_MAX) return B6_LIMIT;
+    size_t max_header=c->wire==B6_SPAN?8:4;
+    if (n>(BC5_INPUT_MAX+max_header)*BC5_BATCH_MAX) return B6_LIMIT;
     if (!head && n>target-s->filled) {
         e->required=target; e->available=s->filled+n;
         e->relative_offset=target; e->absolute_offset=s->bytes+target;
         e->guest=B6_INVALID;
         return B6_INPUT;
     }
-    for (;;) {
+    if (c->wire==B6_SPAN) {
+        uint32_t status=read_frame(s,buf,in,n,final,e);
+        if (status || e->progress==B6_NEED_INPUT) return status;
+        target=head+s->width;
+    } else for (;;) {
         size_t take=target-s->filled;
         if (take>n-e->consumed) take=n-e->consumed;
         if (take) memcpy(buf+s->filled,in+e->consumed,take);

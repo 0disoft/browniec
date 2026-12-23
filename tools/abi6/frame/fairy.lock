@@ -1,0 +1,26 @@
+{
+  "native": {
+    "x86_64-linux-gnu/host-release": "378eee62e5a78922da835084aa58d48847485705c592b3971a63c0cca2445675"
+  },
+  "schema": "fairyc.lock/v2",
+  "packageInstanceAlgorithm": "fairyc.package-instance/v1",
+  "sourceDigestAlgorithm": "fairyc.package-source/v1",
+  "language": "fairyc-language/24",
+  "root": "fypi1-sha256-01845ea9ecdcba37da6e8d5194a3619f80526782b37a8ed8b687c8cfdebd5c33",
+  "packages": [
+    {
+      "id": "fypi1-sha256-01845ea9ecdcba37da6e8d5194a3619f80526782b37a8ed8b687c8cfdebd5c33",
+      "role": "root",
+      "packageUid": "browniec.frames",
+      "sourceKind": "local",
+      "localPath": ".",
+      "sdkIdentity": "",
+      "runtimeAbi": "",
+      "sourceIdentity": "fysrc1-sha256-ba7ccddb8effce77d9a26f034e4f13cb8e24cf50c3e4746a60a6facef1c0f446",
+      "sourceDigest": "fysrc1-sha256-ba7ccddb8effce77d9a26f034e4f13cb8e24cf50c3e4746a60a6facef1c0f446",
+      "version": "4.1.0",
+      "features": []
+    }
+  ],
+  "dependencies": []
+}

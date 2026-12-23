@@ -31,14 +31,24 @@ def build():
     shutil.copyfile(HERE / "lib.rs",out / "lib.rs")
     shutil.copyfile(HERE / "cli.py",out / "bin/brownie")
     (out / "bin/brownie").chmod(0o755)
+    compiler=ROOT/"build/abi5-dev/kit/bin/fairyc"
+    if digest(compiler)!=PIN["linuxAmd64"]:
+        raise ValueError("expected the pinned Fairy C 4.38 compiler")
+    frame=out/"lib/libbc6frame.so"
+    with tempfile.TemporaryDirectory() as temp:
+        stage=Path(temp)/"frame"
+        shutil.copytree(HERE/"frame",stage,ignore=shutil.ignore_patterns("build"))
+        subprocess.run([compiler,"build-lib","--host-library","--release","--locked",
+                        "--output","build/libbc6frame.so"],cwd=stage,check=True)
+        shutil.copyfile(stage/"build/libbc6frame.so",frame)
     lib = out / "lib/libbrownie.so.6"
     subprocess.run(["gcc", "-std=gnu11", "-D_GNU_SOURCE", "-O2", "-fPIC", "-shared",
                     "-pthread", "-ffunction-sections", "-fdata-sections",
                     "-Wl,--gc-sections,-z,defs,-soname,libbrownie.so.6,--version-script=" + str(HERE/"exports.map"),
                     "-I", out/"include", "-I", host, HERE/"session.c", host/"reference_clock.c",
-                    host/"runtime.c", obj, "-l:libcrypto.so.3", "-o", lib], check=True)
+                    host/"runtime.c", obj, "-L", out/"lib", "-lbc6frame", "-Wl,-rpath,$ORIGIN", "-l:libcrypto.so.3", "-o", lib], check=True)
     (out/"lib/libbrownie.so").symlink_to(lib.name)
-    (out/"receipt.json").write_text(json.dumps(dict(version="4.0.0", abi=6, fuel=5,
+    (out/"receipt.json").write_text(json.dumps(dict(version="4.1.0", frame=digest(frame), abi=6, fuel=5,
         compilerRevision=PIN["revision"], engine=digest(obj), library=digest(lib)),indent=2)+"\n")
     link = out/"current"
     link.symlink_to(out)

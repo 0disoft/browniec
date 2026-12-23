@@ -23,6 +23,9 @@ def consumers(sdk,tmp):
     run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/"session.c",
         "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/"c")
     print(run(tmp/"c"))
+    run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/"frames.c",
+        "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/"frames")
+    print(run(tmp/"frames"))
     old=ROOT/"build/sdk5"
     run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include","-I",old/"include",
         TEST/"parallel.c",lib/"libbrownie.so.6",old/"lib/libbrownie.so.5",
@@ -46,6 +49,7 @@ def exchange(sdk,tmp):
         validators[path.name.split(".")[0]]=Draft202012Validator(schema)
     assert len(validators)==5
     for case,wire,cap,payload,want in [
+        ("frame","span",30,"00060101011101aa",dict(tag="value",bits="191")),
         ("record","fixed",3,"010203",dict(tag="value",bits="770")),
         ("record","u32le",3,"03000000010203",dict(tag="value",bits="770")),
         ("access","cells",8,"00"*8,dict(tag="deny",reason=12)),
@@ -54,6 +58,8 @@ def exchange(sdk,tmp):
         src=ROOT/"examples/v4"/(case+".brc")
         target=tmp/(wire+want["tag"])
         params=[src,"--wire",wire,"--size",str(cap)]
+        if wire=="span":
+            params.extend(["--prefix","u16be","1","excludes","3","--field","4","u8le","1","excludes","0","6"])
         if case=="access":
             params.extend(["--decision","11","12"])
         report=json.loads(run(cli,"migrate",*params,"--output",target))
@@ -84,6 +90,17 @@ def exchange(sdk,tmp):
         validators["evidence"].validate(read(evidence))
         assert read(evidence)["run_sha256"]==hashlib.sha256(text.encode()).hexdigest()
         assert int(result["fuel_used"])<=int(grant["frame_fuel"])
+        if wire=="span":
+            assert dep["features"]==9
+            assert not validators["deployment"].is_valid({**dep,"features":5})
+            for raw,offset in [("00","1"),("0000","0"),("001f","0"),("00060101011102aa","8")]:
+                bad=json.loads(run(*command[:-1],raw,fail=True))
+                validators["run"].validate(bad)
+                assert bad["status"]==10 and bad["result"] is None and bad["absolute_offset"]==offset
+            run(*command[:-1],payload+payload,fail=True)
+            changed=command.copy()
+            changed[changed.index("u16be")]="u16le"
+            assert not run(*changed,fail=True)
         if wire=="u32le":
             bad=json.loads(run(*command[:-1],payload[:-2],fail=True))
             validators["run"].validate(bad)

@@ -148,7 +148,7 @@ struct Api {
     abi: u32,
     features: u32,
     fuel: u32,
-    compile: unsafe extern "C" fn(*const u8, usize, &Contract, *mut Handle) -> u32,
+    compile: unsafe extern "C" fn(*const u8, usize, *const Contract, *mut Handle) -> u32,
     inspect: unsafe extern "C" fn(Handle, *mut Proof) -> u32,
     approve: unsafe extern "C" fn(Handle, &Approval, *mut Handle) -> u32,
     open: unsafe extern "C" fn(Handle, Handle, usize, *mut Handle) -> u32,
@@ -170,6 +170,24 @@ fn check(status: u32) -> Result<(), u32> {
         Err(status)
     }
 }
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Length {
+    pub width: u32,
+    pub order: u32,
+    pub unit_bytes: u32,
+    pub includes_prefix: u32,
+    pub minimum: u32,
+    pub maximum: u32,
+}
+#[repr(C)]
+struct FrameContract {
+    base: Contract,
+    prefix: Length,
+    field: Length,
+    offset: u32,
+    reserved: u32,
+}
 pub struct Image(Api, Handle);
 pub struct Plan<'a>(&'a Image, Handle, u64);
 pub struct Session<'a> {
@@ -180,6 +198,32 @@ pub struct Session<'a> {
 }
 impl Image {
     pub fn compile(src: &[u8], cfg: &Contract) -> Result<Self, u32> {
+        Self::from_contract(src, cfg)
+    }
+    pub fn compile_frame(
+        src: &[u8],
+        prefix: Length,
+        field: Option<(u32, Length)>,
+        reasons: Option<(u32, u32)>,
+    ) -> Result<Self, u32> {
+        let mut base = Contract::new(Wire::Fixed, prefix.maximum, reasons, &[])?;
+        base.size = size_of::<FrameContract>() as u32;
+        base.wire = 4;
+        base.features |= 8;
+        if field.is_some_and(|(_, l)| l.width == 0) {
+            return Err(1);
+        }
+        let (offset, field) = field.unwrap_or_default();
+        let frame = FrameContract {
+            base,
+            prefix,
+            field,
+            offset,
+            reserved: 0,
+        };
+        Self::from_contract(src, (&raw const frame).cast())
+    }
+    fn from_contract(src: &[u8], cfg: *const Contract) -> Result<Self, u32> {
         let mut api = MaybeUninit::uninit();
         let mut h = null_mut();
         unsafe {

@@ -1,0 +1,3 @@
+rule frame(body: bytes): i32 {
+    return sum(i32, body)
+}

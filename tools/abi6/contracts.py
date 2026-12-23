@@ -25,9 +25,16 @@ def schemas():
                     decision={"oneOf":[{"type":"null"},record(allow=REASON,deny=REASON)]},
                     ranges={"type":"array","maxItems":8,"items":record(
                         field={"type":"integer","minimum":0,"maximum":7},minimum=U64,maximum=U64)})
-    project = dict(source_sha256=HASH, contract=config,
+    bound = dict(type="integer",minimum=0,maximum=1048576)
+    length = dict(format={"enum":[f"u{bits}{order}" for bits in (8,16,32,64) for order in ("le","be")]},
+                  unit_bytes={**bound,"minimum":1},includes_prefix={"type":"boolean"},
+                  minimum=bound,maximum=bound)
+    span = record(wire={"const":"span"},input_bytes={**bound,"minimum":1},
+                  ranges={"const":[]}, decision=config["properties"]["decision"],
+                  prefix=record(**length),field={"oneOf":[{"type":"null"},record(**length,offset=bound)]})
+    project = dict(source_sha256=HASH, contract={"oneOf":[config,span]},
                    inputs={"type":"array","maxItems":8,"items":{"type":"integer"}})
-    deployment = dict(**project, target={"const":"linux-amd64"}, features={"enum":[1,3,5,7]},
+    deployment = dict(**project, target={"const":"linux-amd64"}, features={"enum":[1,3,5,7,9,11]},
                       abi={"const":6}, language={"const":24}, fuel={"const":5}, digest=HASH,
                       rule={"type":"string"}, output={"type":"integer"}, frame_fuel=U64, session_bytes=U64)
     approval = dict(digest=HASH,generation=U64,frame_fuel=U64,total_fuel=U64,memory=U64,
@@ -45,6 +52,10 @@ def schemas():
                               ('evidence',1,dict(digest=HASH,library=HASH,input_sha256=HASH,run_sha256=HASH))]:
         spec=record(schema={"const":f"brownie.{name}/{rev}"},**fields)
         spec["$schema"]="https://json-schema.org/draft/2020-12/schema"
+        if name=="deployment":
+            spec["if"]={"properties":{"contract":{"properties":{"wire":{"const":"span"}}}}}
+            spec["then"]={"properties":{"features":{"enum":[9,11]}}}
+            spec["else"]={"properties":{"features":{"enum":[1,3,5,7]}}}
         if name=="run":
             spec["oneOf"]=[{"properties":props} for props in [
                 dict(progress={"const":"complete"},status={"const":0},guest={"const":"return"},
@@ -68,4 +79,8 @@ def generate(out):
         for s in TAGS)+";\nexport type Event = {generation: bigint; fuelUsed: bigint | null} & (\n"
         "  {progress:'complete'; produced:1; result:Outcome} |\n"
         "  {progress:'need_input'|'need_output'|'halted'; produced:0; result:null});\n")
+    with (out/"brownie.d.ts").open("a") as ts:
+        ts.write("export type Length = {format: `u${8|16|32|64}${'le'|'be'}`; unit_bytes: number; "
+                 "includes_prefix: boolean; minimum: number; maximum: number};\n"
+                 "export type Span = {wire:'span'; prefix:Length; field:(Length & {offset:number}) | null};\n")
     (out/"tags.json").write_text(json.dumps(TAGS)+"\n")

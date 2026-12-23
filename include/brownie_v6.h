@@ -8,11 +8,15 @@ extern "C" {
 #define BC6_ABI 6u
 #define BC6_FUEL 5u
 #define BC6_LINUX_AMD64 1u
-#define BC6_FEATURES 7u
+#define BC6_SPAN_FEATURE 8u
+#define BC6_FEATURES 15u
 #define BC6_UNKNOWN UINT64_MAX
 enum bc6_status { B6_OK, B6_ARGUMENT, B6_UNSUPPORTED, B6_COMPILE, B6_UNPROVEN,
     B6_LIMIT, B6_DENIED, B6_STALE, B6_BUSY, B6_STOPPED, B6_INPUT, B6_DEADLINE, B6_CANCELLED };
-enum bc6_wire { B6_CELLS=1, B6_FIXED, B6_U32LE };
+enum bc6_wire { B6_CELLS=1, B6_FIXED, B6_U32LE, B6_SPAN };
+enum bc6_order { B6_LE=1, B6_BE };
+enum bc6_frame_error { B6_LENGTH_ARITHMETIC=1, B6_BELOW_MIN, B6_ABOVE_MAX,
+    B6_PARENT_END, B6_TRAILING, B6_TRUNCATED };
 enum bc6_progress { B6_READY, B6_NEED_INPUT, B6_NEED_OUTPUT, B6_COMPLETE, B6_HALTED };
 enum bc6_guest { B6_NONE, B6_RETURN, B6_FAIL, B6_TRAP, B6_INVALID };
 #include "brownie_v6_tags.h"
@@ -25,6 +29,18 @@ typedef struct {
     uint32_t decision, allow_reason, deny_reason, reserved;
     bc6_range ranges[8];
 } bc6_contract;
+/* For wire B6_SPAN pass &contract.base with size=sizeof(bc6_frame_contract).
+   Lengths count units of unit_bytes. Bounds are inclusive payload bytes.
+   An all-zero field selects an opaque body. Otherwise the trailing region
+   begins with its own length at field_offset bytes into the body. */
+typedef struct {
+    uint32_t width, order, unit_bytes, includes_prefix, minimum, maximum;
+} bc6_length;
+typedef struct {
+    bc6_length prefix, field;
+    uint32_t field_offset, reserved;
+} bc6_frame;
+typedef struct { bc6_contract base; bc6_frame frame; } bc6_frame_contract;
 typedef struct {
     char digest[64], rule[65];
     uint8_t output, count, types[8];
