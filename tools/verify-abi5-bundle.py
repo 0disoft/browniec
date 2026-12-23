@@ -100,6 +100,7 @@ def transitions(candidate, previous, deployment, root):
     reports = [compare(previous, candidate), compare(candidate, previous)]
     host = Host(deployment)
     last = bundle.current(deployment)
+    observations = []
     accepted = set()
     paths = set()
     try:
@@ -203,6 +204,14 @@ def transitions(candidate, previous, deployment, root):
             assert libraries == {
                 str(deployment / last["path"] / "native/lib/libbrownie.so.5")
             }
+            library_hash = bundle.digest(Path(next(iter(libraries))))
+            assert library_hash == bundle.read(target / "native/receipt.json")["librarySha256"]
+            assert last["sha256"] == plan["target"]
+            observations.append({
+                "generation": last["generation"], "action": plan["action"],
+                "manifest": last["sha256"], "path": last["path"],
+                "library": library_hash, "report": report["sha256"],
+            })
             seq = (i + 1) * 10
             rejected(lambda seq=seq: host.request(seq - 1, {"r0": {"x": 2147483647}}))
             result = host.request(seq, {"r0": {"x": i}})
@@ -219,6 +228,7 @@ def transitions(candidate, previous, deployment, root):
         "PASS 100 isolated session switches, stale race, rejected evidence, failed approval, late reply, cancellation and rollback",
         flush=True,
     )
+    return {"forward": reports[0], "reverse": reports[1], "sessions": observations}
 
 
 def upgrade_workers(candidate, deployment, root, prior, sha):
@@ -522,7 +532,7 @@ def rehearse(candidate, previous, root, *, upgrade=False):
         flush=True,
     )
 
-    transitions(candidate, previous, deployment, root)
+    evidence = transitions(candidate, previous, deployment, root)
     fresh = link.resolve(strict=True)
 
     # Model a build with consistent packaging hashes but a Worker that fails at startup.
@@ -542,12 +552,15 @@ def rehearse(candidate, previous, root, *, upgrade=False):
     rejected(activate)
     assert link.resolve() == fresh
     print("PASS failed Chrome invalidates approval and preserves current")
+    return {"schema": "brownie.rehearsal/1", "previous": old_hash, "candidate": sha,
+            "restored": restored["sha256"], **evidence}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--evidence", type=Path, help="save both replay reports and 100 session identities")
     group = parser.add_mutually_exclusive_group()
     group.add_argument(
         "--upgrade-from-360",
@@ -573,6 +586,8 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("bundle rehearsals require Python assertions")
+    if args.evidence and (args.upgrade or args.evidence.exists()):
+        parser.error("--evidence requires the full switch test and a new output path")
     if args.upgrade and not args.previous:
         parser.error("upgrade requires --previous")
     candidate = args.candidate.resolve(strict=True)
@@ -582,8 +597,12 @@ def main():
     ]
     before = [os.readlink(p) if p.is_symlink() else None for p in links]
     with tempfile.TemporaryDirectory() as tmp:
-        rehearse(candidate, previous, Path(tmp), upgrade=args.upgrade)
+        evidence = rehearse(candidate, previous, Path(tmp), upgrade=args.upgrade)
     assert before == [os.readlink(p) if p.is_symlink() else None for p in links]
+    if args.evidence:
+        with args.evidence.open("x") as stream:
+            json.dump(evidence, stream, indent=2)
+            stream.write("\n")
 
 
 if __name__ == "__main__":

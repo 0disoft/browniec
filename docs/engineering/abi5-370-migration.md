@@ -205,3 +205,22 @@ The intentionally invalid policy in the negative test can log a session
 approval failure. Require a successful exit and all four rehearsal checks.
 A recovery drill does not authorize use of the automatic test approvals
 in a live deployment.
+
+## Language 24 candidate rehearsal evidence
+
+Use the integrated --fairy-kit build described in abi5-bundles.md.
+Keep the installation and the verified candidate intact. For a full
+session rehearsal, compare both manifest hashes with the approved inputs
+and provide a new output file outside both trees.
+
+~~~sh
+python3 -B tools/verify-abi5-bundle.py "$CANDIDATE" --previous "$BASELINE" \
+    --evidence "$RESULTS/recovery.json"
+~~~
+
+The optional evidence file records both replay reports, the previous,
+candidate and restored manifest hashes, and the actual loaded library hash
+and path for every generation. It is written only after all checks pass,
+including the deliberate startup failure and preservation of SDK links.
+These are local observations. Review the operator's identity and independent
+reproduction separately. Never use an unauthenticated report as approval.
