@@ -15,6 +15,9 @@ def main():
         command = commands.add_parser(name)
         if name in ("build", "verify", "activate"):
             command.add_argument("candidate", type=Path)
+        if name == "build":
+            command.add_argument("--fairy-kit", type=Path,
+                                 help="build the language 24 bundle with the pinned v4.38 Linux kit")
         if name in ("activate", "rollback", "status"):
             command.add_argument("--root", type=Path, required=True)
         if name in ("activate", "rollback"):
@@ -22,7 +25,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.action == "build":
-            result = bundle.build(args.candidate.resolve())
+            result = bundle.build(args.candidate.resolve(), args.fairy_kit)
         elif args.action == "verify":
             result = bundle.verify(args.candidate.resolve(strict=True))
         elif args.action == "status":

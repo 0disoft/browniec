@@ -56,7 +56,11 @@ def run(*args):
     return proc.stdout
 
 
-def build(folder):
+def build(folder, kit=None):
+    if kit is not None:
+        from .fc24.integrated import build as build24
+
+        return build24(folder, kit.resolve(strict=True))
     folder.mkdir(parents=True)
     for flags in ([], ["--reference"]):
         print(
@@ -116,6 +120,8 @@ def fingerprint():
         TOOLS / "web/worker-example.mjs",
         *sorted((TOOLS / "abi5/spec").glob("*.json")),
         TOOLS / "build-abi5.py",
+        *(p for p in sorted((TOOLS / "abi5/fc24").rglob("*"))
+          if p.is_file() and p.suffix in (".py", ".json", ".fy", ".lock", ".toml", ".h", ".c")),
         TOOLS / "web/cells.c",
         TOOLS / "web/scalar.c",
         TOOLS / "web/scalar-session.js",
@@ -191,7 +197,13 @@ def describe(folder):
                 f"stale SDK example: {name}",
             )
     web = read(folder / "web/build.json")
-    target = read(TOOLS / "web/target.json")
+    if web.get("language") == 24:
+        from .fc24.integrated import PIN
+
+        target = dict(fairyRevision=PIN["revision"], engineSHA256=PIN["engineSHA256"])
+        require("verificationOnly" not in web, "verification-only package")
+    else:
+        target = read(TOOLS / "web/target.json")
     require(
         web["brownie"] == native["version"]
         and web["nativeSHA256"] == native["librarySha256"]
@@ -331,6 +343,10 @@ def verify(folder):
                     line.startswith("PASS ") for line in output.splitlines()
                 )
                 require(results[name]["passed_checks"], f"empty check: {name}")
+        if info["receipts"]["native"]["compilerRevision"] == read(TOOLS / "abi5/fc24/toolchain.json")["revision"]:
+            from .fc24.integrated import check, PIN
+
+            check(folder / "web/build.json", PIN["webManifest"])
         print("Checking unpacked consumers", file=sys.stderr, flush=True)
         external = run(
             "/usr/bin/python3", "-B", TOOLS / "verify-abi5-consumers.py", folder

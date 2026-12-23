@@ -132,4 +132,12 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         parser = argparse.ArgumentParser()
         parser.add_argument("--candidate", type=Path)
-        verify(Path(tmp), parser.parse_args().candidate)
+        candidate = parser.parse_args().candidate
+        if candidate and json.loads((candidate / "web/build.json").read_bytes()).get("language") == 24:
+            sys.path.insert(0, str(ROOT / "tools"))
+            from abi5.fc24.integrated import verify_contract
+
+            verify_contract(candidate)
+            print("PASS matched language 24 engines, native and reference objects and WebAssembly")
+        else:
+            verify(Path(tmp), candidate)

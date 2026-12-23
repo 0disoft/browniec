@@ -317,3 +317,35 @@ A separate decision to restore the compatible row policy creates a new
 Worker with its own approved generation. The retained candidate still
 defers the second call with five total Fuel. See the
 [3.60 handoff](abi5-360-handoff.md) for scope, timings and limitations.
+
+## Fairy 4.38 Linux migration candidate
+
+Use the isolated language 24 path with the exact Linux consumer kit from
+the reviewed 4.38 tag. The kit supplies the published compiler plus the
+matching reference and web adapter, its two reviewed web descriptors
+and support files. The public compiler archive alone lacks that adapter.
+Use the Emscripten version from the review and the existing ABI 5 Linux
+prerequisites. Keep the matching Fairy Git objects available. Use a new
+absolute directory, never a live SDK or an installed release.
+
+~~~sh
+set -eo pipefail
+python3 -B tools/abi5-bundle.py build "$CANDIDATE" --fairy-kit "$KIT"
+python3 -B tools/verify-abi5-fc24.py "$CANDIDATE"
+python3 -B tools/abi5-bundle.py verify "$CANDIDATE"
+sha256sum "$CANDIDATE/bundle.json"
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
+  -C "$CANDIDATE" -cf - native web | gzip -n > "$ARCHIVE"
+python3 -B tools/verify-abi5-consumers.py "$ARCHIVE" --report "$SAMPLES"
+~~~
+
+The native build checks the full host release lock. The adapter checks a
+separate, pinned serialization of the same source graph without the native
+release entry. Both source trees must match the reviewed engine digest.
+The reference SDK is linked from the new reference object and the same
+host inputs. Both Wasm modules are rebuilt. The verification-only P0
+assembly is not a deployment candidate. The integrated verifier checks
+the pinned host, reference and web artifacts, then records fresh SDK,
+Chrome, parity and unpacked consumer results. Keep the full staged tree
+for rehearsal. The two-part archive is for consumers only. A successful
+build or rehearsal does not establish independent operator acceptance.
