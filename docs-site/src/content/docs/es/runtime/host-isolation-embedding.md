@@ -15,6 +15,10 @@ El SDK de reglas para Linux AMD64 empaqueta el compilador Fairy C, el verificado
 - **Contadores de ejecución opcionales (`BC5_EXT_TELEMETRY`).** Activa `bc5_telemetry_v1` por plan o etapa de pipeline para contabilizar resultados y Fuel total de eventos de VM completados sin registrar valores de entrada ni de salida. Cuando está desactivado, no realiza bloqueo de contadores.
 - **SDK de Linux anteriores.** `ABI 4` (`2.5.0`) y `ABI 3` (`1.59.0`) siguen disponibles bajo prefijos separados para reversión y despliegues existentes.
 
+## SDK en desarrollo aislado: Brownie C 4.1.0 (`ABI 6`)
+
+`build/sdk6` exporta únicamente `bc_get_api_v6` (`libbrownie.so.6` y `libbc6frame.so`) junto con la CLI `./brownie4` (`migrate`, `run`, `--version`). Enlaza una copia privada del motor escalar Fairy C `v4.38.0` (`fairyc-language/24`), exige prueba `Fuel 5` en cada ruta, ejecuta una sola regla por unidad con memoria de sesión alineada propiedad del llamador y añade límites explícitos `span` y `field` opcional (wire 4). Consulta `docs/embedding/abi6.md` en el repositorio.
+
 ## CLI heredada `browniec` y ABI de C revisión 2
 
 - **Proyectos y E/S.** `check/run --project FILE` admite `16` fuentes por defecto y `32` con `--project-32` dentro del presupuesto de `4,096` bytes. Las reglas de bytes aceptan un archivo o stdin; una ejecución configurada puede publicar la salida autorizada por su política.

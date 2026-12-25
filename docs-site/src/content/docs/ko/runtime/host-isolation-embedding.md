@@ -15,6 +15,10 @@ Linux AMD64 규칙 SDK는 Fairy C 컴파일러, 구조 검증기, 제한된 VM�
 - **선택형 실행 카운터 (`BC5_EXT_TELEMETRY`).** `bc5_telemetry_v1`을 플랜이나 파이프라인 단계별로 활성화해 입출력 값은 기록하지 않고 결과 분류와 완료된 VM Fuel 합계를 집계합니다. 비활성 상태에서는 카운터 잠금을 사용하지 않습니다.
 - **이전 Linux SDK.** 롤백과 기존 배포본을 위해 `ABI 4`(`2.5.0`)와 `ABI 3`(`1.59.0`) SDK를 별도 경로에 유지할 수 있습니다.
 
+## 격리된 개발용 SDK: Brownie C 4.1.0 (`ABI 6`)
+
+`build/sdk6`는 `libbrownie.so.6`과 `libbc6frame.so`에서 `bc_get_api_v6`만 내보내며 `./brownie4` CLI(`migrate`, `run`, `--version`)를 제공합니다. Fairy C `v4.38.0` (`fairyc-language/24`) 스칼라 엔진의 별도 사본을 링크하고 모든 경로의 `Fuel 5` 증명을 요구하며, 호출자 소유 정렬 세션 메모리로 단일 규칙을 실행하고 명시적 `span`·선택형 `field` 프레이밍 경계(wire 4)를 지원합니다. 자세한 계약은 저장소의 `docs/embedding/abi6.md`를 참고하세요.
+
 ## 레거시 `browniec` CLI와 C ABI 리비전 2
 
 - **프로젝트와 입출력.** `check/run --project FILE`은 `4,096`바이트 소스 예산 내에서 기본 `16`개, `--project-32` 지정 시 최대 `32`개 소스를 받습니다. 바이트 규칙은 파일이나 표준 입력을 읽고, 설정을 사용하는 실행은 정책이 허용하는 출력을 게시합니다.

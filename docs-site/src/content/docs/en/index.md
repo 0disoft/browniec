@@ -5,7 +5,7 @@ description: An embedded rule and byte-transformation language with a bounded VM
 
 Brownie C is a small **embedded rule and byte-transformation language and bounded VM** implemented in Fairy C.
 
-The **3.70.0 development SDK (ABI 5)** uses `./brownie` on Linux AMD64. The public tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) has its own CLI and documentation.
+The retained **3.70.0 development SDK (ABI 5)** uses `./brownie` on Linux AMD64, and the isolated **4.1.0 development SDK (ABI 6, Fuel 5)** uses `./brownie4` (`build/sdk6`). The latest public tag is [v3.50.0](https://github.com/0disoft/browniec/tree/v3.50.0); earlier tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) predates ABI 5.
 
 > **Warning**: Do not use Brownie C for critical projects before `v7.7.0`. Once `v7.0.0` is released, all prior releases and downstream dependencies will be removed.
 

@@ -4,6 +4,7 @@
 
 Brownie C (`.brc`) से आप छूट की गणना या बाइनरी रिकॉर्ड की जाँच जैसे नियम अपने ऐप में जोड़ सकते हैं। Fairy C में लिखी गई बाइटकोड वर्चुअल मशीन हर प्रोग्राम को चलाने से पहले उसकी जाँच करती है।
 
+[4.1.0 विकासाधीन SDK (ABI 6)](docs/embedding/abi6.md) ·
 [3.70.0 SDK गाइड (ABI 5)](docs/embedding/abi5.md) ·
 [स्थानीय बंडल की जाँच और रोलबैक](docs/engineering/abi5-bundles.md) ·
 [भाषा गाइड](tools/abi5/spec/language.md) ·
@@ -21,13 +22,24 @@ Brownie C (`.brc`) से आप छूट की गणना या बाइ�
 
 हमारा लक्ष्य रनटाइम को छोटा रखना और हर प्लेटफ़ॉर्म के लिए केवल ज़रूरी बिल्ड फ़ाइलें वितरित करना है। जाँच के नतीजे बताए गए प्लेटफ़ॉर्म और मामलों तक सीमित हैं। अपने ऐप में आकार और विलंब मापें।
 
-## विकासाधीन SDK · Brownie C 3.70.0 (ABI 5)
+## विकासाधीन SDK · Brownie C 4.1.0 (ABI 6)
 
-यह गाइड `HEAD` पर आधारित है। प्रकाशित संस्करण के लिए टैग [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) के दस्तावेज़ देखें।
+Linux AMD64 पर अलग **[Brownie C 4.1.0 विकासाधीन SDK (`ABI 6`, `Fuel 5`)](docs/embedding/abi6.md)** `build/sdk6` (`libbrownie.so.6`, `libbc6frame.so`) और `./brownie4` CLI (`migrate`, `run`, `--version`) से `bc_get_api_v6` निर्यात करता है। यह समीक्षित Fairy C `4.38.0` (`fairyc-language/24`) स्केलर इंजन की निजी प्रति लिंक करता है, हर पथ पर प्रमाण माँगता है और स्पष्ट `span` व वैकल्पिक `field` सीमाएँ (`examples/v4/frame.brc`) जोड़ता है। मौजूदा ABI 5 प्रोग्राम और `./brownie` अलग बने रहते हैं।
 
-वर्तमान विकास लाइन Linux AMD64 के लिए **Brownie C 3.70.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** है, जो C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करती है। इसे Linux पर पिन किए गए Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** टूलचेन (`toolchain.json`) से बिल्ड किया जाता है।
+```sh
+source build/abi5-dev/env.sh
+python3 -B tools/abi6/build.py
+/usr/bin/python3 -B tools/abi6/verify.py
+./brownie4 --version
+```
 
-- **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker में सीमा की नीति `i32`, `i64` और `u64` पर लागू होती है।
+## संरक्षित विकास आधार · Brownie C 3.70.0 (ABI 5)
+
+यह गाइड `HEAD` पर आधारित है। नवीनतम प्रकाशित टैग **[`v3.50.0`](https://github.com/0disoft/browniec/tree/v3.50.0)** ([नोट्स](docs/ops/releases/v3.50.0.md)) है; पुराना टैग [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) ABI 5 से पहले का है।
+
+संरक्षित Linux AMD64 **Brownie C 3.70.0 नियम SDK (`ABI 5`, `brownie.fuel/4`)** C और Rust बाइंडिंग के साथ `./brownie` और `libbrownie.so.5` प्रदान करता है। कॉन्फ़िगर किए गए ABI 5 विकास वर्कस्पेस [Fairy C v4.38.0 और language 24](tools/abi5/fc24/README.md) का उपयोग करते हैं; अलग ऐतिहासिक रूट `toolchain.json` लॉक `v3.30.0` (`language 21`) पर रहता है।
+
+- **[Worker सीमा नीतियाँ](docs/engineering/abi5-web.md#wide-endpoints)** — Worker में सीमा की नीति `i32`, `i64` और `u64` पर लागू होती है।
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust में एक टिक के भीतर कई प्लान चल सकते हैं। बीच के परिणामों में अंतर खोजें, रीप्ले के मामलों की समीक्षा करें और बदलाव से पहले नए सत्र की जाँच करें।
 - **[3.46](docs/engineering/abi5-tick-workspace.md)** — परीक्षण में p95 को 10% घटाने का लक्ष्य पूरा नहीं हुआ। मूल VM को बनाए रखा गया।
 - **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — मंज़ूरी से पहले संगतता जाँचें। बैच में इनपुट का क्रम बना रहता है और `u64` मान इस्तेमाल किए जा सकते हैं।
@@ -68,7 +80,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### त्वरित शुरुआत (ABI 5 / Linux AMD64)
 
-`build/toolchain` में पिन किए गए Fairy C `v3.30.0` टूलचेन के साथ:
+स्थानीय `3.70.0` संग्रह और `3.60.0` पर वापसी के लिए [हैंडऑफ़ गाइड](docs/engineering/abi5-370-handoff.md) देखें। [ABI 5 विकास प्रोफ़ाइल](tools/abi5/fc24/README.md) सक्रिय होने पर नीचे दिया बिल्ड नेटिव, संदर्भ और वेब को एक साथ तैयार करता है; इसके बिना `language 21` (`toolchain.json`, `v3.30.0`) उपलब्ध रहता है।
 
 ```sh
 python3 -B tools/build-abi5.py
@@ -187,7 +199,7 @@ C प्रोग्राम में Brownie C जोड़ने के ल�
 | --- | --- | --- |
 | `core` | सोर्स कंपाइलर और सीमित VM CLI | सक्रिय प्रयोगात्मक उपसमुच्चय (`i32`/`i64`/`u8`/`u32`/`usize`/`bool`, ऐरे, सादे struct, स्लाइस, `?`, `--project`, `eval-i32`) |
 | `restricted` | आइसोलेटेड वर्कर + ब्रोकर | स्केलर नियम, सिंगल-फ़ाइल और कॉन्फ़िगर किए गए प्रोजेक्ट्स के लिए Windows AppContainer/Job वर्कर; बाइट इनपुट व प्रोजेक्ट्स के लिए Linux वर्कर रूट |
-| `embed` | C ABI के माध्यम से नेटिव होस्ट एम्बेडिंग | Windows और Linux पर संशोधन 2 C SDK पैकेज ([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); Linux AMD64 के लिए ABI 3/4/5 SDK |
+| `embed` | C ABI के माध्यम से नेटिव होस्ट एम्बेडिंग | Windows और Linux पर संशोधन 2 C SDK पैकेज ([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); Linux AMD64 के लिए ABI 3/4/5/6 SDK |
 
 सामान्य CLI रन केवल **विश्वसनीय स्थानीय सोर्स** के लिए हैं; अविश्वसनीय कोड के लिए OS-आइसोलेटेड वर्कर (`--isolated`) आवश्यक है। VM जाँच पास होना किसी नियम की व्यावसायिक सत्यता या बाहरी होस्ट एडॉप्टर की सुरक्षा को प्रमाणित नहीं करता।
 
@@ -195,7 +207,7 @@ C प्रोग्राम में Brownie C जोड़ने के ल�
 
 | विषय | दस्तावेज़ |
 | --- | --- |
-| वर्तमान 3.70.0 SDK और भाषा | [ABI 5 गाइड](docs/embedding/abi5.md) · [भाषा गाइड](tools/abi5/spec/language.md) · [व्याकरण](tools/abi5/grammar.ebnf) · [v3 उदाहरण](examples/v3) |
+| वर्तमान विकासाधीन SDK और भाषा | [4.1.0 ABI 6 गाइड](docs/embedding/abi6.md) · [v4 उदाहरण](examples/v4) · [3.70.0 ABI 5 गाइड](docs/embedding/abi5.md) · [भाषा गाइड](tools/abi5/spec/language.md) · [व्याकरण](tools/abi5/grammar.ebnf) · [v3 उदाहरण](examples/v3) |
 | पिछले SDK | [ABI 4 गाइड](docs/embedding/abi4.md) · [ABI 3 गाइड](docs/embedding/abi3.md) |
 | दस्तावेज़ साइट (EN) | [docs-site](docs-site/src/content/docs/en/index.md) · [v3.50.0 नोट्स](docs/ops/releases/v3.50.0.md) · [v0.39.0 (लेगेसी)](docs/ops/releases/v0.39.0.md) |
 | आर्किटेक्चर और ट्रस्ट सीमाएँ | [ARCHITECTURE.md](ARCHITECTURE.md) · [उत्पाद विनिर्देश](docs/product/02-spec.md) · [डिज़ाइन बेसलाइन](docs/design-baseline.md) |

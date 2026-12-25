@@ -9,7 +9,7 @@ Brownie C는 바로 이런 용도를 위해 **기능을 의도적으로 좁히�
 
 ## 최신 규칙 SDK와 레거시 CLI
 
-최신 **Brownie C 3.70.0 (`ABI 5`)** Linux AMD64 규칙 SDK(`./brownie`, `libbrownie.so.5`)는 컴파일러·검증기·제한된 VM을 C·Rust 바인딩으로 제공하며 v3 규칙 문법, 패킹 레이아웃, 네이티브 파이프라인, 재개 가능 스트림, 스냅샷 라우트를 지원합니다. 최신 라인은 [첫 v3 규칙 실행](../../v3/first-rule/)에서 시작할 수 있습니다.
+유지 중인 **Brownie C 3.70.0 (`ABI 5`)** Linux AMD64 규칙 SDK(`./brownie`, `libbrownie.so.5`)는 컴파일러·검증기·제한된 VM을 C·Rust 바인딩으로 제공하며 v3 규칙 문법, 패킹 레이아웃, 네이티브 파이프라인, 재개 가능 스트림, 스냅샷 라우트를 지원합니다. 격리된 **4.1.0 (`ABI 6`, `Fuel 5`)** 개발용 SDK(`./brownie4`, `build/sdk6`)는 모든 경로의 증명과 명시적 `span`·`field` 프레이밍 경계를 추가합니다. ABI 5 시작은 [첫 v3 규칙 실행](../../v3/first-rule/)을 참고하세요.
 
 레거시 `browniec` (`0.73`) CLI는 단일 `.brc` 파일(최대 `4,096` UTF-8 바이트)과 프로젝트(기본 `16`개, `--project-32` 지정 시 `32`개), Windows AppContainer/Job 격리, Linux seccomp 단일 소스 바이트 워커, C ABI 리비전 2 SDK 패키지를 계속 지원합니다.
 

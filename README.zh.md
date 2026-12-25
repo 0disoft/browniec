@@ -4,6 +4,7 @@
 
 Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制记录等规则。用 Fairy C 编写的字节码虚拟机会在执行前对程序进行静态检查。
 
+[4.1.0 开发版 SDK（ABI 6）](docs/embedding/abi6.md) ·
 [3.70.0 SDK 指南（ABI 5）](docs/embedding/abi5.md) ·
 [本地软件包验证与回滚](docs/engineering/abi5-bundles.md) ·
 [语言指南](tools/abi5/spec/language.md) ·
@@ -21,13 +22,24 @@ Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制�
 
 我们的目标是保持运行时精简，每个目标平台只分发必要的构建产物。验证结果仅适用于列出的平台和用例。请在实际应用中测量体积和延迟。
 
-## 开发版 SDK · Brownie C 3.70.0 (ABI 5)
+## 开发版 SDK · Brownie C 4.1.0 (ABI 6)
 
-本指南以 `HEAD` 为准。使用已发布的版本时，请查阅标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 下的文档。
+Linux AMD64 上的隔离 **[Brownie C 4.1.0 开发版 SDK（`ABI 6`，`Fuel 5`）](docs/embedding/abi6.md)** 通过 `build/sdk6`（`libbrownie.so.6`、`libbc6frame.so`）与 `./brownie4` CLI（`migrate`、`run`、`--version`）导出 `bc_get_api_v6`。它链接一份经审核的 Fairy C `4.38.0`（`fairyc-language/24`）标量引擎副本，要求每条执行路径都有证明，并增加了显式的 `span` 与可选 `field` 帧边界（`examples/v4/frame.brc`）。现有 ABI 5 程序与 `./brownie` 保持独立。
 
-当前开发主线是面向 Linux AMD64 的 **Brownie C 3.70.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）**，通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。使用锁定的 Linux Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** 工具链（`toolchain.json`）构建。
+```sh
+source build/abi5-dev/env.sh
+python3 -B tools/abi6/build.py
+/usr/bin/python3 -B tools/abi6/verify.py
+./brownie4 --version
+```
 
-- **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker 的范围策略适用于 `i32`、`i64` 和 `u64`。
+## 保留的开发基线 · Brownie C 3.70.0 (ABI 5)
+
+本指南以 `HEAD` 为准。最新公开 Git 标签为 **[`v3.50.0`](https://github.com/0disoft/browniec/tree/v3.50.0)**（[发布说明](docs/ops/releases/v3.50.0.md)）；较早的标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 早于 ABI 5。
+
+保留的 Linux AMD64 **Brownie C 3.70.0 规则 SDK（`ABI 5`，`brownie.fuel/4`）** 通过 `./brownie`、`libbrownie.so.5` 以及 C 和 Rust 绑定提供。已配置的 ABI 5 开发工作区使用 [Fairy C v4.38.0 与 language 24](tools/abi5/fc24/README.md)；独立的历史根锁文件 `toolchain.json` 仍保持 `v3.30.0`（`language 21`）。
+
+- **[Worker 范围策略](docs/engineering/abi5-web.md#wide-endpoints)** — Worker 的范围策略适用于 `i32`、`i64` 和 `u64`。
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust 支持在同一 tick 内执行多个计划。可追踪中间结果的差异，审核回放用例集，并在切换前测试新会话。
 - **[3.46](docs/engineering/abi5-tick-workspace.md)** — 优化试验未达到 p95 延迟降低 10% 的目标，因此保留原有虚拟机。
 - **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — 审批前可检查目标平台兼容性。批处理保留输入顺序并支持 `u64` 值。
@@ -68,7 +80,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### 快速开始（ABI 5 / Linux AMD64）
 
-在 `build/toolchain` 中准备好锁定的 Fairy C `v3.30.0` 工具链后运行：
+关于本地 `3.70.0` 归档包与回滚到 `3.60.0`，请参阅[交接指南](docs/engineering/abi5-370-handoff.md)。启用 [ABI 5 开发配置](tools/abi5/fc24/README.md)后，以下命令会一并构建原生、参考与网页目标；未启用时仍可使用 `language 21`（`toolchain.json`，`v3.30.0`）。
 
 ```sh
 python3 -B tools/build-abi5.py
@@ -187,7 +199,7 @@ fn i32 evaluate(i32 order_total) {
 | --- | --- | --- |
 | `core` | 源码编译器与有界 VM CLI | 实验子集已启用（`i32`/`i64`/`u8`/`u32`/`usize`/`bool`、数组、普通结构体、切片、`?`、`--project`、`eval-i32`） |
 | `restricted` | 隔离工作进程 + 代理 | Windows AppContainer/Job 工作进程（支持标量规则、单文件与配置项目）；Linux 工作进程路由（支持字节输入与配置项目） |
-| `embed` | 基于 C ABI 的原生宿主嵌入 | Windows 与 Linux 第 2 版 C SDK 包（[Windows](docs/embedding/windows-c-sdk.md)、[Linux](docs/embedding/linux-c-sdk.md)）；Linux AMD64 ABI 3/4/5 SDK |
+| `embed` | 基于 C ABI 的原生宿主嵌入 | Windows 与 Linux 第 2 版 C SDK 包（[Windows](docs/embedding/windows-c-sdk.md)、[Linux](docs/embedding/linux-c-sdk.md)）；Linux AMD64 ABI 3/4/5/6 SDK |
 
 常规 CLI 命令仅适用于**可信本地源码**；不可信源码必须通过系统隔离工作进程（`--isolated`）运行。通过 VM 检查并不代表规则业务逻辑正确，也不保证外部宿主适配器的安全性。
 
@@ -195,7 +207,7 @@ fn i32 evaluate(i32 order_total) {
 
 | 主题 | 文档 |
 | --- | --- |
-| 当前 3.70.0 SDK 与语言 | [ABI 5 指南](docs/embedding/abi5.md) · [语言指南](tools/abi5/spec/language.md) · [语法](tools/abi5/grammar.ebnf) · [v3 示例](examples/v3) |
+| 当前开发版 SDK 与语言 | [4.1.0 ABI 6 指南](docs/embedding/abi6.md) · [v4 示例](examples/v4) · [3.70.0 ABI 5 指南](docs/embedding/abi5.md) · [语言指南](tools/abi5/spec/language.md) · [语法](tools/abi5/grammar.ebnf) · [v3 示例](examples/v3) |
 | 旧版 SDK | [ABI 4 指南](docs/embedding/abi4.md) · [ABI 3 指南](docs/embedding/abi3.md) |
 | 文档站点 | [docs-site](docs-site/src/content/docs/zh/index.md) · [v3.50.0 说明](docs/ops/releases/v3.50.0.md) · [v0.39.0（遗留）](docs/ops/releases/v0.39.0.md) |
 | 架构与信任边界 | [ARCHITECTURE.md](ARCHITECTURE.md) · [产品规格](docs/product/02-spec.md) · [设计基线](docs/design-baseline.md) |

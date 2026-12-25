@@ -15,6 +15,10 @@ The Linux AMD64 rule SDK embeds the Fairy C compiler, structural verifier, and b
 - **Optional execution counters (`BC5_EXT_TELEMETRY`).** Enable `bc5_telemetry_v1` counters per plan or pipeline stage to track outcomes and Fuel totals for completed VM events without recording input or result values. Disabled execution performs no counter locking.
 - **Previous Linux SDKs.** `ABI 4` (`2.5.0`) and `ABI 3` (`1.59.0`) remain available under separate prefixes for rollback and existing deployments.
 
+## Isolated Development SDK: Brownie C 4.1.0 (`ABI 6`)
+
+`build/sdk6` exports only `bc_get_api_v6` (`libbrownie.so.6` and `libbc6frame.so`) with the `./brownie4` CLI (`migrate`, `run`, `--version`). It links a private copy of the Fairy C `v4.38.0` (`fairyc-language/24`) scalar engine, enforces `Fuel 5` proofs on every path, runs single-rule units with caller-owned aligned session storage, and adds explicit `span` and optional `field` framing bounds (wire 4). See `docs/embedding/abi6.md` in the repository.
+
 ## Legacy `browniec` CLI and C ABI Revision 2
 
 - **Projects and I/O.** `check/run --project FILE` accepts `16` sources by default, or `32` with `--project-32`, within the `4,096`-byte source budget. Byte rules accept a file or stdin, and configured runs can publish output under policy.

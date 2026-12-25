@@ -5,7 +5,7 @@ description: 一个使用 Fairy C 实现的嵌入式规则与字节转换语言�
 
 Brownie C 是一门小巧的<strong>嵌入式规则与字节转换语言及受限虚拟机（VM）</strong>，使用 Fairy C 实现。
 
-Linux AMD64 上的 **3.70.0 开发版 SDK（ABI 5）** 使用 `./brownie`。公开标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 有独立的命令行工具和文档。
+Linux AMD64 上保留的 **3.70.0 开发版 SDK（ABI 5）** 使用 `./brownie`，独立的 **4.1.0 开发版 SDK（ABI 6，Fuel 5）** 使用 `./brownie4`（`build/sdk6`）。最新公开标签为 [v3.50.0](https://github.com/0disoft/browniec/tree/v3.50.0)；较早的 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 早于 ABI 5。
 
 > <strong>警告</strong>：在 `v7.7.0` 发布之前，不建议将 Brownie C 用于重要项目。`v7.0.0` 发布后，之前的所有版本及其下游依赖将被移除。
 

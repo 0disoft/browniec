@@ -51,4 +51,4 @@ description: Brownie C 3.70.0(ABI 5)의 서브커맨드와 프로젝트 생성, 
 
 ## 파이프라인 스트림
 
-여러 프레임은 `./brownie pipeline chain.json --stream --input rows.bin --batch-size 64`로 실행합니다. 첫 단계의 바이트 입력이나 스칼라 셀 앞에 4바이트 리틀엔디언 길이를 붙입니다. 단계 중 가장 짧은 시간 제한이 파일 전체에 적용됩니다. 완료된 프레임마다 행 번호, 단계별 이벤트, 실패 단계(0부터 시작, 성공 시 null)를 JSON 한 줄로 출력합니다.
+여러 프레임은 `./brownie pipeline chain.json --stream --input rows.bin --batch-size 64`로 실행합니다. 첫 단계의 바이트 입력이나 스칼라 셀 앞에 4바이트 리틀엔디언 길이를 붙입니다. 단계 중 가장 짧은 시간 제한이 파일 전체에 적용됩니다. 완료된 프레임마다 행 번호, 단계별 이벤트, `failed_stage`(0부터 시작하는 실패 단계, 성공 시 `null`)를 JSON 한 줄로 출력합니다.

@@ -5,12 +5,20 @@
  */
 export const supportStatus = {
 	baseline: {
-		date: '2026-12-21',
-		commit: '11f8dc08',
+		date: '2026-12-22',
+		commit: 'b2e7fdd0',
 		version: '3.70.0',
 		abi: '5',
 		costModel: 'brownie.fuel/4',
 		fairyVersion: 'v3.30.0',
+		devFairyVersion: 'v4.38.0',
+	},
+	abi6: {
+		version: '4.1.0',
+		abi: '6',
+		costModel: 'Fuel 5',
+		date: '2026-12-24',
+		commit: 'b399e5ac',
 	},
 	abi5Limits: {
 		sourceBytes: '65536',

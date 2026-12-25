@@ -5,13 +5,13 @@ description: Verified ABI 5 (3.70.0) rule SDK limits, legacy browniec CLI caps, 
 
 Brownie C keeps strict compile and runtime boundaries on purpose so guest evaluation stays small and predictable. This page lists the limits for the current **Brownie C 3.70.0 (`ABI 5`)** rule SDK and the separate legacy `browniec` (`0.73`) CLI.
 
-> **Verified snapshot**: `2026-12-21` · commit [`11f8dc08`](https://github.com/0disoft/browniec/commit/11f8dc08)
+> **Verified snapshot**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0)
 
 > **Warning**: Do not use Brownie C for critical projects before `v7.7.0`. Once `v7.0.0` is released, all prior releases and downstream dependencies will be removed.
 
 ## Current Line: Brownie C 3.70.0 (`ABI 5`)
 
-The Linux AMD64 rule SDK ships `./brownie`, `libbrownie.so.5`, C and Rust bindings, seven JSON schema files, and the `brownie.fuel/4` cost model. It is built with the pinned Linux Fairy C `v3.30.0` toolchain (`toolchain.json`). Query live limits with `./brownie limits --json`.
+The Linux AMD64 rule SDK ships `./brownie`, `libbrownie.so.5`, C and Rust bindings, seven JSON schema files, and the `brownie.fuel/4` cost model. Configured ABI 5 development workspaces use Linux Fairy C `v4.38.0` (`fairyc-language/24`), while the separate historical root `toolchain.json` lock stays on Fairy C `v3.30.0` (`language 21`). Query live limits with `./brownie limits --json`.
 
 | Item | ABI 5 Limit |
 | --- | --- |
@@ -42,7 +42,7 @@ The root `fairy.toml` manifest, older examples (`examples/*.brc`), and `browniec
 
 ## Platform & Feature Status
 
-- **Linux AMD64**: Primary target for the `3.70.0` (`ABI 5`) rule SDK (`libbrownie.so.5`, C and Rust bindings, Fairy C `v3.30.0`). Legacy `browniec` also supports single-source byte rules under seccomp worker isolation (`--isolated`).
+- **Linux AMD64**: Primary target for the `3.70.0` (`ABI 5`) rule SDK (`libbrownie.so.5`, C and Rust bindings; `v4.38.0` in configured dev workspaces, `v3.30.0` historical root lock) and the separate isolated `4.1.0` (`ABI 6`, `Fuel 5`, commit [`b399e5ac`](https://github.com/0disoft/browniec/commit/b399e5ac)) development SDK (`./brownie4`, `libbrownie.so.6`, `libbc6frame.so`). Legacy `browniec` also supports single-source byte rules under seccomp worker isolation (`--isolated`).
 - **Windows 11 x64 (`MSVC`)**: Supported by the legacy `browniec` CLI (including AppContainer/Job `--isolated` workers) and C ABI revision 2 SDK packages.
 - **Previous Linux SDKs**: `ABI 4` (`2.5.0`) and `ABI 3` (`1.59.0`) remain documented for rollback and existing deployments.
 - **Out of scope**: JIT, GC, floating point (`f32`/`f64`), raw pointers (`ptr`), arbitrary C FFI, and guest threads.

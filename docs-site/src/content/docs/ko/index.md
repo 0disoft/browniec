@@ -5,7 +5,7 @@ description: Fairy C로 구현 중인 작고 결정적인 임베디드 규칙·�
 
 Brownie C는 프로그램 안에 끼워 넣어 **작은 규칙 계산이나 바이트 데이터 검사를 안전하게 돌리기 위해 만든 미니 언어와 VM 런타임**입니다. 언어 자체의 컴파일러·검증기·VM이 모두 Fairy C로 작성되고 있습니다.
 
-Linux AMD64용 **개발 SDK 3.70.0(ABI 5)**은 `./brownie`를 사용합니다. 공개 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)를 사용한다면 해당 태그의 CLI와 문서를 참고하세요.
+유지 중인 Linux AMD64용 **개발 SDK 3.70.0(ABI 5)**은 `./brownie`를 사용하며, 격리된 **개발 SDK 4.1.0(ABI 6, Fuel 5)**은 `./brownie4`(`build/sdk6`)를 사용합니다. 최신 공개 태그는 [v3.50.0](https://github.com/0disoft/browniec/tree/v3.50.0)이며, 이전 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)는 ABI 5 도입 이전 버전입니다.
 
 > **주의**: `v7.7.0` 버전이 나오기 전까지는 중요한 프로젝트에 사용하는 것을 권장하지 않습니다. `v7.0.0`이 릴리스되면 이전의 모든 릴리스와 하위 의존성은 제거됩니다.
 

@@ -4,6 +4,7 @@
 
 Brownie C (`.brc`) permite integrar en una aplicación reglas para calcular descuentos o validar registros binarios. Una máquina virtual de bytecode escrita en Fairy C verifica cada programa antes de ejecutarlo.
 
+[SDK en desarrollo 4.1.0 (ABI 6)](docs/embedding/abi6.md) ·
 [Guía del SDK 3.70.0 (ABI 5)](docs/embedding/abi5.md) ·
 [Paquetes locales y reversión](docs/engineering/abi5-bundles.md) ·
 [Guía del lenguaje](tools/abi5/spec/language.md) ·
@@ -21,13 +22,24 @@ El objetivo es integrar reglas de forma segura y prever su coste. La aplicación
 
 Buscamos un entorno de ejecución pequeño y paquetes que incluyan solo los archivos necesarios para cada destino. Las pruebas cubren los entornos y casos indicados. Mide el tamaño y la latencia en tu aplicación.
 
-## SDK en desarrollo · Brownie C 3.70.0 (ABI 5)
+## SDK en desarrollo · Brownie C 4.1.0 (ABI 6)
 
-Esta guía corresponde a `HEAD`. Para la versión publicada, consulta la etiqueta [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) y su documentación.
+En Linux AMD64, el **[SDK en desarrollo Brownie C 4.1.0 (`ABI 6`, `Fuel 5`)](docs/embedding/abi6.md)** aislado exporta `bc_get_api_v6` mediante `build/sdk6` (`libbrownie.so.6`, `libbc6frame.so`) y la CLI `./brownie4` (`migrate`, `run`, `--version`). Enlaza una copia privada del motor escalar Fairy C `4.38.0` (`fairyc-language/24`), exige prueba en cada ruta y añade límites explícitos `span` y `field` (`examples/v4/frame.brc`). Los programas ABI 5 y `./brownie` permanecen separados.
 
-La línea de desarrollo actual es el **SDK de reglas Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64, expuesto mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Se compila con la cadena de herramientas fijada de Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** para Linux (`toolchain.json`).
+```sh
+source build/abi5-dev/env.sh
+python3 -B tools/abi6/build.py
+/usr/bin/python3 -B tools/abi6/verify.py
+./brownie4 --version
+```
 
-- **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Las políticas de rangos del Worker admiten `i32`, `i64` y `u64`.
+## Base de desarrollo conservada · Brownie C 3.70.0 (ABI 5)
+
+Esta guía corresponde a `HEAD`. La etiqueta pública más reciente es **[`v3.50.0`](https://github.com/0disoft/browniec/tree/v3.50.0)** ([notas](docs/ops/releases/v3.50.0.md)); la etiqueta anterior [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) es anterior a la ABI 5.
+
+La línea conservada **Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)** para Linux AMD64 se expone mediante `./brownie` y `libbrownie.so.5` con enlaces para C y Rust. Los entornos configurados de desarrollo ABI 5 usan [Fairy C v4.38.0 y language 24](tools/abi5/fc24/README.md); el bloqueo histórico raíz `toolchain.json` permanece en `v3.30.0` (`language 21`).
+
+- **[Rangos de Worker](docs/engineering/abi5-web.md#wide-endpoints)** — Las políticas de rangos del Worker admiten `i32`, `i64` y `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust admite varios planes por tick. Puedes localizar diferencias intermedias, revisar conjuntos de casos y probar la nueva sesión antes del cambio.
 - **[3.46](docs/engineering/abi5-tick-workspace.md)** — La prueba no alcanzó la reducción prevista del 10 % en el p95. Se mantuvo la máquina virtual original.
 - **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — Comprueba la compatibilidad antes de aprobar. Los lotes tipados conservan el orden y admiten valores `u64`.
@@ -68,7 +80,7 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### Inicio rápido (ABI 5 / Linux AMD64)
 
-Con la cadena de herramientas fijada Fairy C `v3.30.0` en `build/toolchain`:
+Para el archivo local `3.70.0` y la reversión a `3.60.0`, consulta la [guía de traspaso](docs/engineering/abi5-370-handoff.md). Con el [perfil de desarrollo ABI 5](tools/abi5/fc24/README.md) activado se recompilan nativo, referencia y web; sin él sigue disponible `language 21` (`toolchain.json`, `v3.30.0`).
 
 ```sh
 python3 -B tools/build-abi5.py
@@ -187,7 +199,7 @@ El perfil `brownie.safe/0.3` está orientado a validación de datos de aplicaci�
 | --- | --- | --- |
 | `core` | Compilador de código fuente y CLI de VM acotada | Subconjuntos experimentales activos (`i32`/`i64`/`u8`/`u32`/`usize`/`bool`, arreglos, structs planos, slices, `?`, `--project`, `eval-i32`) |
 | `restricted` | Worker aislado + intermediario | Workers AppContainer/Job en Windows para reglas escalares, archivo único y proyectos configurados; rutas de worker en Linux para entrada de bytes y proyectos configurados |
-| `embed` | Integración en host nativo mediante ABI C | Paquetes del SDK de C revisión 2 en Windows y Linux ([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); SDK ABI 3/4/5 para Linux AMD64 |
+| `embed` | Integración en host nativo mediante ABI C | Paquetes del SDK de C revisión 2 en Windows y Linux ([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); SDK ABI 3/4/5/6 para Linux AMD64 |
 
 Las ejecuciones CLI ordinarias son solo para **código fuente local de confianza**; el código no confiable requiere un worker aislado por el sistema operativo (`--isolated`). Superar la verificación de la VM no garantiza la validez de negocio de una regla ni la seguridad de adaptadores externos del host.
 
@@ -195,7 +207,7 @@ Las ejecuciones CLI ordinarias son solo para **código fuente local de confianza
 
 | Tema | Documento |
 | --- | --- |
-| SDK 3.70.0 y lenguaje actual | [Guía ABI 5](docs/embedding/abi5.md) · [Guía del lenguaje](tools/abi5/spec/language.md) · [Gramática](tools/abi5/grammar.ebnf) · [Ejemplos v3](examples/v3) |
+| SDK en desarrollo y lenguaje actual | [Guía 4.1.0 ABI 6](docs/embedding/abi6.md) · [Ejemplos v4](examples/v4) · [Guía 3.70.0 ABI 5](docs/embedding/abi5.md) · [Guía del lenguaje](tools/abi5/spec/language.md) · [Gramática](tools/abi5/grammar.ebnf) · [Ejemplos v3](examples/v3) |
 | SDK anteriores | [Guía ABI 4](docs/embedding/abi4.md) · [Guía ABI 3](docs/embedding/abi3.md) |
 | Sitio de documentación | [docs-site](docs-site/src/content/docs/es/index.md) · [Notas v3.50.0](docs/ops/releases/v3.50.0.md) · [v0.39.0 (heredado)](docs/ops/releases/v0.39.0.md) |
 | Arquitectura y fronteras de confianza | [ARCHITECTURE.md](ARCHITECTURE.md) · [Especificación del producto](docs/product/02-spec.md) · [Línea base de diseño](docs/design-baseline.md) |

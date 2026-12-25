@@ -17,7 +17,7 @@ El lanzador `./brownie` ejecuta el host CLI de confianza para ABI 5 compilado en
 | `inspect PROJECT [--layouts]` | Inspecciona metadatos compilados o desplazamientos y tipos de layout |
 | `analyze PROJECT [--explain] [--input-bytes N] [--ranges FILE]` | Calcula cotas estáticas de Fuel y explica la ruta de costo |
 | `run PROJECT --deployment ... --policy ... --run ... --input ...` | Ejecuta una regla aprobada con un JSON escalar o payload binario |
-| `pipeline PROJECT --input ... [--require-proof]` | Ejecuta un pipeline tipado multietapa |
+| `pipeline PROJECT --input ... [--stream [--batch-size N]] [--require-proof]` | Ejecuta un pipeline tipado multietapa |
 | `stream PROJECT --deployment ... --policy ... --run ... --input ... [--batch-size N]` | Procesa filas enmarcadas en flujo con búfer acotado |
 | `diff OLD NEW` | Compara dos directorios preparados (interfaces, layouts, cotas, permisos, revisión y generaciones) |
 | `compare OLD NEW --input FILE [--require-proof]` | Ejecuta ambos despliegues aprobados sobre una entrada y muestra resultados y diferencia de Fuel |
@@ -42,7 +42,13 @@ El lanzador `./brownie` ejecuta el host CLI de confianza para ABI 5 compilado en
 ./brownie compare old.prepared new.prepared --input records.bin
 ```
 
+Usa `--corpus orders.jsonl --format jsonl` o `--corpus packets.bin --format framed` en lugar de `--input FILE`. Los paquetes enmarcados llevan un prefijo de longitud little-endian de cuatro bytes. Comprueba `corpus.same_result` tras una salida `0`. El código `3` indica un informe incompleto por entrada vacía, registros inválidos o rechazo del host. Añade `--strict-contract` a `diff` o `compare` para obtener un informe de compatibilidad separado.
+
 - Cuando falta `policy.json`, `diff` lee `policy.draft.json` solo para inspección. Una interfaz idéntica no implica layouts idénticos; revisa las diferencias de layout por separado.
-- `compare` exige `policy.json` emitido en ambos directorios, ejecuta cada plan una vez e informa `same_result` junto al delta `new - old` de Fuel. Las políticas de rango siempre requieren prueba.
+- `compare` exige `policy.json` emitido en ambos directorios; con `--input` ejecuta cada plan una vez e informa `same_result` junto al delta `new - old` de Fuel. Las políticas de rango siempre requieren prueba.
 
 Para cambio de instantáneas y contadores desde el host, consulta [Rutas, pipelines y telemetría](../routes-and-telemetry/).
+
+## Flujos de pipeline
+
+Usa `./brownie pipeline chain.json --stream --input rows.bin --batch-size 64` para múltiples marcos. Cada longitud little-endian de cuatro bytes precede al payload sin procesar o a las celdas escalares de la primera etapa. La fecha límite más corta de las etapas cubre todo el archivo. Cada marco completado produce una línea JSON con su índice, los eventos por etapa y `failed_stage` desde cero (`null` si tiene éxito).

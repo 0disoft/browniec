@@ -4,6 +4,7 @@
 
 Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은 규칙을 애플리케이션에 내장하는 언어입니다. Fairy C로 구현한 바이트코드 VM이 실행 전에 프로그램을 정적으로 검사합니다.
 
+[4.1.0 개발용 SDK (ABI 6)](docs/embedding/abi6.md) ·
 [3.70.0 SDK 가이드 (ABI 5)](docs/embedding/abi5.md) ·
 [로컬 번들 검증과 롤백](docs/engineering/abi5-bundles.md) ·
 [언어 요약 명세](tools/abi5/spec/language.md) ·
@@ -21,13 +22,24 @@ Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은
 
 런타임을 작게 유지하고 대상별로 필요한 빌드 산출물만 배포하는 것이 목표입니다. 검증 결과는 명시된 대상과 작업에 한정됩니다. 실제 크기와 지연 시간은 사용 환경에서 측정하세요.
 
-## 개발용 SDK · Brownie C 3.70.0 (ABI 5)
+## 개발용 SDK · Brownie C 4.1.0 (ABI 6)
 
-이 안내는 `HEAD` 기준입니다. 공개 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)를 사용할 때는 해당 태그의 문서를 참고하세요.
+Linux AMD64의 격리된 **[Brownie C 4.1.0 개발용 SDK(`ABI 6`, `Fuel 5`)](docs/embedding/abi6.md)**는 `build/sdk6` (`libbrownie.so.6`, `libbc6frame.so`)와 `./brownie4` CLI(`migrate`, `run`, `--version`)로 `bc_get_api_v6`만 내보냅니다. 검토된 Fairy C `4.38.0` (`fairyc-language/24`) 스칼라 엔진 사본을 링크하며 모든 경로의 증명을 요구하고, `4.1.0`에서는 명시적 `span`·선택형 `field` 프레이밍 경계(`examples/v4/frame.brc`)를 지원합니다. 기존 ABI 5 프로그램과 `./brownie`는 별도로 유지됩니다.
 
-현재 개발 라인은 Linux AMD64용 **Brownie C 3.70.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**입니다. `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공하며, 고정된 Linux Fairy C **[`v3.30.0`](https://github.com/0disoft/fairyc/releases/tag/v3.30.0)** 툴체인(`toolchain.json`)으로 빌드합니다.
+```sh
+source build/abi5-dev/env.sh
+python3 -B tools/abi6/build.py
+/usr/bin/python3 -B tools/abi6/verify.py
+./brownie4 --version
+```
 
-- **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker는 `i32`, `i64`, `u64` 범위 정책을 지원합니다.
+## 유지 중인 개발 기준선 · Brownie C 3.70.0 (ABI 5)
+
+이 안내는 `HEAD` 기준입니다. 최신 공개 Git 태그는 **[`v3.50.0`](https://github.com/0disoft/browniec/tree/v3.50.0)** ([릴리스 노트](docs/ops/releases/v3.50.0.md))이며, 이전 태그 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0)는 ABI 5 도입 이전 버전입니다.
+
+유지 중인 Linux AMD64 **Brownie C 3.70.0 규칙 SDK(`ABI 5`, `brownie.fuel/4`)**는 `./brownie` CLI와 `libbrownie.so.5`, C/Rust 바인딩을 제공합니다. 구성된 ABI 5 개발 워크스페이스는 [Fairy C v4.38.0 및 language 24](tools/abi5/fc24/README.md)를 사용하며, 별도의 레거시 루트 `toolchain.json` 잠금은 `v3.30.0` (`language 21`)을 유지합니다.
+
+- **[Worker 범위 정책](docs/engineering/abi5-web.md#wide-endpoints)** — Worker는 `i32`, `i64`, `u64` 범위 정책을 지원합니다.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust에서 여러 실행 계획을 한 틱에 처리합니다. 중간값 차이를 추적하고 재생 사례 묶음을 검토한 뒤 전환 전에 새 세션을 검사합니다.
 - **[3.46](docs/engineering/abi5-tick-workspace.md)** — 최적화 후보가 p95 단축 목표 10%에 미달해 기존 VM을 유지했습니다.
 - **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — 승인 전에 실행 대상과의 호환성을 검사합니다. 일괄 실행은 입력 순서를 보존하고 `u64` 값을 지원합니다.
@@ -80,7 +92,9 @@ rule checkout(subtotal: i64, member: bool, coupon: i64): i64 {
 
 ### 빠른 시작 (ABI 5 / Linux AMD64)
 
-`build/toolchain`에 고정된 Fairy C `v3.30.0` 툴체인이 준비된 상태에서 SDK를 빌드하고 실행합니다.
+3.70.0 로컬 소비자 아카이브(`build/v370-stage10/brownie-3.70.0.tar.gz`) 생성·검증·`3.60.0` 롤백 절차는 [핸드오프 가이드](docs/engineering/abi5-370-handoff.md)를 참고하세요.
+
+[ABI 5 개발 프로필](tools/abi5/fc24/README.md)이 활성화돼 있으면 아래 명령으로 네이티브·참조·웹 빌드를 함께 갱신합니다. 이 프로필이 없으면 기존 `language 21` (`toolchain.json` `v3.30.0`) 워크플로를 계속 사용할 수 있습니다.
 
 ```sh
 python3 -B tools/build-abi5.py
@@ -220,7 +234,7 @@ Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 
 | --- | --- | --- |
 | `core` | 소스 컴파일러 및 제한된 VM CLI | 실험적 부분집합 활성(`i32`/`i64`/`u8`/`u32`/`usize`/`bool`, 배열, 일반 구조체, 슬라이스, `?`, `--project`, `eval-i32`) |
 | `restricted` | 격리 워커 + 브로커 | 스칼라 규칙·단일 파일·구성 프로젝트를 위한 Windows AppContainer/Job 워커; 바이트 입력 및 구성 프로젝트용 Linux 워커 경로 |
-| `embed` | C ABI 기반 네이티브 호스트 임베딩 | Windows·Linux 리비전 2 C SDK 패키지([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); 최신 규칙 라인용 Linux AMD64 ABI 3/4/5 SDK |
+| `embed` | C ABI 기반 네이티브 호스트 임베딩 | Windows·Linux 리비전 2 C SDK 패키지([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); 최신 규칙 라인용 Linux AMD64 ABI 3/4/5/6 SDK |
 
 일반 CLI 실행은 **신뢰할 수 있는 로컬 소스** 전용이며, 신뢰할 수 없는 소스에는 OS 격리 워커(`--isolated`)가 필요합니다. VM 검사를 통과했다고 해서 규칙의 비즈니스 타당성이나 외부 호스트 어댑터의 안전성이 보장되지는 않습니다.
 
@@ -228,7 +242,7 @@ Linux SDK는 준비된 규칙으로 [i32 또는 i64 입력을 한 번에 최대 
 
 | 주제 | 문서 |
 | --- | --- |
-| 최신 3.70.0 SDK 및 언어 | [ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
+| 최신 개발 SDK 및 언어 | [4.1.0 ABI 6 가이드](docs/embedding/abi6.md) · [v4 예제](examples/v4) · [3.70.0 ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
 | 이전 SDK | [ABI 4 가이드](docs/embedding/abi4.md) · [ABI 3 가이드](docs/embedding/abi3.md) |
 | 튜토리얼 사이트 및 릴리스 노트 | [docs-site](docs-site/src/content/docs/ko/index.md) · [v3.50.0 노트](docs/ops/releases/v3.50.0.md) · [v0.39.0 (레거시)](docs/ops/releases/v0.39.0.md) |
 | 아키텍처 및 신뢰 경계 | [ARCHITECTURE.md](ARCHITECTURE.md) · [제품 명세](docs/product/02-spec.md) · [설계 기준선](docs/design-baseline.md) |

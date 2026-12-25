@@ -22,13 +22,24 @@ Hosts should be able to embed rules safely and predict their cost. The host appr
 
 We aim to keep the runtime small and ship only the artifacts each target needs. Verification covers the listed targets and workloads. Measure size and latency in your own application.
 
-## Development SDK · Brownie C 3.70.0 (ABI 5)
+## Development SDK · Brownie C 4.1.0 (ABI 6)
 
-These instructions follow `HEAD`. For the published code, use tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) and its own documentation.
+On Linux AMD64, the isolated **[Brownie C 4.1.0 development SDK (`ABI 6`, `Fuel 5`)](docs/embedding/abi6.md)** exports `bc_get_api_v6` via `build/sdk6` (`libbrownie.so.6`, `libbc6frame.so`) and the `./brownie4` CLI (`migrate`, `run`, `--version`). It links a private copy of the reviewed Fairy C `4.38.0` (`fairyc-language/24`) scalar engine, requires proofs on every path, and adds explicit `span` and optional `field` framing bounds (`examples/v4/frame.brc`). Existing ABI 5 programs and `./brownie` remain separate.
 
-The current development line is the Linux AMD64 **Brownie C 3.70.0 rule SDK (`ABI 5`, `brownie.fuel/4`)**, exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. Linux ABI 5 development uses [Fairy C v4.38.0 and language 24](tools/abi5/fc24/README.md) in configured workspaces. The historical root toolchain remains separate.
+```sh
+source build/abi5-dev/env.sh
+python3 -B tools/abi6/build.py
+/usr/bin/python3 -B tools/abi6/verify.py
+./brownie4 --version
+```
 
-- **[HEAD](docs/engineering/abi5-web.md#wide-endpoints)** — Worker range policies support `i32`, `i64` and `u64`.
+## Retained Development Baseline · Brownie C 3.70.0 (ABI 5)
+
+These instructions follow `HEAD`. The latest published Git tag is **[`v3.50.0`](https://github.com/0disoft/browniec/tree/v3.50.0)** ([release notes](docs/ops/releases/v3.50.0.md)); older tag [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) predates ABI 5.
+
+The retained Linux AMD64 **Brownie C 3.70.0 rule SDK (`ABI 5`, `brownie.fuel/4`)** is exposed via `./brownie` and `libbrownie.so.5` with C and Rust bindings. Configured ABI 5 development workspaces use [Fairy C v4.38.0 and language 24](tools/abi5/fc24/README.md); the separate historical root `toolchain.json` lock stays on Fairy C `v3.30.0` (`language 21`).
+
+- **[Worker ranges](docs/engineering/abi5-web.md#wide-endpoints)** — Worker range policies support `i32`, `i64` and `u64`.
 - **[3.47–3.50](docs/embedding/abi5.md#rust-multi-plan-ticks-in-347)** — Rust supports multi-plan ticks. Trace intermediate differences, review replay suites and probe a new session before switching.
 - **[3.46](docs/engineering/abi5-tick-workspace.md)** — The trial missed the 10% p95 target. The original VM remains in use.
 - **[3.41–3.45](docs/embedding/abi5.md#execution-targets-in-341)** — Check target compatibility before approval. Typed batches preserve order and support `u64` values.
@@ -286,7 +297,7 @@ The `brownie.safe/0.3` profile targets application validation, byte codecs, and 
 | --- | --- | --- |
 | `core` | Source compiler & bounded VM CLI | Active experimental subsets (`i32`/`i64`/`u8`/`u32`/`usize`/`bool`, arrays, plain structs, slices, `?`, `--project`, `eval-i32`) |
 | `restricted` | Isolated worker + broker | Windows AppContainer/Job workers for scalar rules, single-file sources, and configured projects; Linux worker routes for byte inputs and configured projects |
-| `embed` | Native host embedding via C ABI | Revision 2 C SDK packages on Windows and Linux ([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); Linux AMD64 ABI 3/4/5 SDKs for newer rule lines |
+| `embed` | Native host embedding via C ABI | Revision 2 C SDK packages on Windows and Linux ([Windows](docs/embedding/windows-c-sdk.md), [Linux](docs/embedding/linux-c-sdk.md)); Linux AMD64 ABI 3/4/5/6 SDKs for newer rule lines |
 
 Ordinary CLI runs are for **trusted local source** only; untrusted source requires an OS-isolated worker (`--isolated`). Passing a VM check does not validate the business truth of a rule or the safety of external host adapters.
 
@@ -294,7 +305,7 @@ Ordinary CLI runs are for **trusted local source** only; untrusted source requir
 
 | Topic | Document |
 | --- | --- |
-| Current 3.70.0 SDK & language | [ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
+| Current development SDKs | [4.1.0 ABI 6 Guide](docs/embedding/abi6.md) · [v4 Examples](examples/v4) · [3.70.0 ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
 | Previous SDKs | [ABI 4 Guide](docs/embedding/abi4.md) · [ABI 3 Guide](docs/embedding/abi3.md) |
 | Tutorial site & release notes | [docs-site](docs-site/src/content/docs/en/index.md) · [v3.50.0 Notes](docs/ops/releases/v3.50.0.md) · [v0.39.0 (legacy)](docs/ops/releases/v0.39.0.md) |
 | Architecture & trust boundaries | [ARCHITECTURE.md](ARCHITECTURE.md) · [Product Specification](docs/product/02-spec.md) · [Design Baseline](docs/design-baseline.md) |

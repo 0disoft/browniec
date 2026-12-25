@@ -9,7 +9,7 @@ Brownie C is a **bounded embedded rule and byte-transformation language + VM** b
 
 ## Current Rule SDK vs. Legacy CLI
 
-The current **Brownie C 3.70.0 (`ABI 5`)** Linux AMD64 rule SDK (`./brownie`, `libbrownie.so.5`) embeds the compiler, verifier, and bounded VM with C and Rust bindings, v3 rule syntax, packed layouts, native pipelines, resumable streams, and snapshot routes. See [First v3 Rule](../../v3/first-rule/) to start on that line.
+The retained **Brownie C 3.70.0 (`ABI 5`)** Linux AMD64 rule SDK (`./brownie`, `libbrownie.so.5`) embeds the compiler, verifier, and bounded VM with C and Rust bindings, v3 rule syntax, packed layouts, native pipelines, resumable streams, and snapshot routes. An isolated **4.1.0 (`ABI 6`, `Fuel 5`)** development SDK (`./brownie4`, `build/sdk6`) adds proof-required execution and explicit `span`/`field` framing bounds. See [First v3 Rule](../../v3/first-rule/) to start on ABI 5.
 
 The legacy `browniec` (`0.73`) CLI remains documented here for single `.brc` files (up to `4,096` UTF-8 bytes) and projects (`16` sources by default, `32` with `--project-32`), with Windows AppContainer/Job isolation, Linux seccomp single-source byte workers, and C ABI revision 2 SDK packages.
 

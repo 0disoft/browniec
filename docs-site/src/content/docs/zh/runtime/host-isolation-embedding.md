@@ -15,6 +15,10 @@ Linux AMD64 规则 SDK 将 Fairy C 编译器、结构验证器与受限 VM 封�
 - **可选执行计数器（`BC5_EXT_TELEMETRY`）。** 可按计划或流水线阶段启用 `bc5_telemetry_v1`，统计结果分类与已完成 VM 事件的 Fuel 总量，不记录任何输入或返回值。未启用时不进行计数器加锁。
 - **旧版 Linux SDK。** `ABI 4`（`2.5.0`）与 `ABI 3`（`1.59.0`）可安装在独立前缀下，用于回滚与既有部署。
 
+## 隔离开发版 SDK：Brownie C 4.1.0（`ABI 6`）
+
+`build/sdk6` 仅从 `libbrownie.so.6` 与 `libbc6frame.so` 导出 `bc_get_api_v6`，并提供 `./brownie4` CLI（`migrate`、`run`、`--version`）。它链接一份独立的 Fairy C `v4.38.0`（`fairyc-language/24`）标量引擎副本，要求每条路径都有 `Fuel 5` 证明，使用调用方持有的对齐会话内存执行单规则单元，并支持显式 `span` 与可选 `field` 帧边界（wire 4）。详情见仓库中的 `docs/embedding/abi6.md`。
+
 ## 遗留 `browniec` CLI 与第 2 版 C ABI
 
 - **项目和输入输出。** `check/run --project FILE` 在 `4,096` 字节源码预算内默认支持 `16` 个源文件，使用 `--project-32` 时支持 `32` 个。字节规则可读取文件或标准输入，配置化运行可按策略发布输出。

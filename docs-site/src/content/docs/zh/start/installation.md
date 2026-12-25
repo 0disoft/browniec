@@ -5,7 +5,7 @@ description: 使用 Fairy C v3.30.0 构建 Brownie C 3.70.0(ABI 5) Linux AMD64 �
 
 同一 `browniec` 仓库支持两条构建线：当前的 Linux AMD64 **3.70.0（`ABI 5`）**规则 SDK（`./brownie`），以及面向 Windows 与 Linux 的遗留 **`browniec`（`0.73`）**CLI（`fairy.toml`）。
 
-> 请使用包含 3.70.0 SDK 源码的版本。构建前先检查 `tools/abi5/fairy.toml` 中的软件包版本。公开标签 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 早于 ABI 5。
+> 请使用包含 3.70.0 SDK 源码的版本。构建前先检查 `tools/abi5/fairy.toml` 中的软件包版本。最新公开标签为 [v3.50.0](https://github.com/0disoft/browniec/tree/v3.50.0)；较早的 [v0.42.0](https://github.com/0disoft/browniec/tree/v0.42.0) 早于 ABI 5。
 
 ## 1. 克隆仓库
 
@@ -20,7 +20,7 @@ cd browniec
 
 ### 前置条件
 
-1. **锁定的 Linux Fairy C `v3.30.0`**：位于 `build/toolchain`（配置见 `toolchain.json`）。
+1. 已配置的 ABI 5 开发工作区中的 **Fairy C `v4.38.0`（`fairyc-language/24`）**（见 `tools/abi5/fc24/README.md`），或独立的历史根 **`v3.30.0`** 锁定版本（`toolchain.json`、`build/toolchain`、`language 21`）。
 2. **Python 3.10+**（`python3`）：用于运行 SDK 构建与验证脚本。
 3. **GCC、Cargo 以及 Python `jsonschema` / `referencing`**：运行完整 SDK 验证套件时需要。
 
@@ -37,6 +37,17 @@ python3 -B tools/build-abi5.py
 
 ```sh
 /usr/bin/python3 -B tools/verify-abi5.py build/sdk5
+```
+
+### 可选：隔离的 4.1.0（`ABI 6`）SDK
+
+在已配置的 Fairy C `v4.38.0` ABI 5 开发套件基础上构建并验证独立的 `build/sdk6` / `./brownie4` SDK：
+
+```sh
+source build/abi5-dev/env.sh
+python3 -B tools/abi6/build.py
+/usr/bin/python3 -B tools/abi6/verify.py
+./brownie4 --version
 ```
 
 ## 3. 遗留 `browniec` CLI（`0.73` / `ABI 2`）

@@ -46,3 +46,9 @@ La extensión ID `8` (versión `1`) expone `bc5_telemetry_v1` en C y `Plan::enab
 - Registra desenlaces (retornos, fallos, trampas, fechas límite, revocaciones y rechazos) y sumas de Fuel de eventos de VM completados que entran al despacho.
 - Nunca almacena valores de entrada ni de salida.
 - Cuando está desactivado, solo comprueba un puntero sin realizar bloqueo de contadores.
+
+## Comparación muestreada (`BC5_EXT_SHADOW`)
+
+Adquiere juntas las generaciones activa y candidata mediante la extensión `11` (versión `1`) o `Route::shadow` en Rust. Usa una sesión por trabajador para una solicitud o lote acotado. La devolución de llamada recibe primero el resultado activo y devuelve `0` para omitir o una fecha límite positiva en milisegundos para la candidata. El trabajador ejecuta la candidata de forma síncrona tras la entrega; la entrada debe permanecer válida y sin cambios hasta que regrese la llamada.
+
+Lee los conteos del par (coinciden, difieren, incomparables, omitidos), los cambios en la primera etapa de fallo y el tiempo de CPU de la candidata. El informe no guarda cargas útiles. Publicar o descartar deja fijadas las instantáneas adquiridas, mientras que la revocación sigue aplicando. Usa `Route::publish_shadow` para publicar explícitamente el mismo par preparado; los pares obsoletos o ajenos se rechazan. No hay muestreo activo en la ruta de ejecución normal.
