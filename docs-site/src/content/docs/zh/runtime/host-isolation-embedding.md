@@ -1,9 +1,9 @@
 ---
 title: 宿主集成与嵌入
-description: 介绍 Brownie C 4.2.0(ABI 6) 与 3.70.0(ABI 5) 的 C 与 Rust 原生嵌入。
+description: 介绍 Brownie C 4.3.0(ABI 6) 与 3.70.0(ABI 5) 的 C 与 Rust 原生嵌入。
 ---
 
-## 隔离开发版 SDK：Brownie C 4.2.0（`ABI 6`）
+## 隔离开发版 SDK：Brownie C 4.3.0（`ABI 6`）
 
 `build/sdk6` 仅从 `libbrownie.so.6` 与 `libbc6frame.so` 导出 `bc_get_api_v6`，并提供 `./brownie4` CLI（`migrate`、`run`、`--version`）。它链接一份独立的 Fairy C `v4.38.0`（`fairyc-language/24`）标量引擎副本，要求每条路径都有 `Fuel 5` 证明，使用调用方持有的对齐会话内存执行单规则单元，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。详情见仓库中的 `docs/embedding/abi6.md`。
 

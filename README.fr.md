@@ -4,7 +4,7 @@
 
 Brownie C (`.brc`) permet d’intégrer des règles dans une application pour calculer une remise ou vérifier un enregistrement binaire. Une machine virtuelle à bytecode écrite en Fairy C vérifie chaque programme avant son exécution sous un budget Fuel explicite, sans ramasse-miettes, virgule flottante ni E/S ambiantes.
 
-[SDK 4.2.0 (ABI 6)](docs/embedding/abi6.md) ·
+[SDK 4.3.0 (ABI 6)](docs/embedding/abi6.md) ·
 [SDK de règles 3.70.0 (ABI 5)](docs/embedding/abi5.md) ·
 [Guide du langage](tools/abi5/spec/language.md) ·
 [Grammaire](tools/abi5/grammar.ebnf) ·
@@ -21,7 +21,7 @@ L’application hôte doit pouvoir intégrer les règles en toute sécurité et 
 
 Nous visons un moteur compact et des paquets limités aux fichiers nécessaires à chaque cible. Les vérifications couvrent les cibles et les cas indiqués. Mesurez la taille et la latence dans votre application.
 
-## Brownie C 4.2.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.3.0 (`ABI 6`, `Fuel 5`)
 
 Le SDK de développement isolé pour Linux AMD64 (`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) exporte `bc_get_api_v6` avec des interfaces C et Rust et la CLI `./brownie4` (`migrate`, `run`, `--version`). Il lie une copie privée de Fairy C `v4.38.0` (`fairyc-language/24`), exige une preuve sur chaque chemin, exécute une seule règle dans une mémoire de session alignée appartenant à l’appelant et ajoute les limites explicites `span` et `field` optionnel (wire `4`).
 

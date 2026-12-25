@@ -1,19 +1,21 @@
 ---
 title: 현재 지원 범위와 제한 사항
-description: Brownie C 4.2.0(ABI 6) 및 3.70.0(ABI 5)의 검증된 한계와 플랫폼 범위를 정리합니다.
+description: Brownie C 4.3.0(ABI 6) 및 3.70.0(ABI 5)의 검증된 한계와 플랫폼 범위를 정리합니다.
 ---
 
-Brownie C는 가볍고 예측 가능한 임베디드 규칙 실행을 위해 엄격한 컴파일·런타임 경계를 둡니다. 이 페이지는 최신 Linux AMD64 **Brownie C 4.2.0 (`ABI 6`)**과 **Brownie C 3.70.0 (`ABI 5`)** SDK의 지원 한계를 정리합니다.
+Brownie C는 가볍고 예측 가능한 임베디드 규칙 실행을 위해 엄격한 컴파일·런타임 경계를 둡니다. 이 페이지는 최신 Linux AMD64 **Brownie C 4.3.0 (`ABI 6`)**과 **Brownie C 3.70.0 (`ABI 5`)** SDK의 지원 한계를 정리합니다.
 
-> **검증 기준**: `2026-12-22` · 커밋 [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · 커밋 [`8c5d39d1`](https://github.com/0disoft/browniec/commit/8c5d39d1) (`ABI 6`)
+> **검증 기준**: `2026-12-22` · 커밋 [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · 커밋 [`4f676b83`](https://github.com/0disoft/browniec/commit/4f676b83) (`ABI 6`)
 
 > **주의**: `v7.7.0` 버전이 나오기 전까지는 중요한 프로젝트에 사용하는 것을 권장하지 않습니다. `v7.0.0`이 릴리스되면 이전의 모든 릴리스와 하위 의존성은 제거됩니다.
 
-## Brownie C 4.2.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.3.0 (`ABI 6`, `Fuel 5`)
 
 격리된 `build/sdk6` 개발용 SDK는 Fairy C `v4.38.0`(`fairyc-language/24`) 기반으로 `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, C 헤더, Rust 바인딩을 포함합니다. 단위당 단일 규칙을 실행하며 모든 경로의 증명을 요구하고, 호출자 소유 정렬 세션 메모리와 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다.
 
 와이어 5의 packet/1은 깊이 2, 자식 최대 3개, 자식별 데이터 최대 6바이트를 지원합니다. 버전 2의 순번은 부재와 값 0을 구분합니다.
+
+와이어 6(stream)은 한 호출에서 완성된 본문을 읽기 전용으로 빌리고, 분할 입력은 한도가 정해진 세션 공간에 보관합니다.
 
 ## Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)
 
@@ -35,5 +37,5 @@ Linux AMD64 규칙 SDK는 Fairy C `v4.38.0`(`fairyc-language/24`) 기반으로 `
 
 ## 플랫폼 및 제외 기능
 
-- **Linux AMD64**: `ABI 6` (`4.2.0`, `libbrownie.so.6`, `libbc6frame.so`)과 `ABI 5` (`3.70.0`, `libbrownie.so.5`)의 주 검증 대상 환경입니다.
+- **Linux AMD64**: `ABI 6` (`4.3.0`, `libbrownie.so.6`, `libbc6frame.so`)과 `ABI 5` (`3.70.0`, `libbrownie.so.5`)의 주 검증 대상 환경입니다.
 - **영구 제외 기능**: JIT, 가비지 컬렉션, 부동소수점(`f32`/`f64`), 원시 포인터(`ptr`), 임의 C FFI, 재귀, import, 게스트 스레드는 설계상 포함하지 않습니다.

@@ -1,9 +1,9 @@
 ---
 title: Integración e incrustación
-description: Incrustación nativa en C y Rust para Brownie C 4.2.0 (ABI 6) y 3.70.0 (ABI 5).
+description: Incrustación nativa en C y Rust para Brownie C 4.3.0 (ABI 6) y 3.70.0 (ABI 5).
 ---
 
-## SDK en desarrollo aislado: Brownie C 4.2.0 (`ABI 6`)
+## SDK en desarrollo aislado: Brownie C 4.3.0 (`ABI 6`)
 
 `build/sdk6` exporta únicamente `bc_get_api_v6` (`libbrownie.so.6` y `libbc6frame.so`) junto con la CLI `./brownie4` (`migrate`, `run`, `--version`). Enlaza una copia privada del motor escalar Fairy C `v4.38.0` (`fairyc-language/24`), exige prueba `Fuel 5` en cada ruta, ejecuta una sola regla por unidad con memoria de sesión alineada propiedad del llamador y añade límites explícitos `span` y `field` opcional (wire `4`). Consulta `docs/embedding/abi6.md` en el repositorio.
 

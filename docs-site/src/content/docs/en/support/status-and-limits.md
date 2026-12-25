@@ -1,19 +1,21 @@
 ---
 title: Current Support and Limitations
-description: Verified limits and platform scope for Brownie C 4.2.0 (ABI 6) and 3.70.0 (ABI 5).
+description: Verified limits and platform scope for Brownie C 4.3.0 (ABI 6) and 3.70.0 (ABI 5).
 ---
 
-Brownie C keeps strict compile and runtime boundaries on purpose so guest evaluation stays small and predictable. This page lists the limits for the current Linux AMD64 **Brownie C 4.2.0 (`ABI 6`)** and **Brownie C 3.70.0 (`ABI 5`)** SDKs.
+Brownie C keeps strict compile and runtime boundaries on purpose so guest evaluation stays small and predictable. This page lists the limits for the current Linux AMD64 **Brownie C 4.3.0 (`ABI 6`)** and **Brownie C 3.70.0 (`ABI 5`)** SDKs.
 
-> **Verified snapshot**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · commit [`8c5d39d1`](https://github.com/0disoft/browniec/commit/8c5d39d1) (`ABI 6`)
+> **Verified snapshot**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · commit [`4f676b83`](https://github.com/0disoft/browniec/commit/4f676b83) (`ABI 6`)
 
 > **Warning**: Do not use Brownie C for critical projects before `v7.7.0`. Once `v7.0.0` is released, all prior releases and downstream dependencies will be removed.
 
-## Brownie C 4.2.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.3.0 (`ABI 6`, `Fuel 5`)
 
 The isolated `build/sdk6` development SDK ships `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, C headers, and Rust bindings built on Fairy C `v4.38.0` (`fairyc-language/24`). It runs one rule per unit, requires proofs on every path, reserves caller-owned aligned session storage, and supports explicit `span` and optional `field` framing bounds (wire `4`).
 
 Wire 5 selects packet/1 with depth 2, up to three items and up to six data bytes per item. Version 2 distinguishes an absent sequence from zero.
+
+Wire 6 (stream) borrows a complete validated body for one call and retains split input in bounded session storage.
 
 ## Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)
 
@@ -35,5 +37,5 @@ The Linux AMD64 rule SDK ships `./brownie`, `libbrownie.so.5`, C and Rust bindin
 
 ## Platform and Out of Scope
 
-- **Linux AMD64**: Primary verified target for both `ABI 6` (`4.2.0`, `libbrownie.so.6`, `libbc6frame.so`) and `ABI 5` (`3.70.0`, `libbrownie.so.5`).
+- **Linux AMD64**: Primary verified target for both `ABI 6` (`4.3.0`, `libbrownie.so.6`, `libbc6frame.so`) and `ABI 5` (`3.70.0`, `libbrownie.so.5`).
 - **Out of scope**: JIT, GC, floating point (`f32`/`f64`), raw pointers (`ptr`), arbitrary C FFI, recursion, imports, and guest threads.

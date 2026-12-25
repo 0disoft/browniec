@@ -1,9 +1,9 @@
 ---
 title: 호스트 연동·임베딩
-description: Brownie C 4.2.0(ABI 6)과 3.70.0(ABI 5)의 C·Rust 네이티브 임베딩을 정리합니다.
+description: Brownie C 4.3.0(ABI 6)과 3.70.0(ABI 5)의 C·Rust 네이티브 임베딩을 정리합니다.
 ---
 
-## 격리된 개발용 SDK: Brownie C 4.2.0 (`ABI 6`)
+## 격리된 개발용 SDK: Brownie C 4.3.0 (`ABI 6`)
 
 `build/sdk6`는 `libbrownie.so.6`과 `libbc6frame.so`에서 `bc_get_api_v6`만 내보내며 `./brownie4` CLI(`migrate`, `run`, `--version`)를 제공합니다. Fairy C `v4.38.0`(`fairyc-language/24`) 스칼라 엔진 사본을 링크하고 모든 경로의 `Fuel 5` 증명을 요구하며, 호출자 소유 정렬 세션 메모리로 단일 규칙을 실행하고 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다. 자세한 계약은 저장소의 `docs/embedding/abi6.md`를 참고하세요.
 
