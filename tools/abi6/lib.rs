@@ -214,13 +214,31 @@ impl Image {
         data_bytes: u32,
         reasons: Option<(u32, u32)>,
     ) -> Result<Self, u32> {
+        Self::packet_contract(src, items, data_bytes, reasons, false)
+    }
+    /// The rule receives the validated raw body, without its two-byte prefix.
+    pub fn compile_stream(
+        src: &[u8],
+        items: u32,
+        data_bytes: u32,
+        reasons: Option<(u32, u32)>,
+    ) -> Result<Self, u32> {
+        Self::packet_contract(src, items, data_bytes, reasons, true)
+    }
+    fn packet_contract(
+        src: &[u8],
+        items: u32,
+        data_bytes: u32,
+        reasons: Option<(u32, u32)>,
+        stream: bool,
+    ) -> Result<Self, u32> {
         if !(1..=3).contains(&items) || data_bytes > 6 {
             return Err(1);
         }
         let mut base = Contract::new(Wire::Fixed, 30, reasons, &[])?;
         base.size = size_of::<PacketContract>() as u32;
-        base.wire = 5;
-        base.features |= 16;
+        base.wire = if stream { 6 } else { 5 };
+        base.features |= if stream { 16 | 32 } else { 16 };
         let packet = PacketContract {
             base,
             depth: 2,

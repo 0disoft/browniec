@@ -46,7 +46,7 @@ static void release_plan(bc6_plan *p) {
 #include "packet.inc"
 
 static size_t prefix(const bc6_image *im) {
-    if (im->contract.wire==B6_PACKET) return 2;
+    if (packet_wire(im->contract.wire)) return 2;
     return im->contract.wire==B6_U32LE ? 4 : im->frame.prefix.width;
 }
 static uint64_t overhead(const bc6_image *im) {
@@ -67,16 +67,17 @@ static uint32_t compile6(const uint8_t *src,size_t n,const bc6_contract *cfg,bc6
         if (c.size!=sizeof(bc6_frame_contract)) return B6_ARGUMENT;
         frame=((const bc6_frame_contract *)cfg)->frame;
         if (!valid_frame(&frame,c.input_bytes)) return B6_ARGUMENT;
-    } else if (c.wire==B6_PACKET) {
+    } else if (packet_wire(c.wire)) {
         if (c.size!=sizeof(bc6_packet_contract) || c.input_bytes!=30) return B6_ARGUMENT;
         packet=((const bc6_packet_contract *)cfg)->packet;
         if (!valid_packet(&packet)) return B6_ARGUMENT;
     } else if (c.size!=sizeof c) return B6_ARGUMENT;
-    unsigned feature=c.wire==B6_PACKET?BC6_PACKET_FEATURE:
+    unsigned feature=c.wire==B6_STREAM?(BC6_STREAM_FEATURE|BC6_PACKET_FEATURE):
+                     c.wire==B6_PACKET?BC6_PACKET_FEATURE:
                      c.wire==B6_SPAN?BC6_SPAN_FEATURE:c.wire==B6_U32LE?4u:0u;
     if (c.abi!=6 || c.fuel_version!=5 || c.target!=BC6_LINUX_AMD64 ||
         c.features!= (1u | (c.decision?2u:0u) | feature) ||
-        c.wire<B6_CELLS || c.wire>B6_PACKET || c.reserved || c.decision>1)
+        c.wire<B6_CELLS || c.wire>B6_STREAM || c.reserved || c.decision>1)
         return B6_UNSUPPORTED;
     if (c.input_bytes>BC5_INPUT_MAX || c.range_count>8 ||
         (c.wire!=B6_CELLS && (!c.input_bytes || c.range_count)) ||
@@ -97,7 +98,7 @@ static uint32_t compile6(const uint8_t *src,size_t n,const bc6_contract *cfg,bc6
     bc5_range r[8];
     ranges(&c,r);
     bc5_report report;
-    if (analyze_ranges(im->engine,c.wire==B6_PACKET?34:c.input_bytes,r,c.range_count,&report,NULL,0)) goto fail;
+    if (analyze_ranges(im->engine,c.wire==B6_PACKET?PROJECTION_BYTES:c.input_bytes,r,c.range_count,&report,NULL,0)) goto fail;
     uint64_t cost=report.summary.proof.fuel_upper;
     rc=B6_UNPROVEN;
     if (cost==BC5_UNKNOWN_BOUND) goto fail;
@@ -113,7 +114,8 @@ static uint32_t compile6(const uint8_t *src,size_t n,const bc6_contract *cfg,bc6
     for (size_t i=0;i<d.count;i++) p->types[i]=d.fields[i].type;
     p->frame_fuel=cost+overhead(im);
     size_t fixed=sizeof(bc6_session)+prefix(im)+c.input_bytes;
-    if (c.wire==B6_PACKET) fixed+=sizeof(packet_state);
+    if (packet_wire(c.wire)) fixed+=sizeof(packet_state);
+    if (c.wire==B6_PACKET) fixed+=PROJECTION_BYTES;
     if (im->engine->scratch.words>(SIZE_MAX-fixed)/8) goto fail;
     p->session_bytes=fixed+im->engine->scratch.words*8;
     /* Fixed Linux LE encoding. No padding or caller addresses in the key. */
@@ -128,7 +130,7 @@ static uint32_t compile6(const uint8_t *src,size_t n,const bc6_contract *cfg,bc6
     if (c.wire==B6_SPAN) {
         memcpy(key+length,&frame,sizeof frame);
         length+=sizeof frame;
-    } else if (c.wire==B6_PACKET) {
+    } else if (packet_wire(c.wire)) {
         memcpy(key+length,&packet,sizeof packet);
         length+=sizeof packet;
     }
@@ -163,7 +165,7 @@ static uint32_t approve6(bc6_image *im,const bc6_approval *grant,bc6_plan **out)
     bc6_plan *plan=calloc(1,sizeof *plan);
     if (!plan) return B6_LIMIT;
     bc5_approval inner={.generation=a.generation,
-        .limits={p->frame_fuel-overhead(im),a.deadline_ms,c->wire==B6_PACKET?34:c->input_bytes}};
+        .limits={p->frame_fuel-overhead(im),a.deadline_ms,c->wire==B6_PACKET?PROJECTION_BYTES:c->input_bytes}};
     memcpy(inner.digest,im->engine->desc.digest,64);
     bc5_range r[8];
     ranges(c,r);
@@ -230,10 +232,11 @@ static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_
         e->guest=B6_INVALID;
         return B6_INPUT;
     }
-    if (c->wire==B6_PACKET) {
-        uint32_t status=read_packet(s,buf,in,n,final,e);
+    const uint8_t *body=buf+head;
+    if (packet_wire(c->wire)) {
+        uint32_t status=read_packet(s,buf,in,n,final,e,&body);
         if (status || e->progress==B6_NEED_INPUT) return status;
-        target=head+34;
+        target=head+(c->wire==B6_PACKET?PROJECTION_BYTES:s->width);
     } else if (c->wire==B6_SPAN) {
         uint32_t status=read_frame(s,buf,in,n,final,e);
         if (status || e->progress==B6_NEED_INPUT) return status;
@@ -269,8 +272,6 @@ static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_
     }
     s->final=final && e->consumed==n;
     if (!head || s->frames+1==p->grant.frames) s->final=1;
-    const uint8_t *body=c->wire==B6_PACKET?
-        ((packet_state *)(buf+32))->projection:buf+head;
     if (!head && c->wire==B6_CELLS) {
         for (size_t i=0;i<p->image->proof.count;i++) {
             uint64_t v;
@@ -322,7 +323,13 @@ static uint32_t step6(bc6_session *s,uint64_t gen,const uint8_t *in,size_t n,uin
     if (!rc && gen!=p->grant.generation) rc=B6_STALE;
     if (!rc && s->done) rc=B6_STOPPED;
     if (!rc && s->feeds==p->grant.feeds) rc=B6_LIMIT;
-    if (!rc && !s->pending) {
+    if (!rc && !n && final && !s->filled && s->frames &&
+        p->image->contract.wire==B6_STREAM) {
+        /* EOF after a previously published frame cannot publish it again. */
+        s->feeds++;
+        s->done=1;
+        e->progress=B6_COMPLETE;
+    } else if (!rc && !s->pending) {
         s->feeds++;
         pthread_mutex_unlock(gate);
         rc=receive(s,in,n,final,e);
@@ -344,7 +351,7 @@ static uint32_t step6(bc6_session *s,uint64_t gen,const uint8_t *in,size_t n,uin
             s->frames++;
             s->bytes+=s->filled;
             s->filled=s->width=s->pending=0;
-            s->done=s->final;
+            s->done=s->final || (p->image->contract.wire==B6_STREAM && final && !n);
         }
     }
     if (rc) { s->pending=0; s->done=1; e->progress=B6_HALTED; }

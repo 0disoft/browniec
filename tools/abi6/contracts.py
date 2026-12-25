@@ -38,9 +38,11 @@ def schemas():
                   decision=config["properties"]["decision"])
     packet["oneOf"]=[{"properties":{"items":{"const":n},"fields":{"const":5+3*n}}}
                      for n in range(1,4)]
-    project = dict(source_sha256=HASH, contract={"oneOf":[config,span,packet]},
+    stream = {**packet, "properties":{**packet["properties"], "wire":{"const":"stream"},
+                                       "projection":{"const":"body/1"}}}
+    project = dict(source_sha256=HASH, contract={"oneOf":[config,span,packet,stream]},
                    inputs={"type":"array","maxItems":8,"items":{"type":"integer"}})
-    deployment = dict(**project, target={"const":"linux-amd64"}, features={"enum":[1,3,5,7,9,11,17,19]},
+    deployment = dict(**project, target={"const":"linux-amd64"}, features={"enum":[1,3,5,7,9,11,17,19,49,51]},
                       abi={"const":6}, language={"const":24}, fuel={"const":5}, digest=HASH,
                       rule={"type":"string"}, output={"type":"integer"}, frame_fuel=U64, session_bytes=U64)
     approval = dict(digest=HASH,generation=U64,frame_fuel=U64,total_fuel=U64,memory=U64,
@@ -64,7 +66,10 @@ def schemas():
             spec["else"]={
                 "if":{"properties":{"contract":{"properties":{"wire":{"const":"packet"}}}}},
                 "then":{"properties":{"features":{"enum":[17,19]},"inputs":{"const":[7]}}},
-                "else":{"properties":{"features":{"enum":[1,3,5,7]}}}}
+                "else":{
+                    "if":{"properties":{"contract":{"properties":{"wire":{"const":"stream"}}}}},
+                    "then":{"properties":{"features":{"enum":[49,51]},"inputs":{"const":[7]}}},
+                    "else":{"properties":{"features":{"enum":[1,3,5,7]}}}}}
         if name=="run":
             spec["oneOf"]=[{"properties":props} for props in [
                 dict(progress={"const":"complete"},status={"const":0},guest={"const":"return"},
@@ -91,6 +96,8 @@ def generate(out):
     with (out/"brownie.d.ts").open("a") as ts:
         ts.write("export type Packet = {wire:'packet'; projection:'packet/1'; depth:2; "
                  "items:1|2|3; fields:8|11|14; data_bytes:number; input_bytes:30};\n")
+        ts.write("export type Stream = Omit<Packet, 'wire'|'projection'> & "
+                 "{wire:'stream'; projection:'body/1'};\n")
         ts.write("export type Length = {format: `u${8|16|32|64}${'le'|'be'}`; unit_bytes: number; "
                  "includes_prefix: boolean; minimum: number; maximum: number};\n"
                  "export type Span = {wire:'span'; prefix:Length; field:(Length & {offset:number}) | null};\n")

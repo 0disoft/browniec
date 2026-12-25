@@ -49,9 +49,59 @@ static size_t bytes(size_t i,uint8_t *dst) {
     for (size_t j=0;j<n;j++) assert(sscanf(src+2*j,"%2hhx",dst+j)==1);
     return n;
 }
+static void stream_cases(void) {
+    const uint8_t sum[]="rule total(data: bytes): i32 { return sum(i32, data) }";
+    bc6_packet_contract raw=contract;
+    raw.base.wire=B6_STREAM;
+    raw.base.features|=BC6_STREAM_FEATURE;
+    bc6_image *im;
+    bc6_proof proof;
+    assert(!api.compile(sum,sizeof sum-1,&raw.base,&im));
+    assert(!api.inspect(im,&proof));
+    bc6_approval grant={.size=sizeof grant,.abi=6,.generation=1,.frames=1,.feeds=40,
+        .deadline_ms=3000,.frame_fuel=proof.frame_fuel,.total_fuel=proof.frame_fuel,
+        .memory=proof.session_bytes};
+    memcpy(grant.digest,proof.digest,64);
+    bc6_plan *plan;
+    assert(!api.approve(im,&grant,&plan));
+    void *mem=malloc(grant.memory);
+    for (size_t i=0;i<sizeof cases/sizeof *cases;i++) {
+        uint8_t buf[64];
+        size_t n=bytes(i,buf);
+        unsigned expected=0;
+        for (size_t j=2;j<n;j++) expected+=buf[j];
+        uint64_t fuel=0;
+        for (unsigned fragmented=0;fragmented<2;fragmented++) {
+            bc6_session *session;
+            assert(!api.open(plan,mem,grant.memory,&session));
+            bc6_event e;
+            bc6_output out={0};
+            unsigned rc=0;
+            for (size_t j=0;j<n && !rc && !out.tag;) {
+                size_t count=fragmented?1:n;
+                rc=api.step(session,1,buf+j,count,j+count==n,&out,&e);
+                assert(e.consumed<=count && (rc || e.consumed));
+                j+=e.consumed;
+            }
+            if (cases[i].error) {
+                assert(rc==B6_INPUT && e.error==cases[i].error && !e.produced);
+                assert(e.relative_offset==cases[i].offset && e.field_index==cases[i].field);
+            } else assert(!rc && e.produced && out.bits==expected);
+            assert(e.fuel_known && e.fuel_used<=grant.frame_fuel);
+            if (fragmented) assert(fuel==e.fuel_used);
+            fuel=e.fuel_used;
+            api.close(session);
+        }
+    }
+    free(mem);
+    api.drop_plan(plan);
+    api.drop_image(im);
+}
+
 int main(void) {
     assert(!bc_get_api_v6(6,sizeof api,&api) && (api.features&BC6_PACKET_FEATURE));
     bc6_image *im;
+    stream_cases();
     bc6_packet saved=contract.packet;
     const bc6_packet invalid[]={{2,UINT32_MAX,6,14},{3,3,6,14},
         {2,3,UINT32_MAX,14},{2,3,6,13},{2,0,6,5}};

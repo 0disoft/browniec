@@ -20,15 +20,10 @@ def consumers(sdk,tmp):
     lib=sdk/"lib"
     symbols=run("nm","-D","--defined-only",lib/"libbrownie.so.6")
     assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6"]
-    run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/"session.c",
-        "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/"c")
-    print(run(tmp/"c"))
-    run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/"frames.c",
-        "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/"frames")
-    print(run(tmp/"frames"))
-    run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/"packet.c",
-        "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/"packet")
-    print(run(tmp/"packet"))
+    for test in ("session","frames","packet","stream"):
+        run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/(test+".c"),
+            "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/test)
+        print(run(tmp/test))
     old=ROOT/"build/sdk5"
     run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include","-I",old/"include",
         TEST/"parallel.c",lib/"libbrownie.so.6",old/"lib/libbrownie.so.5",
@@ -52,6 +47,7 @@ def exchange(sdk,tmp):
         validators[path.name.split(".")[0]]=Draft202012Validator(schema)
     assert len(validators)==5
     for case,wire,cap,payload,want in [
+        ("frame","stream",30,"000401021234",dict(tag="value",bits="73")),
         ("packet","packet",30,"0006020101341200",dict(tag="value",bits="4660")),
         ("frame","span",30,"00060101011101aa",dict(tag="value",bits="191")),
         ("record","fixed",3,"010203",dict(tag="value",bits="770")),
@@ -94,6 +90,12 @@ def exchange(sdk,tmp):
         validators["evidence"].validate(read(evidence))
         assert read(evidence)["run_sha256"]==hashlib.sha256(text.encode()).hexdigest()
         assert int(result["fuel_used"])<=int(grant["frame_fuel"])
+        if wire=="stream":
+            assert dep["features"]==49 and dep["contract"]["projection"]=="body/1"
+            changed=command.copy()
+            changed[changed.index("stream")]="packet"
+            assert not run(*changed,fail=True)
+            assert not validators["deployment"].is_valid({**dep,"features":17})
         if wire=="packet":
             assert report["branches"]["items"]["frame_fuel"]==dep["frame_fuel"]
             assert report["branches"]["status"]["parse_failure_fuel"]=="7"
