@@ -1,4 +1,4 @@
-- Linux AMD64 stage 2 of [Brownie C 4.1.0](docs/embedding/abi6.md) uses an isolated build/sdk6 and ./brownie4. Build with python3 -B tools/abi6/build.py from the verified ABI 5 development bundle and check with /usr/bin/python3 -B tools/abi6/verify.py. Preserve the ABI 5 baseline.
+- Linux AMD64 stage 3 of [Brownie C 4.2.0](docs/embedding/abi6.md) uses an isolated build/sdk6 and ./brownie4. Build with python3 -B tools/abi6/build.py from the verified ABI 5 development bundle and check with /usr/bin/python3 -B tools/abi6/verify.py. Preserve the ABI 5 baseline.
 - Retained development baseline (2026-12-22): [Brownie C 3.70.0 rules, ABI 5](docs/embedding/abi5.md).
   Build the new rule host with `python3 -B tools/build-abi5.py`. Run
   `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5` and use `./brownie`.

@@ -2,6 +2,6 @@ schema = "fairyc.manifest/v1"
 [package]
 uid = "browniec.frames"
 name = "frames"
-version = "4.1.0"
+version = "4.2.0"
 language = "fairyc-language/24"
 source = "src"

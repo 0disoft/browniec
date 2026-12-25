@@ -14,3 +14,38 @@ export check_span(bytes: i64, minimum: i64, maximum: i64, remaining: i64, exact:
     if exact != 0 && bytes < remaining { return 5 }
     return 0
 }
+
+// Packet fields: version, kind, flags, sequence, status, count, tag,
+// length and data. Zero finishes a branch. Codes 101..105 reject it.
+export advance(field: i64, value: i64, version: i64, kind: i64,
+               more: i64, max_items: i64, max_data: i64) -> i64 {
+    if field == 1 {
+        if value != 1 && value != 2 { return 101 }
+        return 2
+    }
+    if field == 2 {
+        if value != 1 && value != 2 { return 102 }
+        if version == 2 { return 3 }
+    }
+    if field == 3 {
+        if value > 1 { return 103 }
+        if value == 1 { return 4 }
+    }
+    if field == 2 || field == 3 || field == 4 {
+        if kind == 2 { return 5 }
+        return 6
+    }
+    if field == 5 { return 0 }
+    if field == 6 {
+        if value > max_items { return 104 }
+        if value == 0 { return 0 }
+        return 7
+    }
+    if field == 7 { return 8 }
+    if field == 8 {
+        if value > max_data { return 105 }
+        return 9
+    }
+    if more != 0 { return 7 }
+    return 0
+}

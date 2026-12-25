@@ -1,0 +1,145 @@
+#include "brownie_v6.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static bc6_api api;
+static bc6_packet_contract contract={
+    .base={.size=sizeof contract,.abi=6,.fuel_version=5,.target=1,
+           .features=17,.wire=B6_PACKET,.input_bytes=30},
+    .packet={2,3,6,14}
+};
+static const uint8_t rule[]=
+    "rule observe(data: bytes): i32 {\n"
+    "if data[1] == 2 { return i32(data[6]) + 256 * i32(data[7]) }\n"
+    "if data[3] == 1 { return 100000 + i32(data[4]) + 256 * i32(data[5]) }\n"
+    "return 100 * i32(data[8]) + i32(data[9]) }";
+static const struct {
+    const char *hex;
+    unsigned value, error, field, offset;
+} cases[]={
+    {"0003010100",0,0,0,0},
+    {"00050101011100",100,0,0,0},
+    {"000b0101011106000102030405",106,0,0,0},
+    {"000c010101110700010203040506",0,B6_BAD_LENGTH,8,6},
+    {"00",0,B6_TRUNCATED,0,1},
+    {"001f",0,B6_ABOVE_MAX,0,0},
+    {"0000",0,B6_BELOW_MIN,0,0},
+    {"000402010000",0,0,0,0},
+    {"0006020101000000",100000,0,0,0},
+    {"000602010134",0,B6_TRUNCATED,4,6},
+    {"0006020101341200",104660,0,0,0},
+    {"000401021234",4660,0,0,0},
+    {"0003010300",0,B6_BAD_KIND,2,3},
+    {"000402018000",0,B6_BAD_FLAGS,3,4},
+    {"0003030100",0,B6_BAD_VERSION,1,2},
+    {"0003010104",0,B6_BAD_COUNT,6,4},
+    {"001e02010134120311060001020304051206060708090a0b13060c0d0e0f1011",104660,0,0,0},
+    {"00060101011102aa0003010100",0,B6_PARENT_END,9,8},
+    {"000501021234ff",0,B6_TRAILING,16,6},
+    {"000801010211001202aa",0,B6_PARENT_END,12,10},
+};
+static unsigned compile(bc6_image **image) {
+    return api.compile(rule,sizeof rule-1,&contract.base,image);
+}
+static size_t bytes(size_t i,uint8_t *dst) {
+    const char *src=cases[i].hex;
+    size_t n=strlen(src)/2;
+    for (size_t j=0;j<n;j++) assert(sscanf(src+2*j,"%2hhx",dst+j)==1);
+    return n;
+}
+int main(void) {
+    assert(!bc_get_api_v6(6,sizeof api,&api) && (api.features&BC6_PACKET_FEATURE));
+    bc6_image *im;
+    bc6_packet saved=contract.packet;
+    const bc6_packet invalid[]={{2,UINT32_MAX,6,14},{3,3,6,14},
+        {2,3,UINT32_MAX,14},{2,3,6,13},{2,0,6,5}};
+    for (size_t i=0;i<sizeof invalid/sizeof *invalid;i++) {
+        contract.packet=invalid[i];
+        assert(compile(&im)==B6_ARGUMENT && !im);
+    }
+    contract.packet=saved;
+    assert(!compile(&im));
+    bc6_proof proof;
+    assert(!api.inspect(im,&proof));
+    bc6_approval a={.size=sizeof a,.abi=6,.generation=8,.frames=2,.feeds=40,
+        .deadline_ms=3000,.frame_fuel=proof.frame_fuel,.total_fuel=2*proof.frame_fuel,
+        .memory=proof.session_bytes};
+    memcpy(a.digest,proof.digest,64);
+    bc6_plan *p;
+    a.frame_fuel--; assert(api.approve(im,&a,&p)==B6_LIMIT); a.frame_fuel++;
+    a.total_fuel--; assert(api.approve(im,&a,&p)==B6_LIMIT); a.total_fuel++;
+    a.memory--; assert(api.approve(im,&a,&p)==B6_LIMIT); a.memory++;
+    assert(!api.approve(im,&a,&p));
+    bc6_image *other;
+    contract.packet=(bc6_packet){2,1,6,8};
+    assert(!compile(&other));
+    bc6_plan *wrong;
+    assert(api.approve(other,&a,&wrong)==B6_DENIED);
+    api.drop_image(other);
+    void *mem=malloc(a.memory);
+    bc6_session *s;
+    uint8_t buf[64];
+    bc6_event e;
+    bc6_output out;
+    for (size_t i=0;i<20;i++) {
+        size_t n=bytes(i,buf);
+        assert(!api.open(p,mem,a.memory,&s));
+        out=(bc6_output){99,0,0};
+        if (i==4) {
+            assert(!api.step(s,8,buf,n,0,&out,&e) && e.progress==B6_NEED_INPUT);
+            n=0;
+        }
+        unsigned rc=api.step(s,8,buf,n,1,&out,&e);
+        assert(e.fuel_known && e.fuel_used<=a.frame_fuel);
+        if (cases[i].error) {
+            assert(rc==B6_INPUT && e.guest==B6_INVALID && !e.produced && out.tag==99);
+            assert(e.error==cases[i].error && e.field_index==cases[i].field);
+            assert(e.relative_offset==cases[i].offset && e.absolute_offset==cases[i].offset);
+            if (i==9 || i==17 || i==19) assert(e.required==2 && e.available==1);
+            if (i==17) assert(e.consumed==7 && !memcmp(buf+8,"\0\3\1\1\0",5));
+        } else {
+            assert(!rc && e.produced && e.consumed==n && out.bits==cases[i].value);
+        }
+        api.close(s);
+    }
+    size_t n=bytes(16,buf);
+    uint64_t fuel=0;
+    for (size_t split=0;split<n;split++) {
+        assert(!api.open(p,mem,a.memory,&s));
+        assert(!api.step(s,8,buf,split,0,NULL,&e) && e.progress==B6_NEED_INPUT);
+        assert(!api.step(s,8,buf+split,n-split,1,NULL,&e) && e.progress==B6_NEED_OUTPUT);
+        assert(!api.step(s,8,NULL,0,0,&out,&e) && e.produced && out.bits==104660);
+        if (!split) fuel=e.fuel_used;
+        assert(e.fuel_used==fuel && fuel<=proof.frame_fuel);
+        api.close(s);
+    }
+    size_t first=bytes(11,buf);
+    n=first+bytes(9,buf+first);
+    assert(!api.open(p,mem,a.memory,&s));
+    assert(!api.step(s,8,buf,n,1,&out,&e) && e.consumed==first && out.bits==4660);
+    assert(api.step(s,8,buf+first,n-first,1,&out,&e)==B6_INPUT);
+    assert(!e.produced && out.bits==4660 && e.frame_index==1 && e.absolute_offset==12);
+    api.close(s);
+    free(mem); api.drop_plan(p); api.drop_image(im);
+    /* Verify the complete projection, including a zero byte and a zero-length item. */
+    const uint8_t projection[]="rule projection(data: bytes): i32 { return i32(data[8]) * 100000 + i32(data[9]) * 1000 + i32(data[12]) * 100 + i32(data[17]) }";
+    contract.packet=saved;
+    assert(!api.compile(projection,sizeof projection-1,&contract.base,&im));
+    assert(!api.inspect(im,&proof));
+    memcpy(a.digest,proof.digest,64);
+    a.frame_fuel=proof.frame_fuel; a.total_fuel=2*a.frame_fuel; a.memory=proof.session_bytes;
+    assert(!api.approve(im,&a,&p));
+    mem=malloc(a.memory);
+    const size_t fixtures[]={1,2,16};
+    const uint64_t values[]={100000,106005,318005};
+    for (size_t j=0;j<3;j++) {
+        n=bytes(fixtures[j],buf);
+        assert(!api.open(p,mem,a.memory,&s));
+        assert(!api.step(s,8,buf,n,1,&out,&e) && out.bits==values[j]);
+        api.close(s);
+    }
+    free(mem); api.drop_plan(p); api.drop_image(im);
+    puts("PASS packet T01-T20, T25-T26, T17 splits and frame-relative errors");
+}

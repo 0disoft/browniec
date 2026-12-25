@@ -1,0 +1,21 @@
+layout Packet {
+    version: u8
+    kind: u8
+    flags: u8
+    present: u8
+    sequence: u16le
+    status: u16le
+    count: u8
+    total: u8
+}
+
+rule decode(data: bytes): i32 {
+    packet := read[Packet](data, 0)
+    if packet.kind == 2 {
+        return i32(packet.status)
+    }
+    if packet.present == 1 {
+        return i32(packet.sequence)
+    }
+    return i32(packet.total)
+}

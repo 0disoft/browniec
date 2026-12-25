@@ -32,9 +32,15 @@ def schemas():
     span = record(wire={"const":"span"},input_bytes={**bound,"minimum":1},
                   ranges={"const":[]}, decision=config["properties"]["decision"],
                   prefix=record(**length),field={"oneOf":[{"type":"null"},record(**length,offset=bound)]})
-    project = dict(source_sha256=HASH, contract={"oneOf":[config,span]},
+    packet=record(wire={"const":"packet"},input_bytes={"const":30},depth={"const":2},
+                  items={"enum":[1,2,3]},data_bytes=dict(type="integer",minimum=0,maximum=6),
+                  fields={"enum":[8,11,14]},projection={"const":"packet/1"},
+                  decision=config["properties"]["decision"])
+    packet["oneOf"]=[{"properties":{"items":{"const":n},"fields":{"const":5+3*n}}}
+                     for n in range(1,4)]
+    project = dict(source_sha256=HASH, contract={"oneOf":[config,span,packet]},
                    inputs={"type":"array","maxItems":8,"items":{"type":"integer"}})
-    deployment = dict(**project, target={"const":"linux-amd64"}, features={"enum":[1,3,5,7,9,11]},
+    deployment = dict(**project, target={"const":"linux-amd64"}, features={"enum":[1,3,5,7,9,11,17,19]},
                       abi={"const":6}, language={"const":24}, fuel={"const":5}, digest=HASH,
                       rule={"type":"string"}, output={"type":"integer"}, frame_fuel=U64, session_bytes=U64)
     approval = dict(digest=HASH,generation=U64,frame_fuel=U64,total_fuel=U64,memory=U64,
@@ -55,7 +61,10 @@ def schemas():
         if name=="deployment":
             spec["if"]={"properties":{"contract":{"properties":{"wire":{"const":"span"}}}}}
             spec["then"]={"properties":{"features":{"enum":[9,11]}}}
-            spec["else"]={"properties":{"features":{"enum":[1,3,5,7]}}}
+            spec["else"]={
+                "if":{"properties":{"contract":{"properties":{"wire":{"const":"packet"}}}}},
+                "then":{"properties":{"features":{"enum":[17,19]},"inputs":{"const":[7]}}},
+                "else":{"properties":{"features":{"enum":[1,3,5,7]}}}}
         if name=="run":
             spec["oneOf"]=[{"properties":props} for props in [
                 dict(progress={"const":"complete"},status={"const":0},guest={"const":"return"},
@@ -80,6 +89,8 @@ def generate(out):
         "  {progress:'complete'; produced:1; result:Outcome} |\n"
         "  {progress:'need_input'|'need_output'|'halted'; produced:0; result:null});\n")
     with (out/"brownie.d.ts").open("a") as ts:
+        ts.write("export type Packet = {wire:'packet'; projection:'packet/1'; depth:2; "
+                 "items:1|2|3; fields:8|11|14; data_bytes:number; input_bytes:30};\n")
         ts.write("export type Length = {format: `u${8|16|32|64}${'le'|'be'}`; unit_bytes: number; "
                  "includes_prefix: boolean; minimum: number; maximum: number};\n"
                  "export type Span = {wire:'span'; prefix:Length; field:(Length & {offset:number}) | null};\n")

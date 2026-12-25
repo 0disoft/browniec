@@ -18,6 +18,9 @@ Range=struct("Range",*fields(L,"field minimum maximum"))
 Config=struct("Config",*fields(U,"size abi fuel target features wire input_bytes count decision allow deny reserved"),
               ("ranges",Range*8))
 Length=struct("Length",*fields(U,"width order unit_bytes includes_prefix minimum maximum"))
+class Packet(Config):
+    _fields_=fields(U,"depth items data_bytes field_count")
+
 class Framed(Config):
     _fields_=[("prefix",Length),("field",Length),("field_offset",U),("padding",U)]
 
@@ -63,12 +66,26 @@ def number(text):
     return int(text)
 
 def config(args):
-    wire=["cells","fixed","u32le","span"].index(args.wire)+1
+    wire=["cells","fixed","u32le","span","packet"].index(args.wire)+1
     if not 0<=args.size<=1048576 or len(args.range)>8:
         raise ValueError("invalid bound")
     allow,deny=args.decision or (0,0)
     if args.decision and not (0<allow<2**32 and 0<deny<2**32):
         raise ValueError("invalid reason")
+    if wire==5:
+        if args.size!=30 or args.prefix or args.field or args.range:
+            raise ValueError("packet requires size 30 and its own length and field descriptors")
+        depth,items,data=args.limits or (2,3,6)
+        if depth!=2 or not 1<=items<=3 or not 0<=data<=6:
+            raise ValueError("expected packet limits: depth 2, items 1..3, data 0..6")
+        c=Packet(C.sizeof(Packet),6,5,1,17+2*bool(args.decision),5,30,0,
+                 bool(args.decision),allow,deny)
+        c.depth,c.items,c.data_bytes,c.field_count=depth,items,data,5+3*items
+        return c,dict(wire="packet",input_bytes=30,depth=depth,items=items,
+                      data_bytes=data,fields=c.field_count,projection="packet/1",
+                      decision=dict(allow=allow,deny=deny) if args.decision else None)
+    if args.limits:
+        raise ValueError("--limits requires --wire packet")
     flags=1+2*bool(args.decision)+4*(wire==3)+8*(wire==4)
     cls=Framed if wire==4 else Config
     c=cls(C.sizeof(cls),6,5,1,flags,wire,args.size,len(args.range),bool(args.decision),allow,deny)
@@ -108,7 +125,16 @@ def emit(args,src,c,contract,proof):
     (directory/"rule.brc").write_bytes(src)
     write(directory/"project.json",dict(schema="brownie.project/5",**project))
     write(directory/"deployment.json",dep)
-    print(json.dumps(dict(migration="review" if c.decision or c.wire>=3 else "automatic",deployment=dep)))
+    report=dict(migration="review" if c.decision or c.wire>=3 else "automatic",deployment=dep)
+    if c.wire==5:
+        # One shared session reservation covers both alternatives.
+        report["branches"]={}
+        for kind,fields in [("items",c.field_count),("status",5)]:
+            report["branches"][kind]=dict(
+                frame_fuel=str(proof.frame_fuel-c.field_count+fields),
+                parse_failure_fuel=str(1+fields+1),
+                session_bytes=str(proof.session_bytes))
+    print(json.dumps(report))
 
 def run(args,image,proof):
     g=json.loads(args.approval.read_bytes())
@@ -129,8 +155,8 @@ def run(args,image,proof):
                 raise ValueError("expected exactly one u32le frame")
             out,e=Output(),Event()
             status=api.step(session,a.generation,raw,len(raw),1,ref(out),ref(e))
-            if args.wire=="span" and status==0 and e.consumed!=len(raw):
-                raise ValueError("expected exactly one span frame")
+            if args.wire in ("span","packet") and status==0 and e.consumed!=len(raw):
+                raise ValueError("expected exactly one frame")
             result=None
             if e.produced:
                 tag=json.loads((SDK/"tags.json").read_text())[out.tag-1]
@@ -162,13 +188,14 @@ def run(args,image,proof):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--version",action="version",version="Brownie C 4.1.0 ABI 6 Fuel 5")
+    parser.add_argument("--version",action="version",version="Brownie C 4.2.0 ABI 6 Fuel 5")
     cmds=parser.add_subparsers(required=True,dest="cmd")
     for op in ("migrate","run"):
         sub=cmds.add_parser(op)
         sub.add_argument("source",type=Path)
-        sub.add_argument("--wire",choices=["cells","fixed","u32le","span"],required=True)
+        sub.add_argument("--wire",choices=["cells","fixed","u32le","span","packet"],required=True)
         sub.add_argument("--size",type=int,required=True)
+        sub.add_argument("--limits",nargs=3,type=int,metavar=("DEPTH","ITEMS","DATA_BYTES"))
         sub.add_argument("--prefix",nargs=4,metavar=("FORMAT","UNIT_BYTES","INCLUSION","MIN"))
         sub.add_argument("--field",nargs=6,metavar=("OFFSET","FORMAT","UNIT_BYTES","INCLUSION","MIN","MAX"))
         sub.add_argument("--range",nargs=3,action="append",default=[])

@@ -61,5 +61,24 @@ fn main() {
         session.step(&[3, 1, 1, 0], true, true).2,
         Some(Outcome::Value(2))
     );
+    let source = include_bytes!("../../examples/v4/packet.brc");
+    assert!(Image::compile_packet(source, u32::MAX, 6, None).is_err());
+    let packet = Image::compile_packet(source, 3, 6, None).unwrap();
+    let proof = packet.inspect().unwrap();
+    let grant = Approval::new(
+        proof.digest,
+        1,
+        proof.frame_fuel,
+        proof.frame_fuel,
+        proof.session_bytes,
+        1,
+        4,
+        3000,
+    );
+    let plan = packet.approve(&grant).unwrap();
+    let mut storage = vec![0; proof.session_bytes.div_ceil(8) as usize];
+    let mut s = plan.open(&mut storage).unwrap();
+    assert_eq!(s.step(&[0, 6, 2, 1, 1, 52], false, true).1.progress, 1);
+    assert_eq!(s.step(&[18, 0], true, true).2, Some(Outcome::Value(4660)));
     println!("PASS Rust decision roundtrip and generation");
 }

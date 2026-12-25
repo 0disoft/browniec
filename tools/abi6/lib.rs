@@ -188,6 +188,14 @@ struct FrameContract {
     offset: u32,
     reserved: u32,
 }
+#[repr(C)]
+struct PacketContract {
+    base: Contract,
+    depth: u32,
+    items: u32,
+    data_bytes: u32,
+    fields: u32,
+}
 pub struct Image(Api, Handle);
 pub struct Plan<'a>(&'a Image, Handle, u64);
 pub struct Session<'a> {
@@ -199,6 +207,28 @@ pub struct Session<'a> {
 impl Image {
     pub fn compile(src: &[u8], cfg: &Contract) -> Result<Self, u32> {
         Self::from_contract(src, cfg)
+    }
+    pub fn compile_packet(
+        src: &[u8],
+        items: u32,
+        data_bytes: u32,
+        reasons: Option<(u32, u32)>,
+    ) -> Result<Self, u32> {
+        if !(1..=3).contains(&items) || data_bytes > 6 {
+            return Err(1);
+        }
+        let mut base = Contract::new(Wire::Fixed, 30, reasons, &[])?;
+        base.size = size_of::<PacketContract>() as u32;
+        base.wire = 5;
+        base.features |= 16;
+        let packet = PacketContract {
+            base,
+            depth: 2,
+            items,
+            data_bytes,
+            fields: 5 + 3 * items,
+        };
+        Self::from_contract(src, (&raw const packet).cast())
     }
     pub fn compile_frame(
         src: &[u8],

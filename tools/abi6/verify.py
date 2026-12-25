@@ -26,6 +26,9 @@ def consumers(sdk,tmp):
     run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/"frames.c",
         "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/"frames")
     print(run(tmp/"frames"))
+    run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/"packet.c",
+        "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/"packet")
+    print(run(tmp/"packet"))
     old=ROOT/"build/sdk5"
     run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include","-I",old/"include",
         TEST/"parallel.c",lib/"libbrownie.so.6",old/"lib/libbrownie.so.5",
@@ -49,6 +52,7 @@ def exchange(sdk,tmp):
         validators[path.name.split(".")[0]]=Draft202012Validator(schema)
     assert len(validators)==5
     for case,wire,cap,payload,want in [
+        ("packet","packet",30,"0006020101341200",dict(tag="value",bits="4660")),
         ("frame","span",30,"00060101011101aa",dict(tag="value",bits="191")),
         ("record","fixed",3,"010203",dict(tag="value",bits="770")),
         ("record","u32le",3,"03000000010203",dict(tag="value",bits="770")),
@@ -90,6 +94,19 @@ def exchange(sdk,tmp):
         validators["evidence"].validate(read(evidence))
         assert read(evidence)["run_sha256"]==hashlib.sha256(text.encode()).hexdigest()
         assert int(result["fuel_used"])<=int(grant["frame_fuel"])
+        if wire=="packet":
+            assert report["branches"]["items"]["frame_fuel"]==dep["frame_fuel"]
+            assert report["branches"]["status"]["parse_failure_fuel"]=="7"
+            assert dep["features"]==17 and dep["contract"]["fields"]==14
+            assert not validators["deployment"].is_valid({**dep,"features":9})
+            for payload,value in [("000401021234","4660"),("0003010100","0"),
+                                  ("000b0101011106000102030405","6")]:
+                decoded=json.loads(run(*command[:-1],payload))
+                assert decoded["result"]==dict(tag="value",bits=value)
+            bad=json.loads(run(*command[:-1],"00060101011102aa0003010100",fail=True))
+            validators["run"].validate(bad)
+            assert bad["relative_offset"]=="8" and bad["consumed"]=="7" and not bad["produced"]
+            assert not run(*command,"--limits","2","2","6",fail=True)
         if wire=="span":
             assert dep["features"]==9
             assert not validators["deployment"].is_valid({**dep,"features":5})
