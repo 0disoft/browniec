@@ -1,19 +1,21 @@
 ---
 title: Soporte actual y limitaciones
-description: Límites verificados y alcance de plataforma para Brownie C 4.4.0 (ABI 6) y 3.70.0 (ABI 5).
+description: Límites verificados y alcance de plataforma para Brownie C 4.5.0 (ABI 6) y 3.70.0 (ABI 5).
 ---
 
-Brownie C mantiene límites estrictos de compilación y tiempo de ejecución a propósito para que la evaluación del código huésped siga siendo pequeña y predecible. Esta página recoge los límites de los SDK actuales para Linux AMD64 **Brownie C 4.4.0 (`ABI 6`)** y **Brownie C 3.70.0 (`ABI 5`)**.
+Brownie C mantiene límites estrictos de compilación y tiempo de ejecución a propósito para que la evaluación del código huésped siga siendo pequeña y predecible. Esta página recoge los límites de los SDK actuales para Linux AMD64 **Brownie C 4.5.0 (`ABI 6`)** y **Brownie C 3.70.0 (`ABI 5`)**.
 
-> **Referencia verificada**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · commit [`808fda6c`](https://github.com/0disoft/browniec/commit/808fda6c) (`ABI 6`)
+> **Referencia verificada**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · commit [`704bb641`](https://github.com/0disoft/browniec/commit/704bb641) (`ABI 6`)
 
 > **Advertencia**: No se recomienda usar Brownie C en proyectos críticos antes de `v7.7.0`. Cuando se publique `v7.0.0`, todas las versiones anteriores y sus dependencias descendentes serán eliminadas.
 
-## Brownie C 4.4.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.5.0 (`ABI 6`, `Fuel 5`)
 
 El SDK aislado en desarrollo `build/sdk6` incluye `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, cabeceras C y enlaces Rust sobre Fairy C `v4.38.0` (`fairyc-language/24`). Ejecuta una sola regla por unidad, exige prueba en cada ruta, usa memoria de sesión alineada del llamador y admite límites explícitos `span` y `field` opcional (wire `4`).
 
 La API de políticas en C y la CLI admiten hasta 16 reglas escalares obligatorias. Todas deben terminar antes de publicar el resultado. La denegación tiene prioridad. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
+
+Una sola aprobación vincula los campos validados del paquete y los datos del host al grafo de políticas. (`bc_get_frame_policy_v1`, `brownie.frame-policy/1`)
 
 El formato 5 selecciona packet/1 con profundidad 2, hasta tres elementos y seis bytes por elemento. La versión 2 distingue una secuencia ausente de un valor cero.
 
@@ -39,5 +41,5 @@ El SDK de reglas para Linux AMD64 incluye `./brownie`, `libbrownie.so.5`, enlace
 
 ## Plataforma y fuera de alcance
 
-- **Linux AMD64**: Entorno principal verificado para `ABI 6` (`4.4.0`, `libbrownie.so.6`, `libbc6frame.so`) y `ABI 5` (`3.70.0`, `libbrownie.so.5`).
+- **Linux AMD64**: Entorno principal verificado para `ABI 6` (`4.5.0`, `libbrownie.so.6`, `libbc6frame.so`) y `ABI 5` (`3.70.0`, `libbrownie.so.5`).
 - **Fuera de alcance**: JIT, GC, punto flotante (`f32`/`f64`), punteros sin procesar (`ptr`), FFI arbitraria de C, recursión, importaciones e hilos del huésped.

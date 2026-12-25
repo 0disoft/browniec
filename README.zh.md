@@ -4,7 +4,7 @@
 
 Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制记录等规则。用 Fairy C 编写的字节码虚拟机会在执行前进行静态检查，并在显式 Fuel 预算内运行，不包含垃圾回收、浮点运算或默认外部 I/O。
 
-[4.4.0 SDK（ABI 6）](docs/embedding/abi6.md) ·
+[4.5.0 SDK（ABI 6）](docs/embedding/abi6.md) ·
 [3.70.0 规则 SDK（ABI 5）](docs/embedding/abi5.md) ·
 [语言指南](tools/abi5/spec/language.md) ·
 [语法](tools/abi5/grammar.ebnf) ·
@@ -21,11 +21,13 @@ Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制�
 
 我们的目标是保持运行时精简，每个目标平台只分发必要的构建产物。验证结果仅适用于列出的平台和用例。请在实际应用中测量体积和延迟。
 
-## Brownie C 4.4.0（`ABI 6`，`Fuel 5`）
+## Brownie C 4.5.0（`ABI 6`，`Fuel 5`）
 
 Linux AMD64 上的隔离开发版 SDK（`build/sdk6`、`libbrownie.so.6`、`libbc6frame.so`）通过 C 与 Rust 接口及 `./brownie4` CLI（`migrate`、`run`、`--version`）导出 `bc_get_api_v6`。它链接一份独立的 Fairy C `v4.38.0`（`fairyc-language/24`）标量引擎副本，要求每条执行路径都有证明，在调用方持有的对齐会话内存中执行单规则单元，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。
 
 C 策略接口和命令行支持最多 16 条必执行的标量规则。所有检查完成后才发布结果，拒绝优先于允许。 (`bc_get_policy_v1`, `policy-check`, `policy-run`)
+
+一次审批即可将已验证的数据包字段和主机事实绑定到策略图。 (`bc_get_frame_policy_v1`, `brownie.frame-policy/1`)
 
 分帧规则示例（`examples/v4/frame.brc`）：
 
