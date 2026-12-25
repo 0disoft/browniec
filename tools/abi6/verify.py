@@ -19,8 +19,8 @@ def run(*args,fail=False):
 def consumers(sdk,tmp):
     lib=sdk/"lib"
     symbols=run("nm","-D","--defined-only",lib/"libbrownie.so.6")
-    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6"]
-    for test in ("session","frames","packet","stream","policy"):
+    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_frame_policy_v1@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6"]
+    for test in ("session","frames","packet","stream","policy","combined"):
         run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/(test+".c"),
             "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/test)
         print(run(tmp/test))
@@ -155,6 +155,42 @@ def policy(sdk,tmp):
                     '{"owner":true,"suspended":false,"owner":false}']:
         facts.write_text(invalid)
         assert not run(*command,fail=True)
+    combined=ROOT/"examples/v4/packet-access.json"
+    bound=json.loads(run(cli,"policy-check",combined))
+    call=[cli,"policy-run",combined,"--approval",approval,"--facts",facts,"--hex"]
+    facts.write_text('{"suspended":false}')
+    assert not run(*call,"0003010100",fail=True)
+    # Separately approved read-only parser + scalar graph as the migration oracle.
+    src=tmp/"presence.brc"
+    src.write_text("rule presence(data: bytes): i32 { return i32(data[3]) }")
+    params=[src,"--wire","packet","--size","30"]
+    target=tmp/"presence"
+    run(cli,"migrate",*params,"--output",target)
+    dep=json.loads((target/"deployment.json").read_text())
+    parser_grant=target/"grant.json"
+    parser_grant.write_text(json.dumps(dict(schema="brownie.approval/1",digest=dep["digest"],
+        generation="7",frames="1",feeds="1",deadline_ms="5000",memory=dep["session_bytes"],
+        frame_fuel=dep["frame_fuel"],total_fuel=dep["frame_fuel"])))
+    for raw,expected in [("0003010100",False),("0006020101341200",True),("0006020101000000",True)]:
+        parsed=json.loads(run(cli,"run",*params,"--approval",parser_grant,"--hex",raw))
+        present=parsed["result"]["bits"]=="1"
+        assert present==expected
+        for suspended in (False,True):
+            approval.write_text(json.dumps(grant))
+            facts.write_text(json.dumps(dict(owner=present,suspended=suspended)))
+            reference=json.loads(run(*command))
+            approval.write_text(json.dumps(dict(grant,schema="brownie.frame-policy-approval/1",
+                **{k:bound[k] for k in ("digest","fuel","memory")})))
+            facts.write_text(json.dumps(dict(suspended=suspended)))
+            actual=json.loads(run(*call,raw))
+            assert actual["completed"]==2 and actual["frame"]["consumed"]==len(raw)//2
+            assert actual["result"]==reference["result"] and actual["matches"]==reference["matches"]
+    failed=json.loads(run(*call,"000602010134",fail=True))
+    assert failed["completed"]==0 and failed["result"] is None and failed["frame"]["error"]
+    assert not run(*call,"0003010100ff",fail=True)
+    facts.write_text('{"sequenced":true,"suspended":false}')
+    assert not run(*call,"0003010100",fail=True)
+    print("PASS combined CLI and read-only scalar oracle")
     print("PASS isolated policy CLI, typed facts and capped diagnostics")
 
 if __name__=="__main__":

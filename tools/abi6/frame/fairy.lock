@@ -1,24 +1,24 @@
 {
   "native": {
-    "x86_64-linux-gnu/host-release": "1d76b47e75cccd5c34523876d252f78fbed62813b06c1d335c249aa7139962f2"
+    "x86_64-linux-gnu/host-release": "1e68ecd9a4c6ab479e044527117dad5b4745aa1ec4dbff95ef8cc0fd8e80b55e"
   },
   "schema": "fairyc.lock/v2",
   "packageInstanceAlgorithm": "fairyc.package-instance/v1",
   "sourceDigestAlgorithm": "fairyc.package-source/v1",
   "language": "fairyc-language/24",
-  "root": "fypi1-sha256-702cc4ec8c2d228e673483bc5003fe45a39eb1b9ba9047a190f8e0a782fbdc13",
+  "root": "fypi1-sha256-c96934a696606dd9b35ebee435f09594a9e55f00d1f796d3ade896ea1beb03bb",
   "packages": [
     {
-      "id": "fypi1-sha256-702cc4ec8c2d228e673483bc5003fe45a39eb1b9ba9047a190f8e0a782fbdc13",
+      "id": "fypi1-sha256-c96934a696606dd9b35ebee435f09594a9e55f00d1f796d3ade896ea1beb03bb",
       "role": "root",
       "packageUid": "browniec.frames",
       "sourceKind": "local",
       "localPath": ".",
       "sdkIdentity": "",
       "runtimeAbi": "",
-      "sourceIdentity": "fysrc1-sha256-149b60780169b52872405232d579293e53418f4c100f501b08f9dde1cf251fd9",
-      "sourceDigest": "fysrc1-sha256-149b60780169b52872405232d579293e53418f4c100f501b08f9dde1cf251fd9",
-      "version": "4.4.0",
+      "sourceIdentity": "fysrc1-sha256-b41732df2efd262fb4b8a97b9c3617ae7c06dd2b690fe84f8adddf055d05eae7",
+      "sourceDigest": "fysrc1-sha256-b41732df2efd262fb4b8a97b9c3617ae7c06dd2b690fe84f8adddf055d05eae7",
+      "version": "4.5.0",
       "features": []
     }
   ],

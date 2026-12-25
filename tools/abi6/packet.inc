@@ -24,12 +24,11 @@ static int valid_packet(const bc6_packet *limits) {
 
 /* Borrow only if the entire body can be consumed in this call. A split
    body is itself the live VM input for B6_STREAM. No address escapes. */
-static uint32_t read_packet(bc6_session *s,uint8_t *buf,const uint8_t *in,
+static uint32_t read_packet(bc6_session *s,const bc6_packet *limits,int project,
+                            uint8_t *buf,const uint8_t *in,
                             size_t n,int final,bc6_event *e,const uint8_t **input) {
-    const bc6_image *im=s->plan->image;
-    const bc6_packet *limits=&im->packet;
     packet_state *state=(packet_state *)(buf+PACKET_WIRE_BYTES);
-    uint8_t *v=im->contract.wire==B6_PACKET?buf+PACKET_WIRE_BYTES+sizeof *state:NULL;
+    uint8_t *v=project?buf+PACKET_WIRE_BYTES+sizeof *state:NULL;
     if (s->filled<2) {
         e->field_index=0;
         if (!fill_to(s,buf,in,n,0,2,e)) goto incomplete;

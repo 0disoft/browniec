@@ -78,6 +78,20 @@ typedef struct {
     void (*drop_route)(bp_route *);
 } bp_api;
 uint32_t bc_get_policy_v1(uint32_t,size_t,bp_api *);
+
+/* One source per schema entry. Item offsets 0,1 are tag and length,
+   offsets 2..7 select a byte within the item's declared data. */
+enum bp_source { BP_HOST=0, BP_VERSION, BP_KIND, BP_FLAGS, BP_HAS_SEQUENCE,
+                 BP_SEQUENCE, BP_STATUS, BP_COUNT, BP_TOTAL, BP_ITEM_BASE=10 };
+typedef struct {
+    uint32_t version,size;
+    uint32_t (*compile)(const bp_spec *,const bc6_packet *,const uint32_t *sources,
+                        size_t count,bp_graph **,bp_proof *);
+    /* Use bp_api for all other operations. NULL result requests backpressure. */
+    uint32_t (*step)(bp_session *,uint64_t generation,const uint8_t *,size_t,
+                     uint32_t final,bp_result *,bc6_event *,bp_report *);
+} bp_frame_api;
+uint32_t bc_get_frame_policy_v1(uint32_t,size_t,bp_frame_api *);
 #ifdef __cplusplus
 }
 #endif

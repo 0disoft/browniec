@@ -65,12 +65,24 @@ def bits(t,v):
     signed=t.startswith("i") and t!="index"
     return integer(v,-(1<<(width-1)) if signed else 0,(1<<(width-signed))-1)&MASK
 
-def execute(args,library,Config,number,check):
+FrameApi=layout("FrameApi",(U,"version size"),(C.CFUNCTYPE(U,P,P,P,L,P,P),"compile"),
+                (C.CFUNCTYPE(U,P,L,P,L,U,P,P,P),"step"))
+SLOTS={k:i for i,k in enumerate("host version kind flags has_sequence sequence status count total".split())}
+for item in range(3):
+    for index,part in enumerate(["tag","length",*[f"data.{j}" for j in range(6)]]):
+        SLOTS[f"item.{item}.{part}"]=10+8*item+index
+
+def execute(args,library,Config,Event,number,check):
     Node=layout("Node",(U,"id publish reason count"),(C.c_char_p,"source"),(L,"bytes"),
                 (Config,"contract"),(Edge*8,"edges"))
     Spec=layout("Spec",(U,"size abi target fuel fields nodes"),(Field*16,"schema"),(Node*16,"rules"))
     doc=load(args.source)
-    require(set(doc)=={"schema","fields","nodes"} and doc["schema"]=="brownie.policy-graph/1")
+    framed=doc.get("schema")=="brownie.frame-policy/1"
+    if framed:
+        require(set(doc)=={"schema","fields","nodes","packet","slots"})
+    else:
+        require(set(doc)=={"schema","fields","nodes"} and doc["schema"]=="brownie.policy-graph/1")
+        require(getattr(args,"hex",None) is None)
     schema,nodes=doc["fields"],doc["nodes"]
     require(type(schema) is dict and type(nodes) is list and len(schema)<=16 and 1<=len(nodes)<=16)
     spec=Spec(C.sizeof(Spec),6,1,5,len(schema),len(nodes))
@@ -101,7 +113,20 @@ def execute(args,library,Config,number,check):
     api=Api()
     check(library.bc_get_policy_v1(1,C.sizeof(api),C.byref(api)))
     proof,graph,plan,session=Proof(),P(),P(),P()
-    rc=api.compile(C.byref(spec),C.byref(graph),C.byref(proof))
+    hosts=set(schema)
+    if framed:
+        packet,slots=doc["packet"],doc["slots"]
+        keys=["depth","items","data_bytes","fields"]
+        require(type(packet) is dict and set(packet)==set(keys))
+        require(type(slots) is dict and slots.keys()==schema.keys())
+        limits=(U*4)(*(integer(packet[k]) for k in keys))
+        sources=(U*len(schema))(*(SLOTS[slots[k]] for k in schema))
+        hosts={k for k in schema if slots[k]=="host"}
+        frame=FrameApi()
+        check(library.bc_get_frame_policy_v1(1,C.sizeof(frame),C.byref(frame)))
+        rc=frame.compile(C.byref(spec),limits,sources,len(schema),C.byref(graph),C.byref(proof))
+    else:
+        rc=api.compile(C.byref(spec),C.byref(graph),C.byref(proof))
     require(not rc,f"policy status {rc}, rule {proof.culprit}, argument {proof.argument}")
     try:
         digest=proof.digest.decode()
@@ -112,12 +137,12 @@ def execute(args,library,Config,number,check):
         a=load(args.approval)
         limits="generation fuel memory deadline_ms calls".split()
         require(set(a)=={"schema","digest","details","safe_integer",*limits}
-                and a["schema"]=="brownie.policy-approval/1" and a["digest"]==digest
+                and a["schema"]==("brownie.frame-policy-approval/1" if framed else "brownie.policy-approval/1") and a["digest"]==digest
                 and type(a["safe_integer"]) is bool,"invalid policy approval")
         grant=Grant(proof.digest,*(number(a[k]) for k in limits),integer(a["details"],0,16),a["safe_integer"])
         check(api.approve(graph,C.byref(grant),C.byref(plan)))
         values=load(args.facts)
-        require(values.keys()==schema.keys(),"fact set differs")
+        require(values.keys()==hosts,"fact set differs")
         facts=(Fact*16)()
         for i,(key,v) in enumerate(values.items()):
             t=schema[key]["type"]
@@ -125,7 +150,18 @@ def execute(args,library,Config,number,check):
         memory=C.create_string_buffer(proof.memory)
         check(api.open(plan,facts,len(values),memory,len(memory),C.byref(session)))
         output,report=Result(),Report()
-        rc=api.step(session,proof.fuel,0,C.byref(output),C.byref(report))
+        extra={}
+        if framed:
+            require(args.hex is not None and re.fullmatch(r"(?:[0-9a-fA-F]{2}){0,32}",args.hex),
+                    "expected one hex packet")
+            raw=bytes.fromhex(args.hex)
+            require(len(raw)<=2+int.from_bytes(raw[:2],"big"),"unexpected packet tail")
+            e=Event()
+            rc=frame.step(session,grant.generation,raw,len(raw),1,C.byref(output),C.byref(e),C.byref(report))
+            extra=dict(completed=report.completed,frame=dict(progress=e.progress,consumed=e.consumed,
+                       error=e.error,offset=e.absolute_offset,field=None if e.field_index==MASK else e.field_index))
+        else:
+            rc=api.step(session,proof.fuel,0,C.byref(output),C.byref(report))
         result=None
         if report.produced:
             if output.tag:
@@ -133,7 +169,7 @@ def execute(args,library,Config,number,check):
                             winner=output.winner or None,reason=output.reason or None)
             else:
                 result=[dict(id=v.id,type=v.type,bits=str(v.bits)) for v in output.values[:output.count]]
-        print(json.dumps(dict(status=rc,generation=str(report.generation),spent=str(report.spent),
+        print(json.dumps(dict(**extra,status=rc,generation=str(report.generation),spent=str(report.spent),
             known=bool(report.known),result=result,node=report.node or None,error=report.error,
             failure=report.failure.decode(),guest=report.guest,
             offset=None if report.offset==MASK else report.offset,

@@ -50,7 +50,7 @@ def build():
                     "-I", out/"include", "-I", host, HERE/"session.c", host/"reference_clock.c",
                     host/"runtime.c", obj, "-L", out/"lib", "-lbc6frame", "-Wl,-rpath,$ORIGIN", "-l:libcrypto.so.3", "-o", lib], check=True)
     (out/"lib/libbrownie.so").symlink_to(lib.name)
-    (out/"receipt.json").write_text(json.dumps(dict(version="4.4.0", frame=digest(frame), abi=6, fuel=5,
+    (out/"receipt.json").write_text(json.dumps(dict(version="4.5.0", frame=digest(frame), abi=6, fuel=5,
         compilerRevision=PIN["revision"], engine=digest(obj), library=digest(lib)),indent=2)+"\n")
     link = out/"current"
     link.symlink_to(out)

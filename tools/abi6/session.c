@@ -234,7 +234,7 @@ static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_
     }
     const uint8_t *body=buf+head;
     if (packet_wire(c->wire)) {
-        uint32_t status=read_packet(s,buf,in,n,final,e,&body);
+        uint32_t status=read_packet(s,&p->image->packet,c->wire==B6_PACKET,buf,in,n,final,e,&body);
         if (status || e->progress==B6_NEED_INPUT) return status;
         target=head+(c->wire==B6_PACKET?PROJECTION_BYTES:s->width);
     } else if (c->wire==B6_SPAN) {

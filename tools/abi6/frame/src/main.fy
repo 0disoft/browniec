@@ -62,3 +62,18 @@ export policy_wins(previous: i64, prior_id: i64, vote: i64, node: i64) -> i64 {
     if vote == 3 { return 1 }
     return 0
 }
+
+// An absent wire field must never become a policy fact through zero padding.
+// Item slots start at 10 with a stride of eight (tag, length, six bytes).
+export slot_present(slot: i64, version: i64, kind: i64, sequence: i64,
+                    count: i64, length: i64, item: i64, byte_index: i64) -> i64 {
+    if slot == 3 && version != 2 { return 0 }
+    if slot == 5 && sequence == 0 { return 0 }
+    if slot == 6 && kind != 2 { return 0 }
+    if slot >= 7 && kind != 1 { return 0 }
+    if slot >= 10 {
+        if item >= count { return 0 }
+        if byte_index >= length { return 0 }
+    }
+    return 1
+}

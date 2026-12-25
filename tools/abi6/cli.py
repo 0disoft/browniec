@@ -188,7 +188,7 @@ def run(args,image,proof):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--version",action="version",version="Brownie C 4.4.0 ABI 6 Fuel 5")
+    parser.add_argument("--version",action="version",version="Brownie C 4.5.0 ABI 6 Fuel 5")
     cmds=parser.add_subparsers(required=True,dest="cmd")
     for op in ("migrate","run"):
         sub=cmds.add_parser(op)
@@ -212,13 +212,14 @@ def main():
         if command=="policy-run":
             sub.add_argument("--approval",type=Path,required=True)
             sub.add_argument("--facts",type=Path,required=True)
+            sub.add_argument("--hex")
     args=parser.parse_args()
     try:
         if args.cmd.startswith("policy-"):
             import sys
             sys.dont_write_bytecode=True
             import brownie_policy
-            return brownie_policy.execute(args,library,Config,number,check)
+            return brownie_policy.execute(args,library,Config,Event,number,check)
         c,contract=config(args)
         with args.source.open("rb") as f:
             src=f.read(65537)

@@ -1,0 +1,21 @@
+{
+  "schema": "brownie.frame-policy/1",
+  "packet": {"depth": 2, "items": 3, "data_bytes": 6, "fields": 14},
+  "slots": {"sequenced": "has_sequence", "suspended": "host"},
+  "fields": {
+    "sequenced": {"type": "bool", "min": false, "max": true},
+    "suspended": {"type": "bool", "min": false, "max": true}
+  },
+  "nodes": [
+    {
+      "id": 10, "source": "rule owner(x: bool): i32 { if x { return 1 }\nreturn 2 }",
+      "bind": {"x": "sequenced"}, "publish": false, "reason": 0,
+      "vote": {"allow": 101, "deny": 102}
+    },
+    {
+      "id": 20, "source": "rule suspension(x: bool): i32 { if x { return 0 }\nreturn 2 }",
+      "bind": {"x": "suspended"}, "publish": false, "reason": 0,
+      "vote": {"allow": 201, "deny": 202}
+    }
+  ]
+}

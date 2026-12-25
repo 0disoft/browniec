@@ -13,7 +13,12 @@ typedef struct {
     bp_field schema[BP_MAX];
     policy_key order[BP_MAX];
 } policy_identity;
+typedef struct {
+    bc6_packet limits;
+    uint32_t sources[BP_MAX];
+} frame_binding;
 struct bp_graph {
+    frame_binding frame;
     _Atomic size_t refs;
     policy_identity key;
     bp_proof proof;
@@ -47,6 +52,16 @@ static void graph_drop(bp_graph *g) {
     if (!g || atomic_fetch_sub(&g->refs,1)!=1) return;
     for (unsigned i=0;i<g->key.nodes;i++) release_image(g->images[i]);
     free(g);
+}
+static int policy_digest(const void *key,size_t size,bp_proof *proof) {
+    unsigned char hash[32];
+    if (!SHA256(key,size,hash)) return 0;
+    const char *hex="0123456789abcdef";
+    for (unsigned i=0;i<32;i++) {
+        proof->digest[2*i]=hex[hash[i]>>4];
+        proof->digest[2*i+1]=hex[hash[i]&15];
+    }
+    return 1;
 }
 static uint32_t graph_compile(const bp_spec *spec,bp_graph **out,bp_proof *proof) {
     if (!spec || !proof || !out || spec->size!=sizeof *spec) return B6_ARGUMENT;
@@ -163,13 +178,7 @@ static uint32_t graph_compile(const bp_spec *spec,bp_graph **out,bp_proof *proof
     if ((!outputs && !g->access) || (outputs && g->access)) { rc=BP_BINDING; goto fail; }
     if (workspace>SIZE_MAX-sizeof(bp_session)) { rc=B6_LIMIT; goto fail; }
     proof->memory=sizeof(bp_session)+workspace;
-    unsigned char hash[32];
-    if (!SHA256((const unsigned char *)key,sizeof *key,hash)) { rc=B6_LIMIT; goto fail; }
-    const char *hex="0123456789abcdef";
-    for (unsigned i=0;i<32;i++) {
-        proof->digest[2*i]=hex[hash[i]>>4];
-        proof->digest[2*i+1]=hex[hash[i]&15];
-    }
+    if (!policy_digest(key,sizeof *key,proof)) { rc=B6_LIMIT; goto fail; }
     proof->culprit=proof->argument=0;
     g->proof=*proof;
     *out=g;
@@ -213,13 +222,31 @@ static uint32_t policy_approve(bp_graph *g,const bp_grant *grant,bp_plan **out) 
     *out=p;
     return B6_OK;
 }
+static uint32_t direct_ranges(const bp_session *s,const bp_graph *g,int packet) {
+    /* Reject direct fact range violations before the first guest starts. */
+    for (unsigned i=0;i<g->key.nodes;i++) {
+        const bc6_contract *c=&g->images[i]->contract;
+        for (unsigned j=0;j<c->range_count;j++) {
+            bc6_range bound=c->ranges[j];
+            unsigned slot=g->key.order[i].args[bound.field];
+            if (slot<BP_MAX && !!g->frame.sources[slot]==packet &&
+                 s->facts[slot]-bound.minimum>bound.maximum-bound.minimum)
+                return B6_INPUT;
+        }
+    }
+    return B6_OK;
+}
+#include "combined.inc"
+
 static uint32_t policy_open(bp_plan *p,const bp_fact *facts,size_t count,void *memory,
                             size_t bytes,bp_session **out) {
     if (!p || !out || !memory || (uintptr_t)memory%8 || (!facts && count)) return B6_ARGUMENT;
     *out=NULL;
     bp_graph *g=p->graph;
     if (bytes<g->proof.memory) return B6_LIMIT;
-    if (count!=g->key.fields) return B6_INPUT;
+    unsigned hosts=0;
+    for (unsigned i=0;i<g->key.fields;i++) hosts+=!g->frame.sources[i];
+    if (count!=hosts) return B6_INPUT;
     bp_session *s=memory;
     memset(s,0,sizeof *s);
     uint32_t seen=0;
@@ -227,31 +254,23 @@ static uint32_t policy_open(bp_plan *p,const bp_fact *facts,size_t count,void *m
         const bp_fact *f=facts+i;
         if (!policy_name(f->name)) return B6_INPUT;
         unsigned j=0;
-        while (j<count && strcmp(g->key.schema[j].name,f->name)) j++;
-        if (j==count || (seen&(1u<<j))) return B6_INPUT;
+        while (j<g->key.fields && strcmp(g->key.schema[j].name,f->name)) j++;
+        if (j==g->key.fields || g->frame.sources[j] || (seen&(1u<<j))) return B6_INPUT;
         const bp_field *field=g->key.schema+j;
         if (field->type!=f->type || !canonical_cell(field->type,f->bits) ||
             f->bits-field->min>field->max-field->min) return B6_INPUT;
         s->facts[j]=f->bits;
         seen|=1u<<j;
     }
-    /* Reject direct fact range violations before the first guest starts. */
-    for (unsigned i=0;i<g->key.nodes;i++) {
-        const bc6_contract *c=&g->images[i]->contract;
-        for (unsigned j=0;j<c->range_count;j++) {
-            bc6_range bound=c->ranges[j];
-            unsigned slot=g->key.order[i].args[bound.field];
-            if (slot<BP_MAX && s->facts[slot]-bound.minimum>bound.maximum-bound.minimum)
-                return B6_INPUT;
-        }
-    }
+    if (direct_ranges(s,g,0)) return B6_INPUT;
+    if (g->frame.limits.depth) memset(s->scratch,0,sizeof(bc6_session)+PACKET_V42_BYTES);
     pthread_mutex_lock(&p->gate);
     if (p->revoked) { pthread_mutex_unlock(&p->gate); return B6_STALE; }
     atomic_fetch_add(&p->refs,1);
     s->plan=p;
     atomic_init(&s->busy,0);
     s->deadline=deadline_after(p->grant.deadline_ms);
-    s->report=(bp_report){.generation=p->grant.generation,.known=1,.spent=count+g->key.nodes,.offset=BC6_UNKNOWN};
+    s->report=(bp_report){.generation=p->grant.generation,.known=1,.spent=g->key.fields+g->key.nodes,.offset=BC6_UNKNOWN};
     if (g->access) s->staged.decision.tag=B6_NO_MATCH;
     *out=s;
     pthread_mutex_unlock(&p->gate);
@@ -326,16 +345,31 @@ static uint32_t evaluate_node(bp_session *s,unsigned i,uint64_t ceiling) {
     r->completed++;
     return B6_OK;
 }
-static uint32_t policy_step(bp_session *s,uint64_t slice,uint64_t ceiling,
-                            bp_result *out,bp_report *report) {
-    if (!s || !out || !report) return B6_ARGUMENT;
+static void copy_report(bp_report *out,const bp_report *r,int hide_votes) {
+    *out=*r;
+    if (hide_votes) {
+        out->matches=out->details=0;
+        memset(out->match_ids,0,sizeof out->match_ids);
+        memset(out->match_tags,0,sizeof out->match_tags);
+        memset(out->match_reasons,0,sizeof out->match_reasons);
+        memset(out->trace,0,sizeof out->trace);
+    }
+}
+static uint32_t step_common(bp_session *s,uint64_t slice,uint64_t ceiling,
+                            bp_result *out,bp_report *report,uint64_t generation,
+                            const uint8_t *input,size_t n,unsigned final,bc6_event *frame) {
+    if (!s || !report || (!frame && !out) ||
+        !!s->plan->graph->frame.limits.depth!=!!frame) return B6_ARGUMENT;
     if (atomic_exchange(&s->busy,1)) return B6_BUSY;
     bp_plan *p=s->plan;
     bp_graph *g=p->graph;
     bp_report *r=&s->report;
     pthread_mutex_lock(&p->gate);
+    if (frame) *frame=(bc6_event){.generation=r->generation,.field_index=BC6_UNKNOWN,
+        .source_offset=BC6_UNKNOWN,.fuel_known=r->known,.fuel_used=r->spent,
+        .final=s->done,.progress=B6_HALTED};
     if (s->done) {
-        *report=*r;
+        copy_report(report,r,frame!=NULL);
         report->produced=0;
         pthread_mutex_unlock(&p->gate);
         atomic_store(&s->busy,0);
@@ -345,14 +379,23 @@ static uint32_t policy_step(bp_session *s,uint64_t slice,uint64_t ceiling,
     r->required=0;
     if (s->calls==p->grant.calls) rc=B6_LIMIT;
     else s->calls++;
+    if (frame && generation!=r->generation) rc=B6_STALE;
+    int parsing=frame && !r->completed;
     for (;;) {
         if (p->revoked) rc=B6_STALE;
         if (!rc && bc_runtime_engine_monotonic_ticks()>=s->deadline) rc=B6_DEADLINE;
         if (rc) break;
+        if (parsing) {
+            parsing=0;
+            frame->progress=0;
+            rc=bind_packet(s,input,n,final,frame);
+            if (rc || frame->progress==B6_NEED_INPUT) break;
+            continue;
+        }
         unsigned i=r->completed;
         if (i==g->key.nodes) {
             r->node=0;
-            if (!slice) { r->required=1; rc=BP_WAIT; break; }
+            if (!slice || !out) { r->required=1; rc=BP_WAIT; break; }
             r->spent++;
             *out=s->staged;
             r->produced=1;
@@ -368,12 +411,43 @@ static uint32_t policy_step(bp_session *s,uint64_t slice,uint64_t ceiling,
         if (!rc && r->spent-before>need) rc=B6_LIMIT;
         if (!rc) slice-=r->spent-before;
     }
+    s->done=rc!=BP_WAIT && !(frame && !rc && frame->progress==B6_NEED_INPUT);
+    if (frame) {
+        if (rc==BP_WAIT) {
+            frame->progress=B6_NEED_OUTPUT;
+            frame->required=sizeof *out;
+            frame->available=0;
+            rc=B6_OK;
+        } else if (rc) frame->progress=B6_HALTED;
+        else if (r->produced) {
+            frame->progress=B6_COMPLETE;
+            frame->produced=1;
+            frame->guest=B6_RETURN;
+        }
+        frame->fuel_known=r->known;
+        frame->fuel_used=r->spent;
+        frame->final=s->done;
+    }
     s->status=rc;
-    s->done=rc!=BP_WAIT;
-    *report=*r;
+    copy_report(report,r,frame && !r->produced);
     pthread_mutex_unlock(&p->gate);
     atomic_store(&s->busy,0);
     return rc;
+}
+
+static uint32_t policy_step(bp_session *s,uint64_t slice,uint64_t ceiling,
+                            bp_result *out,bp_report *report) {
+    return step_common(s,slice,ceiling,out,report,0,NULL,0,0,NULL);
+}
+static uint32_t frame_step(bp_session *s,uint64_t generation,const uint8_t *input,
+                           size_t n,uint32_t final,bp_result *out,bc6_event *event,bp_report *report) {
+    if (!event || (n && !input) || final>1) return B6_ARGUMENT;
+    return step_common(s,UINT64_MAX,0,out,report,generation,input,n,final,event);
+}
+uint32_t bc_get_frame_policy_v1(uint32_t version,size_t capacity,bp_frame_api *out) {
+    if (!out || version!=1 || capacity<sizeof *out) return B6_UNSUPPORTED;
+    *out=(bp_frame_api){1,sizeof *out,frame_compile,frame_step};
+    return B6_OK;
 }
 
 /* One route owner supplies completed shadow sessions. No raw values leave
@@ -412,6 +486,7 @@ static uint32_t compare6(bp_route *r,const bp_session *a,const bp_session *b,bp_
     const policy_identity *left=&a->plan->graph->key,*right=&b->plan->graph->key;
     if (!a->done || !b->done || !x->known || !y->known || x->truncated || y->truncated ||
         (a->status && a->status!=B6_STOPPED) || (b->status && b->status!=B6_STOPPED) ||
+        memcmp(&a->plan->graph->frame,&b->plan->graph->frame,sizeof(frame_binding)) ||
         left->fields!=right->fields || memcmp(left->schema,right->schema,sizeof left->schema) ||
         memcmp(a->facts,b->facts,sizeof a->facts)) return BP_REVIEW;
     for (unsigned i=0;i<x->details || i<y->details;i++) {
