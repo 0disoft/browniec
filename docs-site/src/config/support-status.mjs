@@ -1,6 +1,6 @@
 /**
- * Single source of truth for Brownie C's verified support snapshot,
- * ABI 5 rule SDK limits, and legacy public browniec CLI caps.
+ * Single source of truth for Brownie C's current verified SDK limits
+ * (ABI 5 rule SDK and isolated ABI 6 development SDK).
  * Validated across all locale status-and-limits pages by scripts/check-navigation.mjs.
  */
 export const supportStatus = {
@@ -10,8 +10,7 @@ export const supportStatus = {
 		version: '3.70.0',
 		abi: '5',
 		costModel: 'brownie.fuel/4',
-		fairyVersion: 'v3.30.0',
-		devFairyVersion: 'v4.38.0',
+		fairyVersion: 'v4.38.0',
 	},
 	abi6: {
 		version: '4.1.0',
@@ -34,21 +33,16 @@ export const supportStatus = {
 		inputBytes: '1048576',
 		batchRows: '4096',
 	},
-	legacyLimits: {
-		sourceFileCount: '1',
-		projectSourcesDefault: '16',
-		projectSourcesMax: '32',
-		sourceMaxBytes: '4096',
-		sourceMaxTokens: '1024',
-		maxFunctions: '16',
-		globalRegisters: '128',
-		vmInstructions: '256',
-		maxCallFrames: '32',
-		aggregateSites: '16',
-		maxArrayElements: '4096',
-		arenaKiB: '64',
-		defaultFuel: '256',
-		maxFuel: '16000000',
-	},
-	requiredTokens: ['3.70.0', 'ABI 5', 'brownie.fuel/4', 'v3.30.0', 'libbrownie.so.5'],
+	requiredTokens: [
+		'4.1.0',
+		'ABI 6',
+		'Fuel 5',
+		'b399e5ac',
+		'3.70.0',
+		'ABI 5',
+		'brownie.fuel/4',
+		'v4.38.0',
+		'libbrownie.so.5',
+		'libbrownie.so.6',
+	],
 };

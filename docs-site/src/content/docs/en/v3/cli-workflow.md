@@ -27,7 +27,7 @@ The `./brownie` launcher runs the ABI 5 trusted command-line host built into `bu
 | `tick-record TICK ACTIVE --inputs FILE` | Save a replay case using explicit inputs |
 | `tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | Locate the first difference, including intermediate results |
 | `tick-replay --suite SUITE ACTIVE CANDIDATE` | Evaluate required cases and allowed changes without switching sessions |
-| `migrate PROJECT` | Migrate older project manifests |
+| `migrate PROJECT` | Migrate project manifests |
 | `limits [--json]` | Show active ABI 5 limits and type IDs |
 
 ## Typical Deployment Review Flow

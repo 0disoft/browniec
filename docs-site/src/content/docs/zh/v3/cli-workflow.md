@@ -27,7 +27,7 @@ description: Brownie C 3.70.0(ABI 5) 子命令参考以及项目创建、准备�
 | `tick-record TICK ACTIVE --inputs FILE` | 使用指定输入保存回放用例 |
 | `tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | 定位首次差异，包括中间结果 |
 | `tick-replay --suite SUITE ACTIVE CANDIDATE` | 检查必选用例与允许的变更，不切换会话 |
-| `migrate PROJECT` | 迁移旧版项目清单 |
+| `migrate PROJECT` | 迁移项目清单 |
 | `limits [--json]` | 显示当前 ABI 5 上限与类型 ID |
 
 ## 常见部署评审流程

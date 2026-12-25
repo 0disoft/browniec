@@ -27,7 +27,7 @@ description: Brownie C 3.70.0(ABI 5)의 서브커맨드와 프로젝트 생성, 
 | `tick-record TICK ACTIVE --inputs FILE` | 지정한 입력으로 재생 사례 저장 |
 | `tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | 중간 결과를 포함해 첫 차이 추적 |
 | `tick-replay --suite SUITE ACTIVE CANDIDATE` | 세션 전환 없이 필수 사례와 허용 변경 평가 |
-| `migrate PROJECT` | 이전 프로젝트 매니페스트 마이그레이션 |
+| `migrate PROJECT` | 프로젝트 매니페스트 마이그레이션 |
 | `limits [--json]` | ABI 5 제한값과 타입 ID 조회 |
 
 ## 일반적인 배포 검토 흐름

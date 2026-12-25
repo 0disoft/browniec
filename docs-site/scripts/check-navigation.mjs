@@ -143,11 +143,7 @@ const validateSupportStatusDocuments = () => {
 			failures.push(`${relPath}: missing verified baseline commit "${supportStatus.baseline.commit}"`);
 		}
 
-		const limitGroups = [
-			['abi5Limits', supportStatus.abi5Limits],
-			['legacyLimits', supportStatus.legacyLimits],
-			['limits', supportStatus.limits],
-		];
+		const limitGroups = [['abi5Limits', supportStatus.abi5Limits]];
 
 		for (const [groupName, groupLimits] of limitGroups) {
 			for (const [key, value] of Object.entries(groupLimits ?? {})) {

@@ -27,7 +27,7 @@ El lanzador `./brownie` ejecuta el host CLI de confianza para ABI 5 compilado en
 | `tick-record TICK ACTIVE --inputs FILE` | Guardar un caso con entradas explícitas |
 | `tick-replay CASE ACTIVE CANDIDATE --inputs FILE --trace` | Localizar la primera diferencia, incluidos los resultados intermedios |
 | `tick-replay --suite SUITE ACTIVE CANDIDATE` | Evaluar casos obligatorios y cambios permitidos sin cambiar de sesión |
-| `migrate PROJECT` | Migra manifiestos de proyecto antiguos |
+| `migrate PROJECT` | Migra manifiestos de proyecto |
 | `limits [--json]` | Muestra límites ABI 5 activos e IDs de tipo |
 
 ## Flujo habitual de revisión

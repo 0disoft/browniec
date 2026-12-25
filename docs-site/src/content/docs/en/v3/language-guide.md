@@ -3,7 +3,7 @@ title: v3 Language Guide
 description: Compact reference for Brownie C 3.70.0 (ABI 5) v3 syntax, types, error handling, packed layouts, and record field operations.
 ---
 
-Brownie C v3 is designed for bounded rule evaluation and binary record inspection. It is separate from the legacy `browniec` (`module main;`) syntax.
+Brownie C v3 is designed for bounded rule evaluation and binary record inspection.
 
 ## File Structure and Restrictions
 
