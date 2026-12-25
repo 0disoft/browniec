@@ -1,0 +1,19 @@
+{
+  "schema": "brownie.policy-graph/1",
+  "fields": {
+    "owner": {"type": "bool", "min": false, "max": true},
+    "suspended": {"type": "bool", "min": false, "max": true}
+  },
+  "nodes": [
+    {
+      "id": 10, "source": "rule owner(x: bool): i32 { if x { return 1 }\nreturn 2 }",
+      "bind": {"x": "owner"}, "publish": false, "reason": 0,
+      "vote": {"allow": 101, "deny": 102}
+    },
+    {
+      "id": 20, "source": "rule suspension(x: bool): i32 { if x { return 0 }\nreturn 2 }",
+      "bind": {"x": "suspended"}, "publish": false, "reason": 0,
+      "vote": {"allow": 201, "deny": 202}
+    }
+  ]
+}

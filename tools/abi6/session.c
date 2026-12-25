@@ -1,5 +1,5 @@
 /* Reuse the pinned Fairy engine and private host helpers in one translation
-   unit. Only bc_get_api_v6 is exported by this library. */
+   unit. Only versioned API getters are public. */
 #include "brownie_v6.h"
 #include "host.c"
 extern unsigned char *SHA256(const unsigned char *, size_t, unsigned char *);
@@ -218,7 +218,7 @@ static uint32_t revoke6(bc6_image *im,uint64_t generation) {
     return rc?B6_BUSY:B6_OK;
 }
 
-static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_event *e) {
+static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_event *e,uint64_t ceiling) {
     bc6_plan *p=s->plan;
     const bc6_contract *c=&p->image->contract;
     const size_t head=prefix(p->image);
@@ -284,7 +284,9 @@ static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_
         }
     }
     bc5_result result={0};
-    uint32_t rc=run_row(1,p->engine,&p->engine->grant.limits,body,target-head,
+    bc5_limits limits=p->engine->grant.limits;
+    if (ceiling && ceiling<limits.fuel) limits.fuel=ceiling;
+    uint32_t rc=run_row(1,p->engine,&limits,body,target-head,
                         &result,s->storage,s->deadline);
     if (rc==BC5_DENIED || rc==BC5_ARGUMENT) { e->guest=B6_INVALID; return B6_INPUT; }
     if (rc) { e->fuel_known=0; return rc==BC5_REVOKED?B6_STALE:B6_DEADLINE; }
@@ -332,7 +334,7 @@ static uint32_t step6(bc6_session *s,uint64_t gen,const uint8_t *in,size_t n,uin
     } else if (!rc && !s->pending) {
         s->feeds++;
         pthread_mutex_unlock(gate);
-        rc=receive(s,in,n,final,e);
+        rc=receive(s,in,n,final,e,0);
         pthread_mutex_lock(gate);
         uint32_t after=live(s);
         if (after) rc=after;
@@ -374,3 +376,5 @@ uint32_t bc_get_api_v6(uint32_t abi,size_t size,bc6_api *api) {
                    step6,cancel6,revoke6,close6,release_plan,release_image};
     return B6_OK;
 }
+
+#include "policy.inc"

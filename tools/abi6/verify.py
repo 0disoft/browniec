@@ -19,8 +19,8 @@ def run(*args,fail=False):
 def consumers(sdk,tmp):
     lib=sdk/"lib"
     symbols=run("nm","-D","--defined-only",lib/"libbrownie.so.6")
-    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6"]
-    for test in ("session","frames","packet","stream"):
+    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6"]
+    for test in ("session","frames","packet","stream","policy"):
         run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/(test+".c"),
             "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/test)
         print(run(tmp/test))
@@ -131,6 +131,32 @@ def exchange(sdk,tmp):
     assert report=={"migration":"stay","status":4} and not (tmp/"stay").exists()
     print("PASS TypeScript, five schemas, CLI migration, approval and evidence")
 
+def policy(sdk,tmp):
+    cli=sdk/"bin/brownie"
+    source=ROOT/"examples/v4/access.json"
+    proof=json.loads(run(cli,"policy-check",source))
+    assert proof["order"]==[10,20]
+    grant=dict(schema="brownie.policy-approval/1",digest=proof["digest"],generation="7",
+               fuel=proof["fuel"],memory=proof["memory"],deadline_ms="5000",calls="1",
+               details=0,safe_integer=True)
+    approval=tmp/"approval.json"
+    facts=tmp/"facts.json"
+    approval.write_text(json.dumps(grant))
+    command=[cli,"policy-run",source,"--approval",approval,"--facts",facts]
+    for owner,suspended,expected in [(True,True,"deny"),(True,False,"allow"),(False,False,"no_match")]:
+        facts.write_text(json.dumps(dict(owner=owner,suspended=suspended)))
+        result=json.loads(run(*command))
+        assert result["result"]["tag"]==expected and result["truncated"] and not result["steps"]
+        assert int(result["spent"])<=int(proof["fuel"])
+        if expected=="deny":
+            assert [v["tag"] for v in result["matches"]]==["allow","deny"]
+            assert result["result"]["reason"]==202
+    for invalid in ['{"owner":1,"suspended":false}', '{"owner":true}',
+                    '{"owner":true,"suspended":false,"owner":false}']:
+        facts.write_text(invalid)
+        assert not run(*command,fail=True)
+    print("PASS isolated policy CLI, typed facts and capped diagnostics")
+
 if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("tests require assertions")
@@ -140,3 +166,4 @@ if __name__=="__main__":
         shutil.copytree(ROOT/"build/sdk6",sdk,symlinks=True)
         consumers(sdk,tmp)
         exchange(sdk,tmp)
+        policy(sdk,tmp)

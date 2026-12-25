@@ -1,0 +1,84 @@
+#ifndef BROWNIE_POLICY_V1_H
+#define BROWNIE_POLICY_V1_H
+#include "brownie_v6.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+#define BP_MAX 16
+#define BP_ARGS 8
+#define BP_SAFE_GENERATION UINT64_C(9007199254740991)
+enum bp_type { BP_I32=1, BP_BOOL=2, BP_I8=3, BP_I16=4, BP_U16=5, BP_U64=6,
+               BP_I64=9, BP_U8=10, BP_U32=11, BP_INDEX=12 };
+enum bp_error { BP_DUPLICATE=20, BP_CYCLE, BP_BINDING, BP_TYPE, BP_WAIT, BP_REVIEW };
+typedef struct bp_graph bp_graph;
+typedef struct bp_plan bp_plan;
+typedef struct bp_session bp_session;
+typedef struct bp_route bp_route;
+typedef struct { char name[65]; uint32_t type; uint64_t min,max; } bp_field;
+typedef struct { char name[65]; uint32_t type; uint64_t bits; } bp_fact;
+/* Exactly one source per parameter. An empty field name selects a producer. */
+typedef struct { char parameter[65],field[65]; uint32_t producer; } bp_edge;
+typedef struct {
+    uint32_t id, publish, reason, count;
+    const uint8_t *source;
+    size_t bytes;
+    bc6_contract contract;
+    bp_edge edges[BP_ARGS];
+} bp_node;
+typedef struct {
+    uint32_t size,abi,target,fuel_version,field_count,node_count;
+    bp_field fields[BP_MAX];
+    bp_node nodes[BP_MAX];
+} bp_spec;
+typedef struct {
+    char digest[64];
+    uint64_t fuel, memory, bounds[BP_MAX];
+    uint32_t count, order[BP_MAX], culprit, argument;
+} bp_proof;
+typedef struct {
+    char digest[64];
+    uint64_t generation, fuel, memory, deadline_ms, calls;
+    uint32_t details, safe_integer;
+} bp_grant;
+typedef struct { uint32_t id, type; uint64_t bits; } bp_value;
+typedef struct {
+    bc6_output decision;
+    uint32_t winner, count;
+    bp_value values[BP_MAX];
+} bp_result;
+typedef struct {
+    uint32_t id, tag, reason, guest, error;
+    uint64_t fuel, offset;
+} bp_trace;
+typedef struct {
+    uint64_t generation, spent, required, offset;
+    uint32_t produced, completed, node, guest, error, known, truncated, details;
+    char failure[65];
+    uint32_t matches, match_ids[BP_MAX], match_reasons[BP_MAX], match_tags[BP_MAX];
+    bp_trace trace[BP_MAX];
+} bp_report;
+typedef struct { uint32_t first_id, different; uint64_t active, candidate; } bp_diff;
+/* The owner serializes route operations. Independent sessions can execute
+   concurrently. Hold object references throughout calls and close exactly once.
+   A zero VM ceiling means use the proven bound. Slice is the current allowance. */
+typedef struct {
+    uint32_t version,size;
+    uint32_t (*compile)(const bp_spec *,bp_graph **,bp_proof *);
+    uint32_t (*approve)(bp_graph *,const bp_grant *,bp_plan **);
+    uint32_t (*open)(bp_plan *,const bp_fact *,size_t,void *,size_t,bp_session **);
+    uint32_t (*step)(bp_session *,uint64_t slice,uint64_t vm_ceiling,bp_result *,bp_report *);
+    uint32_t (*revoke)(bp_plan *);
+    void (*close)(bp_session *);
+    void (*drop_plan)(bp_plan *);
+    void (*drop_graph)(bp_graph *);
+    uint32_t (*route)(bp_plan *,bp_route **);
+    uint32_t (*acquire)(bp_route *,uint64_t expected,bp_plan **);
+    uint32_t (*compare)(bp_route *,const bp_session *,const bp_session *,bp_diff *);
+    uint32_t (*publish)(bp_route *,uint64_t expected,bp_plan *,const char reviewed[64]);
+    void (*drop_route)(bp_route *);
+} bp_api;
+uint32_t bc_get_policy_v1(uint32_t,size_t,bp_api *);
+#ifdef __cplusplus
+}
+#endif
+#endif

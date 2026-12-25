@@ -49,3 +49,16 @@ export advance(field: i64, value: i64, version: i64, kind: i64,
     if more != 0 { return 7 }
     return 0
 }
+
+// Both operands are completed decision tags. A lower stable rule ID wins
+// ties between matching votes. No match never creates an explanation.
+export policy_wins(previous: i64, prior_id: i64, vote: i64, node: i64) -> i64 {
+    if vote == 4 { return 0 }
+    if previous == 4 { return 1 }
+    if vote == previous {
+        if node < prior_id { return 1 }
+        return 0
+    }
+    if vote == 3 { return 1 }
+    return 0
+}

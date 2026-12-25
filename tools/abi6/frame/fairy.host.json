@@ -1,1 +1,1 @@
-{"schema":"fairyc.host-library/v1","profile":"cabi","sources":["codec.c"],"headers":[],"imports":["bc6_read_length"],"exports":["main::extent=fairy_bc6_extent","main::check_span=fairy_bc6_check_span","main::advance=fairy_bc6_advance"]}
+{"schema":"fairyc.host-library/v1","profile":"cabi","sources":["codec.c"],"headers":[],"imports":["bc6_read_length"],"exports":["main::extent=fairy_bc6_extent","main::check_span=fairy_bc6_check_span","main::advance=fairy_bc6_advance","main::policy_wins=fairy_bc6_policy_wins"]}
