@@ -5,7 +5,7 @@ description: 一个使用 Fairy C 实现的嵌入式规则与字节转换语言�
 
 Brownie C（`.brc`）是一门小巧的**嵌入式规则与字节转换语言及受限虚拟机（VM）**，使用 Fairy C 实现。程序在执行前经过静态检查，并在显式 Fuel 预算内运行，不包含垃圾回收、浮点运算或默认外部 I/O。
 
-当前的 Linux AMD64 开发版 SDK 为 `./brownie4` 提供的 **Brownie C 4.1.0（`ABI 6`，`Fuel 5`）**与 `./brownie` 提供的 **Brownie C 3.70.0（`ABI 5`，`brownie.fuel/4`）**。
+当前的 Linux AMD64 开发版 SDK 为 `./brownie4` 提供的 **Brownie C 4.2.0（`ABI 6`，`Fuel 5`）**与 `./brownie` 提供的 **Brownie C 3.70.0（`ABI 5`，`brownie.fuel/4`）**。
 
 > <strong>警告</strong>：在 `v7.7.0` 发布之前，不建议将 Brownie C 用于重要项目。`v7.0.0` 发布后，之前的所有版本及其下游依赖将被移除。
 

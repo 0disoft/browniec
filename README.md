@@ -4,7 +4,7 @@
 
 Brownie C (`.brc`) lets applications embed rules for tasks such as calculating a discount or checking a binary record. A bounded bytecode VM written in Fairy C checks each program before execution and runs it under an explicit Fuel budget without garbage collection, floating-point math, or ambient I/O.
 
-[4.1.0 SDK (ABI 6)](docs/embedding/abi6.md) ·
+[4.2.0 SDK (ABI 6)](docs/embedding/abi6.md) ·
 [3.70.0 Rule SDK (ABI 5)](docs/embedding/abi5.md) ·
 [Language Guide](tools/abi5/spec/language.md) ·
 [Grammar](tools/abi5/grammar.ebnf) ·
@@ -21,9 +21,11 @@ Hosts should be able to embed rules safely and predict their cost. The host appr
 
 We aim to keep the runtime small and ship only the artifacts each target needs. Verification covers the listed targets and workloads. Measure size and latency in your own application.
 
-## Brownie C 4.1.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.2.0 (`ABI 6`, `Fuel 5`)
 
 The isolated Linux AMD64 development SDK (`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) exports `bc_get_api_v6` with C and Rust interfaces and the `./brownie4` CLI (`migrate`, `run`, `--version`). It links a private copy of Fairy C `v4.38.0` (`fairyc-language/24`), requires proofs on every path, runs single-rule units in caller-owned aligned session storage, and supports explicit `span` and optional `field` framing bounds (wire `4`).
+
+Wire 5 adds the [bounded packet profile](docs/embedding/abi6.md#bounded-packets-in-42) for tagged lists and status records.
 
 Example framed rule (`examples/v4/frame.brc`):
 
