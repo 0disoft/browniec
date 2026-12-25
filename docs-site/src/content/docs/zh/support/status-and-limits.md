@@ -1,17 +1,19 @@
 ---
 title: 当前支持范围与限制
-description: Brownie C 4.3.0(ABI 6) 与 3.70.0(ABI 5) 的已验证上限与平台范围。
+description: Brownie C 4.4.0(ABI 6) 与 3.70.0(ABI 5) 的已验证上限与平台范围。
 ---
 
-Brownie C 刻意保持严格的编译期与运行期边界，使 Guest 求值保持小巧且可预测。本页列出当前 Linux AMD64 **Brownie C 4.3.0（`ABI 6`）**与 **Brownie C 3.70.0（`ABI 5`）** SDK 的限制。
+Brownie C 刻意保持严格的编译期与运行期边界，使 Guest 求值保持小巧且可预测。本页列出当前 Linux AMD64 **Brownie C 4.4.0（`ABI 6`）**与 **Brownie C 3.70.0（`ABI 5`）** SDK 的限制。
 
-> **验证基线**：`2026-12-22` · 提交 [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0)（`ABI 5`） · `2026-12-26` · 提交 [`4f676b83`](https://github.com/0disoft/browniec/commit/4f676b83)（`ABI 6`）
+> **验证基线**：`2026-12-22` · 提交 [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0)（`ABI 5`） · `2026-12-26` · 提交 [`808fda6c`](https://github.com/0disoft/browniec/commit/808fda6c)（`ABI 6`）
 
 > <strong>警告</strong>：在 `v7.7.0` 发布之前，不建议将 Brownie C 用于重要项目。`v7.0.0` 发布后，之前的所有版本及其下游依赖将被移除。
 
-## Brownie C 4.3.0（`ABI 6`，`Fuel 5`）
+## Brownie C 4.4.0（`ABI 6`，`Fuel 5`）
 
 隔离的 `build/sdk6` 开发版 SDK 基于 Fairy C `v4.38.0`（`fairyc-language/24`），包含 `./brownie4`、`libbrownie.so.6`、`libbc6frame.so`、C 头文件与 Rust 绑定。每个单元运行一条规则，要求每条路径都有证明，使用调用方持有的对齐会话内存，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。
+
+C 策略接口和命令行支持最多 16 条必执行的标量规则。所有检查完成后才发布结果，拒绝优先于允许。 (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
 格式 5 选择 packet/1，深度为 2，最多包含三个子项，每个子项最多有六个数据字节。版本 2 区分序号缺失和序号为零。
 
@@ -37,5 +39,5 @@ Linux AMD64 规则 SDK 基于 Fairy C `v4.38.0`（`fairyc-language/24`），包�
 
 ## 平台与范围外特性
 
-- **Linux AMD64**：`ABI 6`（`4.3.0`、`libbrownie.so.6`、`libbc6frame.so`）与 `ABI 5`（`3.70.0`、`libbrownie.so.5`）的主要验证目标环境。
+- **Linux AMD64**：`ABI 6`（`4.4.0`、`libbrownie.so.6`、`libbc6frame.so`）与 `ABI 5`（`3.70.0`、`libbrownie.so.5`）的主要验证目标环境。
 - **不在规划范围内**：JIT、GC、浮点数（`f32`/`f64`）、原始指针（`ptr`）、任意 C FFI、递归、导入以及 Guest 线程。
