@@ -1,9 +1,3 @@
-@media (min-width: 50rem) {
-	#starlight__sidebar a:not(.large) {
-		font-size: var(--sl-text-base);
-	}
-}
-
 @media (min-width: 72rem) {
 	.right-sidebar-container {
 		width: 11.5rem;
@@ -18,3 +12,60 @@
 		font-size: calc(var(--sl-text-sm) + 0.0833rem);
 	}
 }
+
+.site-title {
+	color: var(--sl-color-white);
+	font-size: 1.375rem;
+	font-weight: 750;
+	letter-spacing: -.045em;
+	gap: .55rem;
+}
+.site-title::before {
+	content: '';
+	background: url('/favicon.svg') center / contain no-repeat;
+	width: 1.65rem;
+	height: 1.65rem;
+	flex: none;
+}
+site-search button[data-open-modal] {
+	border: none;
+	background: var(--sl-color-bg-inline-code);
+	border-radius: .5rem;
+}
+.chapters, .chapters ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.chapters > li + li { margin-top: 1.8rem; }
+.chapters strong {
+	display: block;
+	color: var(--sl-color-white);
+	font-size: .875rem;
+	margin: 0 .8rem .5rem;
+}
+.chapters a {
+	display: block;
+	padding: .48rem .8rem;
+	font-size: .9375rem;
+	line-height: 1.45;
+	color: var(--sl-color-text);
+	text-decoration: none;
+	border-radius: .4rem;
+}
+.chapters a:hover { background: var(--sl-color-bg-inline-code); }
+.chapters a[aria-current] {
+	font-weight: 650;
+	color: var(--sl-color-accent-high);
+	background: var(--sl-color-accent-low);
+}
+main:lang(ko) { word-break: keep-all; }
+main h1, .sl-markdown-content :is(h2,h3) {
+	letter-spacing: -.035em;
+	text-wrap: balance;
+}
+.sl-markdown-content a {
+	text-underline-offset: .2em;
+	text-decoration-thickness: 1px;
+}
+.sl-markdown-content a:hover { text-decoration-thickness: 2px; }

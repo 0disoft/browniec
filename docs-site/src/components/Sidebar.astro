@@ -1,0 +1,23 @@
+---
+import MobileMenuFooter from 'virtual:starlight/components/MobileMenuFooter';
+const { sidebar } = Astro.locals.starlightRoute;
+---
+<ul class="chapters">
+  {sidebar.map((entry) => (
+    <li>
+      {entry.type === 'link' ? (
+        <a href={entry.href} aria-current={entry.isCurrent ? 'page' : undefined}>{entry.label}</a>
+      ) : (
+        <>
+          <strong>{entry.label}</strong>
+          <ul>
+            {entry.entries.map((item) => item.type === 'link' && (
+              <li><a href={item.href} aria-current={item.isCurrent ? 'page' : undefined}>{item.label}</a></li>
+            ))}
+          </ul>
+        </>
+      )}
+    </li>
+  ))}
+</ul>
+<div class="md:sl-hidden"><MobileMenuFooter /></div>

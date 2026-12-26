@@ -1,6 +1,7 @@
 export const customCss = [
 	'./src/styles/tokens.css',
 	'./src/styles/layout.css',
+	'./src/styles/overview.css',
 	'./src/styles/markdown.css',
 	'./src/styles/header-controls.css',
 	'./src/styles/page-navigation.css',

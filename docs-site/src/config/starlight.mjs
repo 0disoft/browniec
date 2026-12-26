@@ -14,6 +14,7 @@ export const starlightOptions = {
 	locales,
 	sidebar,
 	components: {
+		Sidebar: './src/components/Sidebar.astro',
 		LanguageSelect: './src/components/LanguageSelect.astro',
 	},
 };
