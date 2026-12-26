@@ -220,6 +220,61 @@ static uint32_t revoke6(bc6_image *im,uint64_t generation) {
     return rc?B6_BUSY:B6_OK;
 }
 
+static uint32_t stage_row_result(bc6_session *s,bc6_event *e,uint32_t rc,const bc5_result *result) {
+    const bc6_plan *p=s->plan;
+    const bc6_contract *c=&p->image->contract;
+    if (rc==BC5_DENIED || rc==BC5_ARGUMENT) { e->guest=B6_INVALID; return B6_INPUT; }
+    if (rc) { e->fuel_known=0; return rc==BC5_REVOKED?B6_STALE:B6_DEADLINE; }
+    if (result->fuel_used>p->engine->grant.limits.fuel) { e->fuel_known=0; return B6_LIMIT; }
+    s->used+=result->fuel_used+1+c->decision;
+    if (result->outcome!=BC5_RETURN) {
+        s->used++;
+        e->guest=result->outcome==BC5_FAIL?B6_FAIL:B6_TRAP;
+        e->source_offset=result->offset;
+        e->error=result->error;
+        memcpy(e->reason,result->reason,sizeof e->reason);
+        return B6_STOPPED;
+    }
+    if (!c->decision) s->staged=(bc6_output){B6_VALUE,0,result->value};
+    else switch (result->value) {
+        case 0: s->staged=(bc6_output){B6_DENY,c->deny_reason,0}; break;
+        case 1: s->staged=(bc6_output){B6_ALLOW,c->allow_reason,0}; break;
+        case 2: s->staged=(bc6_output){B6_NO_MATCH,0,0}; break;
+        default: s->used++; e->guest=B6_TRAP; return B6_STOPPED;
+    }
+    s->pending=1;
+    return B6_OK;
+}
+
+enum row_mode { ROW_SCALAR, ROW_AUTOMATIC, ROW_SEGMENTED };
+
+static uint32_t execute_body(bc6_session *s,bc6_event *e,const uint8_t *body,size_t bytes,
+                             uint64_t ceiling,enum row_mode mode,bc6_segment_stats *stats) {
+    bc6_plan *p=s->plan;
+    bc5_result result={0};
+    bc5_limits limits=p->engine->grant.limits;
+    if (ceiling && ceiling<limits.fuel) limits.fuel=ceiling;
+    /* The exact reviewed rule has one tag branch and one reduction.
+       Execute the branch on its empty record set. The only varying costs
+       are admission blocks (ir.admission_cost) and the projected byte count
+       (vm.execute). Invalid tags or lengths always take the original VM. */
+    int automatic=mode==ROW_AUTOMATIC;
+    int segmented=mode==ROW_SEGMENTED;
+    uint32_t rc=run_row(automatic?0:1,p->engine,&limits,body,segmented?1:bytes,
+                        &result,s->storage,s->deadline);
+    if (!rc && segmented) {
+        if (result.outcome!=BC5_RETURN || result.value) { e->fuel_known=0; return B6_LIMIT; }
+        result.value=s->width-1;
+        result.fuel_used+=bytes-1+(bytes-1)/32;
+    }
+    if (!rc && stats && !segmented && result.outcome==BC5_RETURN) {
+        unsigned width=automatic?bc5_width():1;
+        stats->vector_bytes=width>1?(bytes-1)/width*width:0;
+        stats->scalar_bytes=bytes-1-stats->vector_bytes;
+    }
+    return stage_row_result(s,e,rc,&result);
+}
+
 static uint32_t receive_mode(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_event *e,
                              uint64_t ceiling,uint32_t flags,bc6_segment_stats *stats) {
     bc6_plan *p=s->plan;
@@ -307,47 +362,10 @@ static uint32_t receive_mode(bc6_session *s,const uint8_t *in,size_t n,int final
             }
         }
     }
-    bc5_result result={0};
-    bc5_limits limits=p->engine->grant.limits;
-    if (ceiling && ceiling<limits.fuel) limits.fuel=ceiling;
-    /* The exact reviewed rule has one tag branch and one reduction.
-       Execute the branch on its empty record set. The only varying costs
-       are admission blocks (ir.admission_cost) and the projected byte count
-       (vm.execute). Invalid tags or lengths always take the original VM. */
-    int automatic=!segmented && profile && (flags&B6_LANES) && (body[0]==1 || body[0]==2);
-    uint32_t rc=run_row(automatic?0:1,p->engine,&limits,body,segmented?1:target-head,
-                        &result,s->storage,s->deadline);
-    if (!rc && segmented) {
-        if (result.outcome!=BC5_RETURN || result.value) { e->fuel_known=0; return B6_LIMIT; }
-        result.value=s->width-1;
-        result.fuel_used+=target-1+(target-1)/32;
-    }
-    if (!rc && stats && !segmented && result.outcome==BC5_RETURN) {
-        unsigned width=automatic?bc5_width():1;
-        stats->vector_bytes=width>1?(target-1)/width*width:0;
-        stats->scalar_bytes=target-1-stats->vector_bytes;
-    }
-    if (rc==BC5_DENIED || rc==BC5_ARGUMENT) { e->guest=B6_INVALID; return B6_INPUT; }
-    if (rc) { e->fuel_known=0; return rc==BC5_REVOKED?B6_STALE:B6_DEADLINE; }
-    if (result.fuel_used>p->engine->grant.limits.fuel) { e->fuel_known=0; return B6_LIMIT; }
-    s->used+=result.fuel_used+1+c->decision;
-    if (result.outcome!=BC5_RETURN) {
-        s->used++;
-        e->guest=result.outcome==BC5_FAIL?B6_FAIL:B6_TRAP;
-        e->source_offset=result.offset;
-        e->error=result.error;
-        memcpy(e->reason,result.reason,sizeof e->reason);
-        return B6_STOPPED;
-    }
-    if (!c->decision) s->staged=(bc6_output){B6_VALUE,0,result.value};
-    else switch (result.value) {
-        case 0: s->staged=(bc6_output){B6_DENY,c->deny_reason,0}; break;
-        case 1: s->staged=(bc6_output){B6_ALLOW,c->allow_reason,0}; break;
-        case 2: s->staged=(bc6_output){B6_NO_MATCH,0,0}; break;
-        default: s->used++; e->guest=B6_TRAP; return B6_STOPPED;
-    }
-    s->pending=1;
-    return B6_OK;
+    enum row_mode mode=ROW_SCALAR;
+    if (segmented) mode=ROW_SEGMENTED;
+    else if (profile && (flags&B6_LANES) && (body[0]==1 || body[0]==2)) mode=ROW_AUTOMATIC;
+    return execute_body(s,e,body,target-head,ceiling,mode,stats);
 }
 
 static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_event *e,uint64_t ceiling) {
