@@ -19,7 +19,7 @@ def run(*args,fail=False):
 def consumers(sdk,tmp):
     lib=sdk/"lib"
     symbols=run("nm","-D","--defined-only",lib/"libbrownie.so.6")
-    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_frame_policy_v1@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6","bc_get_review_v1@@BROWNIE_6","bc_get_segments_v1@@BROWNIE_6","bc_get_tag_table_v1@@BROWNIE_6"]
+    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_cross_v1@@BROWNIE_6","bc_get_frame_policy_v1@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6","bc_get_review_v1@@BROWNIE_6","bc_get_segments_v1@@BROWNIE_6","bc_get_tag_table_v1@@BROWNIE_6"]
     for test in ("session","frames","packet","stream","policy","combined","table","segments"):
         run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/(test+".c"),
             "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/test)
@@ -247,10 +247,19 @@ if __name__=="__main__":
     with tempfile.TemporaryDirectory() as temp:
         tmp=Path(temp)
         sdk=tmp/"sdk"
-        shutil.copytree(ROOT/"build/sdk6",sdk,symlinks=True)
+        built=(ROOT/"build/sdk6").resolve(strict=True)
+        shutil.copytree(built,sdk,symlinks=True)
         consumers(sdk,tmp)
         exchange(sdk,tmp)
         policy(sdk,tmp)
         table(sdk,tmp)
         segments(sdk,tmp)
         print(run("/usr/bin/python3","-B",TEST/"review.py",sdk))
+        from verify_cross import verify
+        from cross_owner import fingerprints
+        receipt=verify(sdk,tmp)
+        if fingerprints(built)!=receipt["files"]:
+            raise RuntimeError("SDK changed during verification")
+        with tempfile.NamedTemporaryFile(dir=built,delete=False) as pending:
+            pending.write((sdk/"cross-verified.json").read_bytes())
+        Path(pending.name).replace(built/"cross-verified.json")

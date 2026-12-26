@@ -217,7 +217,7 @@ def run(args,image,proof):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--version",action="version",version="Brownie C 4.8.0 ABI 6 Fuel 5")
+    parser.add_argument("--version",action="version",version="Brownie C 4.9.0 ABI 6 Fuel 5")
     cmds=parser.add_subparsers(required=True,dest="cmd")
     for op in ("migrate","run"):
         sub=cmds.add_parser(op)

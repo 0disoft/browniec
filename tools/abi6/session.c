@@ -1,3 +1,4 @@
+#include <pthread.h>
 /* Reuse the pinned Fairy engine and private host helpers in one translation
    unit. Only versioned API getters are public. */
 #include "brownie_v6.h"
@@ -435,3 +436,4 @@ uint32_t bc_get_api_v6(uint32_t abi,size_t size,bc6_api *api) {
 #include "policy.inc"
 #include "review.inc"
 #include "table.inc"
+#include "cross.inc"

@@ -6,10 +6,10 @@
   "packageInstanceAlgorithm": "fairyc.package-instance/v1",
   "sourceDigestAlgorithm": "fairyc.package-source/v1",
   "language": "fairyc-language/24",
-  "root": "fypi1-sha256-6ba74ea8ee5ff528a4f5bbdc5f52d8b4a491127f06ad763416fd89f633224272",
+  "root": "fypi1-sha256-6a89e80b74293352e8738896c0e19cc21408c00a34ad6edfe9f321844697379f",
   "packages": [
     {
-      "id": "fypi1-sha256-6ba74ea8ee5ff528a4f5bbdc5f52d8b4a491127f06ad763416fd89f633224272",
+      "id": "fypi1-sha256-6a89e80b74293352e8738896c0e19cc21408c00a34ad6edfe9f321844697379f",
       "role": "root",
       "packageUid": "browniec.frames",
       "sourceKind": "local",
@@ -18,7 +18,7 @@
       "runtimeAbi": "",
       "sourceIdentity": "fysrc1-sha256-00912cf948285ed11693ba0953ab85dde0d53a3a7d8da3608f546ad653463452",
       "sourceDigest": "fysrc1-sha256-00912cf948285ed11693ba0953ab85dde0d53a3a7d8da3608f546ad653463452",
-      "version": "4.8.0",
+      "version": "4.9.0",
       "features": []
     }
   ],

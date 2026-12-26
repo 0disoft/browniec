@@ -22,6 +22,9 @@ def build():
         (out / name).mkdir()
     shutil.copy(ROOT / "include/brownie_v6.h", out / "include")
     shutil.copy(ROOT / "include/brownie_policy_v1.h", out / "include")
+    import portable
+    doc=portable.sources(out,digest)
+    shutil.copy(ROOT/"include/brownie_cross_v1.h",out/"include")
     from contracts import generate
     generate(out)
     shutil.copyfile(ROOT / "docs/embedding/abi6.md",out / "README.md")
@@ -30,6 +33,8 @@ def build():
     for notice in ("LICENSE","NOTICE","LICENSE-LLVM-EXCEPTION","THIRD_PARTY_NOTICES.md"):
         shutil.copyfile(sdk/"native"/notice, out/notice)
     shutil.copyfile(HERE / "lib.rs",out / "lib.rs")
+    shutil.copyfile(HERE / "cross.rs",out / "cross.rs")
+    shutil.copyfile(HERE / "cross_owner.py",out / "cross_owner.py")
     shutil.copyfile(HERE / "cli.py",out / "bin/brownie")
     shutil.copyfile(HERE / "policy.py",out / "bin/brownie_policy.py")
     shutil.copyfile(HERE / "review.py",out / "bin/brownie_review.py")
@@ -53,14 +58,22 @@ def build():
                         "--output","build/libbc6frame.so"],cwd=stage,check=True)
         shutil.copyfile(stage/"build/libbc6frame.so",frame)
     lib = out / "lib/libbrownie.so.6"
-    subprocess.run(["gcc", "-std=gnu11", "-D_GNU_SOURCE", "-O2", "-fPIC", "-shared",
+    command=["gcc", "-std=gnu11", "-D_GNU_SOURCE", "-O2", "-fPIC", "-shared",
                     "-pthread", "-ffunction-sections", "-fdata-sections",
                     "-Wl,--gc-sections,-z,defs,-soname,libbrownie.so.6,--version-script=" + str(HERE/"exports.map"),
                     "-I", out/"include", "-I", out, "-I", host, HERE/"session.c", host/"reference_clock.c",
-                    host/"runtime.c", obj, "-L", out/"lib", "-lbc6frame", "-Wl,-rpath,$ORIGIN", "-l:libcrypto.so.3", "-o", lib], check=True)
+                    host/"runtime.c", obj, "-L", out/"lib", "-lbc6frame", "-l:libcrypto.so.3"]
+    subprocess.run([*command,"-Wl,-rpath,$ORIGIN","-o",lib],check=True)
+    (out/"reference").mkdir()
+    ref=[str(arg).replace("exports.map","reference.map") for arg in command]
+    subprocess.run([*ref,"-DBC5_REFERENCE","-fno-tree-vectorize","-Wl,-rpath,$ORIGIN/../lib",
+                    "-o",out/"reference/libbrownie.so.6"],check=True)
+    (out/"reference/libbrownie.so").symlink_to("libbrownie.so.6")
+    (out/"access_source.h").unlink()
+    portable.package(out,sdk,doc,frame,digest)
     (out/"segment_source.h").unlink()
     (out/"lib/libbrownie.so").symlink_to(lib.name)
-    (out/"receipt.json").write_text(json.dumps(dict(version="4.8.0", frame=digest(frame), abi=6, fuel=5,
+    (out/"receipt.json").write_text(json.dumps(dict(version="4.9.0", frame=digest(frame), abi=6, fuel=5,
         compilerRevision=PIN["revision"], engine=digest(obj), library=digest(lib)),indent=2)+"\n")
     link = out/"current"
     link.symlink_to(out)

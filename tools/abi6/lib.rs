@@ -378,3 +378,4 @@ impl Drop for Image {
         unsafe { (self.0.drop_image)(self.1) }
     }
 }
+pub mod cross;
