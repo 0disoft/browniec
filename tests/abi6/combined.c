@@ -124,5 +124,32 @@ int main(void) {
     }
     free(memory);
     api.drop_plan(plan);
+
+    /* The schema admits both flags, but the vote only accepts false. */
+    slots[2]=BP_SEQUENCE;
+    spec.nodes[0].contract.range_count=1;
+    spec.nodes[0].contract.ranges[0]=(bc6_range){0,0,0};
+    spec.nodes[1].contract.range_count=1;
+    spec.nodes[1].contract.ranges[0]=(bc6_range){0,1,1};
+    assert(!frame.compile(&spec,&limits,slots,4,&graph,&proof));
+    memcpy(a.digest,proof.digest,64);
+    a.fuel=proof.fuel;
+    a.memory=proof.memory;
+    assert(!api.approve(graph,&a,&plan));
+    api.drop_graph(graph);
+    memory=malloc(proof.memory);
+    host.bits=0;
+    assert(api.open(plan,&host,1,memory,proof.memory,&s)==B6_INPUT);
+    host.bits=1;
+    start();
+    assert(feed(7,packet,sizeof packet,1,1)==B6_INPUT && !report.completed);
+
+    assert(event.progress==B6_HALTED && event.guest==B6_INVALID && !event.produced);
+    assert(event.error==B6_SLOT_RANGE && event.field_index==3);
+    assert(event.relative_offset==BC6_UNKNOWN && event.absolute_offset==BC6_UNKNOWN);
+    assert(event.required==BC6_UNKNOWN && event.available==BC6_UNKNOWN);
+    api.close(s);
+    free(memory);
+    api.drop_plan(plan);
     puts("PASS combined packet policy, splits, budgets, traps, deferred publication and revocation");
 }

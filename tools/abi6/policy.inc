@@ -222,16 +222,17 @@ static uint32_t policy_approve(bp_graph *g,const bp_grant *grant,bp_plan **out) 
     *out=p;
     return B6_OK;
 }
-static uint32_t direct_ranges(const bp_session *s,const bp_graph *g,int packet) {
+static uint32_t binding_error(bc6_event *e,unsigned slot,unsigned error);
+static uint32_t direct_ranges(const bp_session *s,const bp_graph *g,bc6_event *packet) {
     /* Reject direct fact range violations before the first guest starts. */
     for (unsigned i=0;i<g->key.nodes;i++) {
         const bc6_contract *c=&g->images[i]->contract;
         for (unsigned j=0;j<c->range_count;j++) {
             bc6_range bound=c->ranges[j];
             unsigned slot=g->key.order[i].args[bound.field];
-            if (slot<BP_MAX && !!g->frame.sources[slot]==packet &&
+            if (slot<BP_MAX && !!g->frame.sources[slot]==(packet!=NULL) &&
                  s->facts[slot]-bound.minimum>bound.maximum-bound.minimum)
-                return B6_INPUT;
+                return packet?binding_error(packet,g->frame.sources[slot],B6_SLOT_RANGE):B6_INPUT;
         }
     }
     return B6_OK;
@@ -262,7 +263,7 @@ static uint32_t policy_open(bp_plan *p,const bp_fact *facts,size_t count,void *m
         s->facts[j]=f->bits;
         seen|=1u<<j;
     }
-    if (direct_ranges(s,g,0)) return B6_INPUT;
+    if (direct_ranges(s,g,NULL)) return B6_INPUT;
     if (g->frame.limits.depth) memset(s->scratch,0,sizeof(bc6_session)+PACKET_V42_BYTES);
     pthread_mutex_lock(&p->gate);
     if (p->revoked) { pthread_mutex_unlock(&p->gate); return B6_STALE; }

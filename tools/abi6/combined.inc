@@ -81,5 +81,5 @@ static uint32_t bind_packet(bp_session *s,const uint8_t *in,size_t n,unsigned fi
         s->facts[i]=bits;
     }
     memset(parser,0,sizeof *parser+PACKET_V42_BYTES);
-    return direct_ranges(s,g,1);
+    return direct_ranges(s,g,e);
 }
