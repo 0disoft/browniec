@@ -97,6 +97,16 @@ for limit,cap in [(resource.RLIMIT_AS,2**29),(resource.RLIMIT_CPU,12),
     other["slots"]["length"]="total"
     result=review(base,other)
     assert result["evidence"]["first"]["kind"]=="field_source" and "value_or_type" not in result["kinds"]
+    # The winning deny masks a later allow reason after the producer ID changes.
+    other=copy.deepcopy(base)
+    other["nodes"][0]["id"]=2
+    other["nodes"][1]["bind"]={"v":2}
+    other["nodes"][1]["vote"]["allow"]=103
+    result=review(base,other)
+    assert result["evidence"]["first"]==dict(kind="order",node=1,site=None)
+    assert {"order","binding","reason","identity"}<=set(result["kinds"])
+    for kind in ("binding","reason"):
+        assert dict(kind=kind,node=10,site=None) in result["evidence"]["changes"]
     result=review(base,base,increase=5)
     assert result["kinds"]==["approval_fuel"] and set(result["evidence"]["limits"])=={"fuel"}
     other=copy.deepcopy(base)

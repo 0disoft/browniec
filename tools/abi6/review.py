@@ -74,7 +74,7 @@ def differences(docs,a,b,mask,grants):
         node=x["id"]
         if node!=y["id"]:
             add("order",node)
-            break
+            continue
         if x["inputs"]!=y["inputs"]:
             add("binding",node)
         if x["sites"]!=y["sites"]:
