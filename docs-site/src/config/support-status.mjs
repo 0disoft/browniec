@@ -13,11 +13,11 @@ export const supportStatus = {
 		fairyVersion: 'v4.38.0',
 	},
 	abi6: {
-		version: '4.8.0',
+		version: '4.9.0',
 		abi: '6',
 		costModel: 'Fuel 5',
 		date: '2026-12-26',
-		commit: '7044cabf',
+		commit: '28012d0a',
 	},
 	abi5Limits: {
 		sourceBytes: '65536',
@@ -34,10 +34,10 @@ export const supportStatus = {
 		batchRows: '4096',
 	},
 	requiredTokens: [
-		'4.8.0',
+		'4.9.0',
 		'ABI 6',
 		'Fuel 5',
-		'7044cabf',
+		'28012d0a',
 		'3.70.0',
 		'ABI 5',
 		'brownie.fuel/4',

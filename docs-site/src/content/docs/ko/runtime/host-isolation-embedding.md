@@ -1,9 +1,9 @@
 ---
 title: 호스트 연동·임베딩
-description: Brownie C 4.8.0(ABI 6)과 3.70.0(ABI 5)의 C·Rust 네이티브 임베딩을 정리합니다.
+description: Brownie C 4.9.0(ABI 6)과 3.70.0(ABI 5)의 C·Rust 네이티브 임베딩을 정리합니다.
 ---
 
-## 격리된 개발용 SDK: Brownie C 4.8.0 (`ABI 6`)
+## 격리된 개발용 SDK: Brownie C 4.9.0 (`ABI 6`)
 
 `build/sdk6`는 `libbrownie.so.6`과 `libbc6frame.so`에서 `bc_get_api_v6`을 내보내며 `./brownie4` CLI(`migrate`, `run`, `--version`)를 제공합니다. Fairy C `v4.38.0`(`fairyc-language/24`) 스칼라 엔진 사본을 링크하고 모든 경로의 `Fuel 5` 증명을 요구하며, 호출자 소유 정렬 세션 메모리로 단일 규칙을 실행하고 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다. 자세한 계약은 저장소의 `docs/embedding/abi6.md`를 참고하세요.
 
@@ -14,6 +14,8 @@ C 정책 API와 CLI는 최대 16개의 필수 스칼라 규칙을 지원합니�
 태그 테이블은 최대 256개 u8 규칙을 지원합니다. 인덱스 승인 시 지정한 태그를 제외한 모든 입력을 검증합니다. (`bc_get_tag_table_v1`, `brownie.tag-table/1`)
 
 Linux C API와 CLI에서 검증된 `segments.brc` 규칙으로 분할된 16비트 레코드를 벡터 연산으로 합산할 수 있습니다. (`bc_get_segments_v1`, `--segment-size`)
+
+패킷 접근 정책은 Linux C·Rust, 스칼라 참조 실행기, Chrome Worker에서 같은 결정 규약을 사용합니다. 대상별 승인이 필요합니다. (`bc_get_cross_v1`, `brownie.cross/1`)
 
 `policy-review`는 승인된 동일한 테스트 자료로 두 승인을 재생하고 입력 원문을 제외한 첫 차이를 보고합니다.
 

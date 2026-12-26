@@ -1,9 +1,9 @@
 ---
 title: Integración e incrustación
-description: Incrustación nativa en C y Rust para Brownie C 4.8.0 (ABI 6) y 3.70.0 (ABI 5).
+description: Incrustación nativa en C y Rust para Brownie C 4.9.0 (ABI 6) y 3.70.0 (ABI 5).
 ---
 
-## SDK en desarrollo aislado: Brownie C 4.8.0 (`ABI 6`)
+## SDK en desarrollo aislado: Brownie C 4.9.0 (`ABI 6`)
 
 `build/sdk6` exporta `bc_get_api_v6` (`libbrownie.so.6` y `libbc6frame.so`) junto con la CLI `./brownie4` (`migrate`, `run`, `--version`). Enlaza una copia privada del motor escalar Fairy C `v4.38.0` (`fairyc-language/24`), exige prueba `Fuel 5` en cada ruta, ejecuta una sola regla por unidad con memoria de sesión alineada propiedad del llamador y añade límites explícitos `span` y `field` opcional (wire `4`). Consulta `docs/embedding/abi6.md` en el repositorio.
 
@@ -14,6 +14,8 @@ Una sola aprobación vincula los campos validados del paquete y los datos del ho
 Las tablas admiten hasta 256 reglas u8. La aprobación del índice verifica todas las entradas distintas de la etiqueta indicada. (`bc_get_tag_table_v1`, `brownie.tag-table/1`)
 
 La API de C para Linux y la CLI permiten sumar registros de 16 bits fragmentados con la regla vectorizada `segments.brc`. (`bc_get_segments_v1`, `--segment-size`)
+
+El perfil de acceso a paquetes comparte las decisiones entre C y Rust en Linux, la referencia escalar y un Worker de Chrome. Cada destino requiere su propia aprobación. (`bc_get_cross_v1`, `brownie.cross/1`)
 
 `policy-review` reproduce dos aprobaciones con los mismos datos de prueba autorizados e indica la primera diferencia sin revelar los valores de entrada.
 

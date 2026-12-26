@@ -4,7 +4,7 @@
 
 Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制记录等规则。用 Fairy C 编写的字节码虚拟机会在执行前进行静态检查，并在显式 Fuel 预算内运行，不包含垃圾回收、浮点运算或默认外部 I/O。
 
-[4.8.0 SDK（ABI 6）](docs/embedding/abi6.md) ·
+[4.9.0 SDK（ABI 6）](docs/embedding/abi6.md) ·
 [3.70.0 规则 SDK（ABI 5）](docs/embedding/abi5.md) ·
 [语言指南](tools/abi5/spec/language.md) ·
 [语法](tools/abi5/grammar.ebnf) ·
@@ -21,7 +21,7 @@ Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制�
 
 我们的目标是保持运行时精简，每个目标平台只分发必要的构建产物。验证结果仅适用于列出的平台和用例。请在实际应用中测量体积和延迟。
 
-## Brownie C 4.8.0（`ABI 6`，`Fuel 5`）
+## Brownie C 4.9.0（`ABI 6`，`Fuel 5`）
 
 Linux AMD64 上的隔离开发版 SDK（`build/sdk6`、`libbrownie.so.6`、`libbc6frame.so`）通过 C 与 Rust 接口及 `./brownie4` CLI（`migrate`、`run`、`--version`）导出 `bc_get_api_v6`。它链接一份独立的 Fairy C `v4.38.0`（`fairyc-language/24`）标量引擎副本，要求每条执行路径都有证明，在调用方持有的对齐会话内存中执行单规则单元，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。
 
@@ -32,6 +32,8 @@ C 策略接口和命令行支持最多 16 条必执行的标量规则。所有�
 标签表支持最多 256 条 u8 规则。索引审批会验证指定标签以外的所有输入。 (`bc_get_tag_table_v1`, `brownie.tag-table/1`)
 
 Linux C API 和命令行可使用已验证的 `segments.brc` 规则对分段的 16 位记录进行向量求和。 (`bc_get_segments_v1`, `--segment-size`)
+
+数据包访问策略在 Linux C 和 Rust、标量参考实现及 Chrome Worker 上使用同一决策约定。每个目标都需要单独审批。 (`bc_get_cross_v1`, `brownie.cross/1`)
 
 `policy-review` 使用同一组已批准的测试数据重放两项审批，报告首个差异并隐藏原始输入值。
 

@@ -4,7 +4,7 @@
 
 Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은 규칙을 애플리케이션에 내장하는 언어입니다. Fairy C로 구현한 바이트코드 VM이 실행 전에 프로그램을 정적으로 검사하며, 가비지 컬렉션·부동소수점 연산·임의 외부 입출력 없이 명시적 Fuel 예산 안에서 실행합니다.
 
-[4.8.0 SDK (ABI 6)](docs/embedding/abi6.md) ·
+[4.9.0 SDK (ABI 6)](docs/embedding/abi6.md) ·
 [3.70.0 규칙 SDK (ABI 5)](docs/embedding/abi5.md) ·
 [언어 요약 명세](tools/abi5/spec/language.md) ·
 [문법](tools/abi5/grammar.ebnf) ·
@@ -21,7 +21,7 @@ Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은
 
 런타임을 작게 유지하고 대상별로 필요한 빌드 산출물만 배포하는 것이 목표입니다. 검증 결과는 명시된 대상과 작업에 한정됩니다. 실제 크기와 지연 시간은 사용 환경에서 측정하세요.
 
-## Brownie C 4.8.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)
 
 Linux AMD64의 격리된 개발용 SDK(`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`)는 C·Rust 인터페이스와 `./brownie4` CLI(`migrate`, `run`, `--version`)로 `bc_get_api_v6`을 내보냅니다. Fairy C `v4.38.0`(`fairyc-language/24`) 사본을 링크하며 모든 경로의 증명을 요구하고, 호출자 소유 정렬 세션 메모리에서 단일 규칙을 실행하며 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다.
 
@@ -32,6 +32,8 @@ C 정책 API와 CLI는 최대 16개의 필수 스칼라 규칙을 지원합니�
 태그 테이블은 최대 256개 u8 규칙을 지원합니다. 인덱스 승인 시 지정한 태그를 제외한 모든 입력을 검증합니다. (`bc_get_tag_table_v1`, `brownie.tag-table/1`)
 
 Linux C API와 CLI에서 검증된 `segments.brc` 규칙으로 분할된 16비트 레코드를 벡터 연산으로 합산할 수 있습니다. (`bc_get_segments_v1`, `--segment-size`)
+
+패킷 접근 정책은 Linux C·Rust, 스칼라 참조 실행기, Chrome Worker에서 같은 결정 규약을 사용합니다. 대상별 승인이 필요합니다. (`bc_get_cross_v1`, `brownie.cross/1`)
 
 `policy-review`는 승인된 동일한 테스트 자료로 두 승인을 재생하고 입력 원문을 제외한 첫 차이를 보고합니다.
 

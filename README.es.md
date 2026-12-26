@@ -4,7 +4,7 @@
 
 Brownie C (`.brc`) permite integrar en una aplicación reglas para calcular descuentos o validar registros binarios. Una máquina virtual de bytecode escrita en Fairy C verifica cada programa antes de ejecutarlo bajo un presupuesto explícito de Fuel, sin recolector de basura, coma flotante ni E/S ambiental.
 
-[SDK 4.8.0 (ABI 6)](docs/embedding/abi6.md) ·
+[SDK 4.9.0 (ABI 6)](docs/embedding/abi6.md) ·
 [SDK de reglas 3.70.0 (ABI 5)](docs/embedding/abi5.md) ·
 [Guía del lenguaje](tools/abi5/spec/language.md) ·
 [Gramática](tools/abi5/grammar.ebnf) ·
@@ -21,7 +21,7 @@ El objetivo es integrar reglas de forma segura y prever su coste. La aplicación
 
 Buscamos un entorno de ejecución pequeño y paquetes que incluyan solo los archivos necesarios para cada destino. Las pruebas cubren los entornos y casos indicados. Mide el tamaño y la latencia en tu aplicación.
 
-## Brownie C 4.8.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)
 
 El SDK aislado en desarrollo para Linux AMD64 (`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) exporta `bc_get_api_v6` con interfaces C y Rust y la CLI `./brownie4` (`migrate`, `run`, `--version`). Enlaza una copia privada de Fairy C `v4.38.0` (`fairyc-language/24`), exige prueba en cada ruta, ejecuta una sola regla en memoria de sesión alineada del llamador y admite límites explícitos `span` y `field` opcional (wire `4`).
 
@@ -32,6 +32,8 @@ Una sola aprobación vincula los campos validados del paquete y los datos del ho
 Las tablas admiten hasta 256 reglas u8. La aprobación del índice verifica todas las entradas distintas de la etiqueta indicada. (`bc_get_tag_table_v1`, `brownie.tag-table/1`)
 
 La API de C para Linux y la CLI permiten sumar registros de 16 bits fragmentados con la regla vectorizada `segments.brc`. (`bc_get_segments_v1`, `--segment-size`)
+
+El perfil de acceso a paquetes comparte las decisiones entre C y Rust en Linux, la referencia escalar y un Worker de Chrome. Cada destino requiere su propia aprobación. (`bc_get_cross_v1`, `brownie.cross/1`)
 
 `policy-review` reproduce dos aprobaciones con los mismos datos de prueba autorizados e indica la primera diferencia sin revelar los valores de entrada.
 

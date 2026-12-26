@@ -1,15 +1,15 @@
 ---
 title: Soporte actual y limitaciones
-description: Límites verificados y alcance de plataforma para Brownie C 4.8.0 (ABI 6) y 3.70.0 (ABI 5).
+description: Límites verificados y alcance de plataforma para Brownie C 4.9.0 (ABI 6) y 3.70.0 (ABI 5).
 ---
 
-Brownie C mantiene límites estrictos de compilación y tiempo de ejecución a propósito para que la evaluación del código huésped siga siendo pequeña y predecible. Esta página recoge los límites de los SDK actuales para Linux AMD64 **Brownie C 4.8.0 (`ABI 6`)** y **Brownie C 3.70.0 (`ABI 5`)**.
+Brownie C mantiene límites estrictos de compilación y tiempo de ejecución a propósito para que la evaluación del código huésped siga siendo pequeña y predecible. Esta página recoge los límites de los SDK actuales para Linux AMD64 **Brownie C 4.9.0 (`ABI 6`)** y **Brownie C 3.70.0 (`ABI 5`)**.
 
-> **Referencia verificada**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · commit [`7044cabf`](https://github.com/0disoft/browniec/commit/7044cabf) (`ABI 6`)
+> **Referencia verificada**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · commit [`28012d0a`](https://github.com/0disoft/browniec/commit/28012d0a) (`ABI 6`)
 
 > **Advertencia**: No se recomienda usar Brownie C en proyectos críticos antes de `v7.7.0`. Cuando se publique `v7.0.0`, todas las versiones anteriores y sus dependencias descendentes serán eliminadas.
 
-## Brownie C 4.8.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)
 
 El SDK aislado en desarrollo `build/sdk6` incluye `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, cabeceras C y enlaces Rust sobre Fairy C `v4.38.0` (`fairyc-language/24`). Ejecuta una sola regla por unidad, exige prueba en cada ruta, usa memoria de sesión alineada del llamador y admite límites explícitos `span` y `field` opcional (wire `4`).
 
@@ -20,6 +20,8 @@ Una sola aprobación vincula los campos validados del paquete y los datos del ho
 Las tablas admiten hasta 256 reglas u8. La aprobación del índice verifica todas las entradas distintas de la etiqueta indicada. (`bc_get_tag_table_v1`, `brownie.tag-table/1`)
 
 La API de C para Linux y la CLI permiten sumar registros de 16 bits fragmentados con la regla vectorizada `segments.brc`. (`bc_get_segments_v1`, `--segment-size`)
+
+El perfil de acceso a paquetes comparte las decisiones entre C y Rust en Linux, la referencia escalar y un Worker de Chrome. Cada destino requiere su propia aprobación. (`bc_get_cross_v1`, `brownie.cross/1`)
 
 `policy-review` reproduce dos aprobaciones con los mismos datos de prueba autorizados e indica la primera diferencia sin revelar los valores de entrada.
 
@@ -47,5 +49,5 @@ El SDK de reglas para Linux AMD64 incluye `./brownie`, `libbrownie.so.5`, enlace
 
 ## Plataforma y fuera de alcance
 
-- **Linux AMD64**: Entorno principal verificado para `ABI 6` (`4.8.0`, `libbrownie.so.6`, `libbc6frame.so`) y `ABI 5` (`3.70.0`, `libbrownie.so.5`).
+- **Linux AMD64**: Entorno principal verificado para `ABI 6` (`4.9.0`, `libbrownie.so.6`, `libbc6frame.so`) y `ABI 5` (`3.70.0`, `libbrownie.so.5`).
 - **Fuera de alcance**: JIT, GC, punto flotante (`f32`/`f64`), punteros sin procesar (`ptr`), FFI arbitraria de C, recursión, importaciones e hilos del huésped.

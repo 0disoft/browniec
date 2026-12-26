@@ -9,7 +9,7 @@ Brownie C is a **bounded embedded rule and byte-transformation language + VM** b
 
 ## Current SDKs
 
-- **Brownie C 4.8.0 (`ABI 6`, `Fuel 5`)**: Isolated Linux AMD64 rule SDK (`./brownie4`, `build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) exporting `bc_get_api_v6`. Requires proofs on every path and supports explicit `span` and optional `field` framing bounds (wire `4`).
+- **Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)**: Isolated Linux AMD64 rule SDK (`./brownie4`, `build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) exporting `bc_get_api_v6`. Requires proofs on every path and supports explicit `span` and optional `field` framing bounds (wire `4`).
 - **Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)**: Linux AMD64 rule authoring and multi-rule SDK (`./brownie`, `libbrownie.so.5`) with C and Rust bindings, packed layouts, static Fuel analysis, `2`–`8` stage pipelines, resumable framed streams, snapshot routes, and optional execution counters. Start with [First Rule](../../v3/first-rule/).
 
 ## How Does It Compare to Lua and Python?
