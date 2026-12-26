@@ -28,6 +28,7 @@ def cases():
     for raw in ("0000","001f","0003030100","0003010300","000402018000","0003010104",
                 "000c010101110700010203040506","000501021234ff","0003010100ff"):
         rows.append((bytes.fromhex(raw),False,False,GEN))
+    rows.append((bytes.fromhex("0003010100"),True,False,GEN))
     return rows
 
 def consumers(sdk,tmp,profile,rows):
@@ -67,6 +68,11 @@ def consumers(sdk,tmp,profile,rows):
 def recovery(sdk,tmp,events,restored,web):
     receipt=digest(sdk/"cross-verified.json")
     path=tmp/"effects.sqlite"
+    check=Owner(":memory:")
+    check.activate(sdk,receipt,1,GEN,5000)
+    for i,event in enumerate(events):
+        assert check.publish(1,str(i),event)==(event[1]=="0")
+    check.close()
     for start in (1,2):
         owner=Owner(path.with_suffix(f".{start}"))
         def deny(*args):
@@ -85,6 +91,14 @@ def recovery(sdk,tmp,events,restored,web):
         finally:
             module.write_bytes(original)
         owner.activate(sdk,receipt,start,GEN,5000)
+        for index,value in ((0,float(GEN)),(0,"0"+str(GEN)),(2,2.9),(3,202),(8,True),(14,3)):
+            malformed=events[0].copy()
+            malformed[index]=value
+            try:
+                owner.publish(start,"one",malformed)
+            except ValueError:
+                continue
+            raise AssertionError("malformed decision accepted")
         assert owner.publish(start,"one",events[0])
         assert not owner.publish(start,"halted",events[2])
         assert not owner.publish(start,"truncated",events[5])

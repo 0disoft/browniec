@@ -44,6 +44,19 @@ static uint32_t frame_compile(const bp_spec *spec,const bc6_packet *limits,
     return B6_OK;
 }
 
+static uint32_t binding_error(bc6_event *e,unsigned slot,unsigned error) {
+    static const unsigned fields[]={0,VERSION,KIND,FLAGS,FLAGS,SEQUENCE,STATUS,COUNT,COUNT};
+    if (slot<BP_ITEM_BASE) e->field_index=fields[slot];
+    else {
+        unsigned part=slot-BP_ITEM_BASE;
+        e->field_index=TAG+3*(part/8)+(part%8<2?part%8:2);
+    }
+    e->guest=B6_INVALID;
+    e->error=error;
+    e->absolute_offset=e->relative_offset=e->required=e->available=BC6_UNKNOWN;
+    return B6_INPUT;
+}
+
 static uint32_t bind_packet(bp_session *s,const uint8_t *in,size_t n,unsigned final,bc6_event *e) {
     const bp_graph *g=s->plan->graph;
     bc6_session *parser=(bc6_session *)s->scratch;
@@ -58,12 +71,13 @@ static uint32_t bind_packet(bp_session *s,const uint8_t *in,size_t n,unsigned fi
         unsigned pos_in_items=slot<BP_ITEM_BASE?0:slot-BP_ITEM_BASE;
         unsigned item=pos_in_items/8, length=v[11+8*item];
         const bp_field *f=g->key.schema+i;
-        if (!fairy_bc6_slot_present(slot,v[0],v[1],v[3],v[8],length,item,(int)(pos_in_items%8)-2)) return B6_INPUT;
+        if (!fairy_bc6_slot_present(slot,v[0],v[1],v[3],v[8],length,item,(int)(pos_in_items%8)-2))
+            return binding_error(e,slot,B6_MISSING_SLOT);
         static const unsigned offsets[]={0,0,1,2,3,4,6,8,9};
         unsigned pos=slot>=BP_ITEM_BASE?slot:offsets[slot];
         uint64_t bits=v[pos];
         if (f->type==BP_U16) bits|=(uint64_t)v[pos+1]<<8;
-        if (bits-f->min>f->max-f->min) return B6_INPUT;
+        if (bits-f->min>f->max-f->min) return binding_error(e,slot,B6_SLOT_RANGE);
         s->facts[i]=bits;
     }
     memset(parser,0,sizeof *parser+PACKET_V42_BYTES);

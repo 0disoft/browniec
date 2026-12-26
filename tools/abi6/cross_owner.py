@@ -3,6 +3,7 @@ import hashlib
 import json
 from pathlib import Path
 import sqlite3
+import re
 
 FILES={
     1:("lib/libbrownie.so.6","lib/libbc6frame.so","include/brownie_cross_v1.h","include/brownie_v6.h",
@@ -16,7 +17,7 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 def fingerprints(sdk):
-    return {k:digest(sdk/k) for k in {"web/profile.json",*(file for files in FILES.values() for file in files)}}
+    return {k:digest(sdk/k) for k in {"web/profile.json","cross_owner.py",*(file for files in FILES.values() for file in files)}}
 
 class Owner:
     """One local owner. Only trusted host code may submit runtime events."""
@@ -40,6 +41,8 @@ class Owner:
             raise ValueError("unsupported activation")
         profile=(sdk/"web/profile.json").read_bytes()
         hashes=report["files"]
+        if digest(sdk/"cross_owner.py")!=hashes["cross_owner.py"]:
+            raise ValueError("owner changed")
         if hashlib.sha256(profile).hexdigest()!=hashes["web/profile.json"] or any(
             digest(sdk/path)!=hashes[path] for path in FILES[target]):
             raise ValueError("package changed")
@@ -59,11 +62,26 @@ class Owner:
 
     def publish(self,target,key,event):
         """Commit one terminal decision per host event ID, including across recovery."""
-        if not isinstance(key,str) or not key or len(key)>256 or len(event)!=16:
+        if (type(target) is not int or target not in FILES or not isinstance(key,str) or
+            not key or len(key)>256 or not isinstance(event,(tuple,list)) or len(event)!=16):
             raise ValueError("invalid event")
-        gen,status,tag,reason,_,_,_,completed,produced=map(int,event[:9])
+        # Never coerce rounded numbers, booleans or ambiguous strings to decisions.
+        words=[]
+        for word in event:
+            if type(word) is str and re.fullmatch(r"0|[1-9][0-9]{0,19}",word):
+                word=int(word)
+            if type(word) is not int or not 0<=word<2**64:
+                raise ValueError("expected lossless unsigned event fields")
+            words.append(word)
+        gen,status,tag,reason,winner,spent,consumed,completed,produced,error,field,offset,first,f1,second,f2=words
         if status or produced!=1 or completed!=2 or tag not in (2,3,4):
             return False
+        # The pinned two-vote profile has exactly four terminal vote pairs.
+        decision={(2,4):(2,101,10),(2,3):(3,202,20),(4,3):(3,202,20),(4,4):(4,0,0)}
+        if (decision.get((first,second))!=(tag,reason,winner) or not gen or
+            (f1,f2)!=(8,8) or not 25<=spent<=36 or error or field!=2**64-1 or
+            not 5<=consumed<=32 or offset!=consumed):
+            raise ValueError("inconsistent packet-access decision")
         with self.db:
             result=self.db.execute("""INSERT OR IGNORE INTO published
                 SELECT ?,generation,?,? FROM active WHERE singleton=1 AND target=? AND generation=?""",

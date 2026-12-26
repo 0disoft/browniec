@@ -11,6 +11,8 @@ for i, digit in enumerate(MAX):
         limits.append(MAX[:i] + f"[{low}-{int(digit)-1}][0-9]{{{19-i}}}")
 U64 = {"type": "string", "pattern": "^(?:" + "|".join(limits) + ")$(?![\\s\\S])"}
 HASH = {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64}
+POSITIVE = {**U64,"not":{"const":"0"}}
+SCALAR = {"enum":[1,2,3,4,5,6,9,10,11,12]}
 REASON = {"type": "integer", "minimum": 1, "maximum": 4294967295}
 
 def record(**fields):
@@ -77,12 +79,13 @@ def schemas():
     stream = {**packet, "properties":{**packet["properties"], "wire":{"const":"stream"},
                                        "projection":{"const":"body/1"}}}
     project = dict(source_sha256=HASH, contract={"oneOf":[config,span,packet,stream]},
-                   inputs={"type":"array","maxItems":8,"items":{"type":"integer"}})
+                   inputs={"type":"array","maxItems":8,"items":{"enum":[7,*SCALAR["enum"]]}})
     deployment = dict(**project, target={"const":"linux-amd64"}, features={"enum":[1,3,5,7,9,11,17,19,49,51]},
                       abi={"const":6}, language={"const":24}, fuel={"const":5}, digest=HASH,
-                      rule={"type":"string"}, output={"type":"integer"}, frame_fuel=U64, session_bytes=U64)
-    approval = dict(digest=HASH,generation=U64,frame_fuel=U64,total_fuel=U64,memory=U64,
-                    frames=U64,feeds=U64,deadline_ms=U64)
+                      rule={"type":"string","minLength":1,"maxLength":64}, output=SCALAR, frame_fuel=POSITIVE, session_bytes=POSITIVE)
+    approval = dict(digest=HASH,generation=POSITIVE,frame_fuel=POSITIVE,total_fuel=POSITIVE,memory=POSITIVE,
+                    frames={**POSITIVE,"pattern":r"^(?:[1-9][0-9]{0,2}|[1-3][0-9]{3}|40[0-8][0-9]|409[0-6])$(?![\s\S])"},
+                    feeds=POSITIVE,deadline_ms={**POSITIVE,"pattern":r"^(?:[1-9][0-9]{0,3}|[1-5][0-9]{4}|60000)$(?![\s\S])"})
     run = dict(generation=U64, frame_index=U64, consumed=U64, fuel_used={"oneOf":[U64,{"type":"null"}]},
                final={"type":"boolean"},status={"type":"integer","minimum":0,"maximum":12},
                guest={"enum":["none","return","fail","trap","invalid"]},
@@ -96,20 +99,31 @@ def schemas():
                               ('evidence',1,dict(digest=HASH,library=HASH,input_sha256=HASH,run_sha256=HASH))]:
         spec=record(schema={"const":f"brownie.{name}/{rev}"},**fields)
         spec["$schema"]="https://json-schema.org/draft/2020-12/schema"
+        if name in ("project","deployment"):
+            # A scalar signature has exactly one eight-byte cell per input.
+            cells=[{"properties":{"inputs":{"items":SCALAR,"minItems":n,"maxItems":n},
+                    "contract":{"properties":{"wire":{"const":"cells"},"input_bytes":{"const":8*n}}}}}
+                   for n in range(9)]
+            binary={"properties":{"inputs":{"const":[7]},"contract":{"properties":{
+                "wire":{"not":{"const":"cells"}},"input_bytes":{"minimum":1},"ranges":{"maxItems":0}}}}}
+            spec["oneOf"]=[*cells,binary]
         if name=="deployment":
-            spec["if"]={"properties":{"contract":{"properties":{"wire":{"const":"span"}}}}}
-            spec["then"]={"properties":{"features":{"enum":[9,11]}}}
-            spec["else"]={
-                "if":{"properties":{"contract":{"properties":{"wire":{"const":"packet"}}}}},
-                "then":{"properties":{"features":{"enum":[17,19]},"inputs":{"const":[7]}}},
-                "else":{
-                    "if":{"properties":{"contract":{"properties":{"wire":{"const":"stream"}}}}},
-                    "then":{"properties":{"features":{"enum":[49,51]},"inputs":{"const":[7]}}},
-                    "else":{"properties":{"features":{"enum":[1,3,5,7]}}}}}
+            modes=[]
+            for kind,base in (("cells",1),("fixed",1),("u32le",5),("span",9),("packet",17),("stream",49)):
+                for vote in (False,True):
+                    props={"features":{"const":base+2*vote},"contract":{"properties":{
+                        "wire":{"const":kind},"decision":{"type":"object" if vote else "null"}}}}
+                    if vote:
+                        props["output"]={"const":1}
+                    modes.append({"properties":props})
+            spec["allOf"]=[{"oneOf":modes}]
         if name=="run":
             spec["oneOf"]=[{"properties":props} for props in [
                 dict(progress={"const":"complete"},status={"const":0},guest={"const":"return"},
                      produced={"const":1},result=result),
+                dict(progress={"const":"complete"},status={"const":0},guest={"const":"none"},
+                     produced={"const":0},result={"type":"null"},final={"const":True},
+                     consumed={"const":"0"},frame_index=POSITIVE),
                 dict(progress={"enum":["need_input","need_output"]},status={"const":0},
                      guest={"const":"none"},produced={"const":0},result={"type":"null"},final={"const":False}),
                 dict(progress={"const":"halted"},status={"minimum":1},guest={"enum":["none","fail","trap","invalid"]},
@@ -128,6 +142,7 @@ def generate(out):
         "  {tag: '"+s+"'"+("; bits: bigint" if s=="value" else "" if s=="no_match" else "; reason: number")+"}"
         for s in TAGS)+";\nexport type Event = {generation: bigint; fuelUsed: bigint | null} & (\n"
         "  {progress:'complete'; produced:1; result:Outcome} |\n"
+        "  {progress:'complete'; produced:0; result:null; final:true} |\n"
         "  {progress:'need_input'|'need_output'|'halted'; produced:0; result:null});\n")
     with (out/"brownie.d.ts").open("a") as ts:
         ts.write("export type Packet = {wire:'packet'; projection:'packet/1'; depth:2; "

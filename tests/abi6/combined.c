@@ -99,9 +99,11 @@ int main(void) {
     bad[9]=1; bad[10]=41;
     start();
     assert(feed(7,bad,sizeof bad,1,1)==B6_INPUT && !report.completed);
+    assert(event.error==B6_SLOT_RANGE && event.field_index==9 && event.absolute_offset==BC6_UNKNOWN);
     api.close(s);
     start();
     assert(feed(7,(uint8_t[]){0,3,1,1,0},5,1,1)==B6_INPUT && !report.completed);
+    assert(event.error==B6_MISSING_SLOT && event.field_index==4 && event.absolute_offset==BC6_UNKNOWN);
     api.close(s);
     host.bits=0;
     start();

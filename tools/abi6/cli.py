@@ -5,7 +5,11 @@ import ctypes as C
 import hashlib
 import json
 import re
+import sys
 from pathlib import Path
+
+sys.dont_write_bytecode=True
+from brownie_policy import load
 
 SDK=Path(__file__).resolve().parents[1]
 U,L,P=C.c_uint32,C.c_uint64,C.c_void_p
@@ -56,9 +60,16 @@ library=C.CDLL(str(lib))
 if library.bc_get_api_v6(6,C.sizeof(api),ref(api)):
     raise RuntimeError("ABI mismatch")
 
+ERRORS={1:"invalid contract, input size or option",2:"unsupported target, wire or feature set",
+        3:"rule did not compile",4:"could not prove a finite execution bound",
+        5:"resource limit exceeded (check Fuel, memory, frame, feed and deadline limits)",
+        6:"grant digest or generation rejected",7:"generation is stale or revoked",
+        8:"session is busy",9:"session stopped",10:"input violates the approved contract",
+        11:"deadline expired",12:"execution cancelled"}
+
 def check(rc):
     if rc:
-        raise ValueError(f"ABI 6 status {rc}")
+        raise ValueError(f"ABI 6 status {rc} ({ERRORS.get(rc,'unknown status')})")
 
 def number(text):
     if not isinstance(text,str) or not re.fullmatch(r"0|[1-9][0-9]{0,19}",text) or int(text)>MAX:
@@ -152,8 +163,8 @@ def run_segments(session,generation,raw,chunk,out,e):
             raise ValueError("expected one segmented frame")
         pos+=e.consumed
 
-def run(args,image,proof):
-    g=json.loads(args.approval.read_bytes())
+def run(args,image,proof,header=0):
+    g=load(args.approval)
     if (not isinstance(g,dict) or set(g)!={"schema","digest",*limits} or g["schema"]!="brownie.approval/1"
             or g["digest"]!=proof.digest.decode()):
         raise ValueError("incompatible approval")
@@ -167,9 +178,9 @@ def run(args,image,proof):
         try:
             if args.input_file is not None:
                 with args.input_file.open("rb") as stream:
-                    raw=stream.read(1048577)
-                if len(raw)>1048576:
-                    raise ValueError("input exceeds 1 MiB")
+                    raw=stream.read(1048576+header+1)
+                if len(raw)>1048576+header:
+                    raise ValueError("input exceeds 1 MiB plus the framing prefix")
             else:
                 raw=bytes.fromhex(args.hex)
             # The CLI is a single-unit consumer. It cannot silently discard a tail.
@@ -241,21 +252,26 @@ def main():
     for command in ("policy-check","policy-run"):
         sub=cmds.add_parser(command)
         sub.add_argument("source",type=Path)
+        if command=="policy-check":
+            sub.add_argument("--isolated",action="store_true",help="compile external sources in a bounded Linux process")
         if command=="policy-run":
             sub.add_argument("--approval",type=Path,required=True)
             sub.add_argument("--facts",type=Path,required=True)
             sub.add_argument("--hex")
             sub.add_argument("--sequential",action="store_true",help="disable the approved tag index")
     review=cmds.add_parser("policy-review")
+    review.add_argument("--isolated",action="store_true",
+                        help="require a bounded Linux process for external rule review")
     review.add_argument("baseline",type=Path)
     review.add_argument("candidate",type=Path)
     review.add_argument("--suite",type=Path,required=True)
     review.add_argument("--approved-sha256",required=True)
     args=parser.parse_args()
     try:
+        if getattr(args,"isolated",False):
+            import brownie_isolate
+            return brownie_isolate.review(args)
         if args.cmd.startswith("policy-"):
-            import sys
-            sys.dont_write_bytecode=True
             import brownie_policy
             return brownie_policy.execute(args,library,Config,Event,number,check)
         c,contract=config(args)
@@ -265,6 +281,7 @@ def main():
         rc=api.compile(src,len(src),ref(c),ref(image))
         if rc and args.cmd=="migrate":
             print(json.dumps(dict(migration="stay",status=rc)))
+            print(ERRORS.get(rc,"unsupported migration"),file=sys.stderr)
             return 1
         check(rc)
         try:
@@ -273,9 +290,11 @@ def main():
             if args.cmd=="migrate":
                 emit(args,src,c,contract,proof)
                 return 0
-            return run(args,image,proof)
+            return run(args,image,proof,c.prefix.width if args.wire=="span" else 4 if args.wire=="u32le" else 0)
         finally:
             api.drop_image(image)
+    except RecursionError:
+        parser.error("input document nesting exceeds the decoder limit")
     except (ValueError,OSError,TypeError,KeyError) as e:
         parser.error(str(e))
 

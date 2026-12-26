@@ -38,6 +38,7 @@ def build():
     shutil.copyfile(HERE / "cli.py",out / "bin/brownie")
     shutil.copyfile(HERE / "policy.py",out / "bin/brownie_policy.py")
     shutil.copyfile(HERE / "review.py",out / "bin/brownie_review.py")
+    shutil.copyfile(HERE / "isolate.py",out / "bin/brownie_isolate.py")
     shutil.copyfile(HERE / "table.py",out / "bin/brownie_table.py")
     (out / "bin/brownie").chmod(0o755)
     # Specialization is tied to this audited source, never just a rule name.

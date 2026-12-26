@@ -1,6 +1,7 @@
 """Differential replay fixtures. The suite digest is approved only by this test host."""
 import copy
 import hashlib
+import runpy
 import json
 from pathlib import Path
 import subprocess
@@ -15,6 +16,7 @@ cli=sdk/"bin/brownie"
 
 def grant(source,gen,details):
     proof=json.loads(subprocess.check_output([cli,"policy-check",source]))
+    assert proof==json.loads(subprocess.check_output([cli,"policy-check",source,"--isolated"]))
     return dict(schema="brownie.frame-policy-approval/1",digest=proof["digest"],generation=str(gen),
                 calls="1",deadline_ms="5000",details=details,safe_integer=True,
                 memory=proof["memory"],fuel=proof["fuel"])
@@ -39,6 +41,9 @@ def review(a,b,*,limit=256,details=16,increase=0,invalid=None):
         suite.write_text(json.dumps(data)+" ")
     p=subprocess.run([cli,"policy-review",left,right,"--suite",suite,"--approved-sha256",digest],
                      capture_output=True,text=True,timeout=15)
+    if invalid in (None,"changed") and not increase and details==16 and limit==256:
+        isolated=subprocess.run([*p.args,"--isolated"],capture_output=True,text=True,timeout=40)
+        assert isolated.returncode==p.returncode and isolated.stdout==p.stdout and not isolated.stderr,isolated.stderr
     assert not p.stderr and p.returncode in (0,1),p.stderr
     assert not any(secret in p.stdout for secret in ("987654321","987654322","1101ef","amount","suspended","rule "))
     result=json.loads(p.stdout)
@@ -59,6 +64,17 @@ def review(a,b,*,limit=256,details=16,increase=0,invalid=None):
     return result
 
 with tempfile.TemporaryDirectory() as directory:
+    sandbox=runpy.run_path(str(sdk/"bin/brownie_isolate.py"))["command"]
+    subprocess.run(sandbox(directory)+["-c","""
+import os, resource, socket
+assert not os.path.exists('/etc/passwd')
+assert not os.path.exists('/proc/self')
+assert not os.access('/input',os.W_OK)
+assert {name for _,name in socket.if_nameindex()} <= {'lo'}
+for limit,cap in [(resource.RLIMIT_AS,2**29),(resource.RLIMIT_CPU,12),
+                  (resource.RLIMIT_FSIZE,2**20),(resource.RLIMIT_NOFILE,32)]:
+    assert resource.getrlimit(limit)==(cap,cap)
+"""],check=True,timeout=30)
     left,right,suite=[Path(directory)/name for name in ("left","right","suite")]
     validator=Draft202012Validator(json.loads((sdk/"schemas/policy-review.schema.json").read_bytes()))
     base=json.loads((ROOT/"examples/v4/packet-access.json").read_text())

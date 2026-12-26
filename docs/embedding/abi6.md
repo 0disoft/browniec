@@ -12,7 +12,8 @@ Existing ABI 5 programs, installations and the ./brownie command remain separate
 Start with the configured [Fairy C development kit](../../tools/abi5/fc24/README.md)
 and its complete staged engine including the reference object. GCC, glibc,
 OpenSSL libcrypto.so.3 and Python 3 are required. The SDK runs without the
-build tree. The verifier also uses Rust, tsc and Python jsonschema.
+build tree. The verifier also uses Rust, tsc, Python jsonschema, bubblewrap,
+prlimit, user namespaces, Node.js, Playwright and Chrome.
 
 ~~~sh
 source build/abi5-dev/env.sh
@@ -109,11 +110,13 @@ Start with a read-only canary. An activation fences the previous generation.
 If startup fails, hold effects and activate the prior verified target again
 with a higher generation. Close old plans and reconstruct from the approved
 snapshot. Never transfer live pointers or memory. Feed trusted event fields
-to Owner.publish(target, stable_event_id, event). The unique key protects
+to Owner.publish(target, stable_event_id, event). Submit all 16 words as
+unsigned integers or canonical decimal strings. Inconsistent winning votes,
+reasons and traces are rejected. The unique key protects
 the local decision ledger across switches and owner restarts. External
 effects require their own transaction or idempotency protocol.
 
-The [parity runner](../../tools/abi6/verify_cross.py) compares 70 rows on
+The [parity runner](../../tools/abi6/verify_cross.py) compares 71 rows on
 both Linux targets in C and Rust and in a real Chrome Worker, including
 generation 9007199254740993, allow, deny, no match, truncation, cancellation,
 malformed fields and stale input. It checks both Linux-to-Worker-to-Linux
@@ -195,6 +198,8 @@ provides separate aligned scratch per execution. Reduction, validation
 and VM execution use the graph engine. The index only replaces proven
 no_match evaluations. An explicit VM ceiling forces sequential execution.
 A failure stops at its original rule and leaves the output untouched.
+The table CLI exposes the guest failure name in `failure` and its source
+byte coordinate in `source_offset` (the reason identifier for `fail`, null when unavailable).
 Use the produced flag before reading the decision. The skipped count is
 physical telemetry and does not affect logical Fuel or trace length.
 
@@ -232,6 +237,21 @@ The CLI builds a new plan on each invocation. Reuse the C plan to amortize
 certification. See [measurements](../engineering/abi6-tag-table.md).
 
 ## Offline policy review in 4.6
+
+For external manifests use `policy-check --isolated` and
+`policy-review --isolated` on Linux. The default runs in the trusted host.
+These modes require bubblewrap, namespaces, prlimit and system Python 3.
+The host snapshots regular files (no final symlinks, 2 MiB each) into a
+read-only namespace with the SDK binaries, libraries and /usr, without
+host networking or inherited environment. Limits are 512 MiB address space,
+12 CPU seconds, 30 seconds elapsed, 32 descriptors and 1 MiB report.
+An unavailable sandbox stops the command. Never retry external input in
+trusted mode. The operator still selects the paths and approves the suite.
+
+For packet binding failures, error 106 means a missing slot and 107 a
+value outside its declared range. The field identifies the wire field
+(count for aggregate data size). Byte coordinates are unknown after
+projection (`BC6_UNKNOWN`, JSON null). Neither failure executes a node.
 
 Use `policy-review` for an operator-approved test corpus. Both sides run
 through ordinary graph compilation, approval and execution in the same

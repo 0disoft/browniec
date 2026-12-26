@@ -41,7 +41,7 @@ def unique(pairs):
 def load(path):
     with path.open("rb") as f:
         raw=f.read(2**21+1)
-    require(len(raw)<=2**21)
+    require(len(raw)<=2**21,"JSON document exceeds 2 MiB")
     doc=json.loads(raw,object_pairs_hook=unique)
     require(type(doc) is dict)
     return doc
@@ -103,6 +103,7 @@ def operation(args,library,Config,Event,number,check,*,snapshot=None):
     for i,(key,field) in enumerate(schema.items()):
         require(type(field) is dict and set(field)=={"type","min","max"})
         t=field["type"]
+        require(type(t) is str and t in TYPES,"unknown policy field type")
         spec.schema[i]=Field(name(key),TYPES[t],bits(t,field["min"]),bits(t,field["max"]))
     for i,node in enumerate(nodes):
         require(type(node) is dict and set(node)=={"id","source","bind","publish","reason","vote"})
@@ -134,6 +135,7 @@ def operation(args,library,Config,Event,number,check,*,snapshot=None):
         require(type(packet) is dict and set(packet)==set(keys))
         require(type(slots) is dict and slots.keys()==schema.keys())
         limits=(U*4)(*(integer(packet[k]) for k in keys))
+        require(all(type(v) is str and v in SLOTS for v in slots.values()),"unknown packet slot")
         sources=(U*len(schema))(*(SLOTS[slots[k]] for k in schema))
         hosts={k for k in schema if slots[k]=="host"}
         frame=FrameApi()
@@ -141,7 +143,12 @@ def operation(args,library,Config,Event,number,check,*,snapshot=None):
         rc=frame.compile(C.byref(spec),limits,sources,len(schema),C.byref(graph),C.byref(proof))
     else:
         rc=api.compile(C.byref(spec),C.byref(graph),C.byref(proof))
-    require(not rc,f"policy status {rc}, rule {proof.culprit}, argument {proof.argument}")
+    if rc:
+        meaning={20:"duplicate declaration",21:"dependency cycle",22:"invalid binding",
+                 23:"incompatible type",24:"insufficient step budget",25:"review required"}
+        if rc not in meaning:
+            check(rc)
+        raise ValueError(f"policy status {rc} ({meaning[rc]}), rule {proof.culprit}, argument {proof.argument}")
     try:
         digest=proof.digest.decode()
         if args.cmd=="policy-check":
@@ -174,7 +181,7 @@ def operation(args,library,Config,Event,number,check,*,snapshot=None):
             e=Event()
             rc=frame.step(session,grant.generation,raw,len(raw),1,C.byref(output),C.byref(e),C.byref(report))
             extra=dict(completed=report.completed,frame=dict(progress=e.progress,consumed=e.consumed,
-                       error=e.error,offset=e.absolute_offset,field=None if e.field_index==MASK else e.field_index))
+                       error=e.error,offset=None if e.absolute_offset==MASK else e.absolute_offset,field=None if e.field_index==MASK else e.field_index))
         else:
             rc=api.step(session,proof.fuel,0,C.byref(output),C.byref(report))
         if snapshot is not None:

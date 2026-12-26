@@ -49,6 +49,67 @@ static size_t bytes(size_t i,uint8_t *dst) {
     for (size_t j=0;j<n;j++) assert(sscanf(src+2*j,"%2hhx",dst+j)==1);
     return n;
 }
+/* Enumerate each legal packet/1 shape. Vary byte values independently
+   from the decoder and compare every split with a one-call execution. */
+static void shapes(bc6_plan *plan,void *mem,const bc6_approval *grant) {
+    unsigned cases_run=0;
+    uint64_t peak=0;
+    for (unsigned mode=0;mode<3;mode++) {
+        for (unsigned count=0,combinations=1;count<=4;count++,combinations*=7) {
+            unsigned status=count==4;
+            for (unsigned code=0;code<(status?1:combinations);code++) {
+                uint8_t raw[32]={0,0,mode?2:1,status?2:1};
+                size_t n=4;
+                unsigned expected=0;
+                if (mode) raw[n++]=mode-1;
+                if (mode==2) {
+                    raw[n++]=0x34;
+                    raw[n++]=0x12;
+                    expected=104660;
+                }
+                if (status) {
+                    raw[n++]=0xab;
+                    raw[n++]=0xcd;
+                    expected=0xabcd;
+                } else {
+                    raw[n++]=count;
+                    unsigned lengths=code,total=0;
+                    for (unsigned i=0;i<count;i++,lengths/=7) {
+                        unsigned length=lengths%7;
+                        raw[n++]=17+i;
+                        raw[n++]=length;
+                        for (unsigned j=0;j<length;j++) raw[n++]=total++;
+                    }
+                    if (mode!=2) expected=100*count+total;
+                }
+                raw[1]=n-2;
+                uint64_t fuel=0;
+                for (size_t split=0;split<n;split++) {
+                    bc6_session *s;
+                    bc6_output out={0};
+                    bc6_event e;
+                    assert(!api.open(plan,mem,grant->memory,&s));
+                    if (split) {
+                        assert(!api.step(s,8,raw,split,0,&out,&e));
+                        assert(e.progress==B6_NEED_INPUT && !e.produced && e.consumed==split);
+                        assert(e.fuel_known && e.fuel_used<=grant->frame_fuel);
+                    }
+                    assert(!api.step(s,8,raw+split,n-split,1,&out,&e));
+                    assert(e.produced==1 && out.tag==B6_VALUE && out.bits==expected && e.consumed==n-split);
+                    if (!split) fuel=e.fuel_used;
+                    assert(e.fuel_known && fuel==e.fuel_used && fuel<=grant->frame_fuel);
+                    if (fuel>peak) peak=fuel;
+                    api.close(s);
+                }
+                cases_run++;
+            }
+        }
+    }
+    assert(cases_run==1203);
+    printf("PASS %u packet shapes, all splits, peak Fuel %llu of %llu\n",cases_run,
+           (unsigned long long)peak,(unsigned long long)grant->frame_fuel);
+}
+
 static void stream_cases(void) {
     const uint8_t sum[]="rule total(data: bytes): i32 { return sum(i32, data) }";
     bc6_packet_contract raw=contract;
@@ -154,6 +215,7 @@ int main(void) {
         }
         api.close(s);
     }
+    shapes(p,mem,&a);
     size_t n=bytes(16,buf);
     uint64_t fuel=0;
     for (size_t split=0;split<n;split++) {

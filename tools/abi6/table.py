@@ -2,7 +2,7 @@
 import ctypes as C
 import json
 
-from brownie_policy import U,L,P,Digest,Trace,Name,layout,require,integer,load
+from brownie_policy import U,L,P,MASK,Digest,Trace,Name,layout,require,integer,load
 
 Rule=layout("Rule",(U,"id equals allow deny"),(C.c_char_p,"source"),(L,"bytes"))
 Proof=layout("Proof",(Digest,"digest"),(L,"fuel memory image index_bytes cert_fuel"),(U,"count culprit"))
@@ -55,6 +55,7 @@ def run(args,doc,library,number,check):
                           reason=out.reason or None)
         print(json.dumps(dict(status=rc,generation=str(r.generation),result=decision,
               spent=str(r.spent) if r.known else None,completed=r.completed,node=r.node or None,
+              failure=r.failure.decode(),source_offset=None if not r.stop.guest or r.stop.offset==MASK else r.stop.offset,
               skipped=r.skipped,truncated=bool(r.truncated),error=r.stop.error,guest=r.stop.guest,
               steps=[dict(id=t.id,tag=t.tag,reason=t.reason,fuel=str(t.fuel)) for t in r.trace[:r.details]])))
         return int(bool(rc))

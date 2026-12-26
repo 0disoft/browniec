@@ -290,7 +290,6 @@ static void policy_close(bp_session *s) {
         policy_drop(p);
     }
 }
-extern int64_t fairy_bc6_policy_wins(int64_t,int64_t,int64_t,int64_t);
 static void node_cells(const bp_session *s,unsigned i,uint64_t cells[BP_ARGS]) {
     const policy_key *key=s->plan->graph->key.order+i;
     const bc6_proof *proof=&s->plan->graph->images[i]->proof;

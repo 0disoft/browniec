@@ -68,6 +68,9 @@ def exchange(sdk,tmp):
         assert (target/"rule.brc").read_bytes()==src.read_bytes()
         dep=read(target/"deployment.json")
         validators["deployment"].validate(dep)
+        for mask in (2,4):
+            assert not validators["deployment"].is_valid({**dep,"features":dep["features"]^mask})
+        assert not validators["deployment"].is_valid({**dep,"inputs":[]})
         validators["project"].validate(read(target/"project.json"))
         grant=dict(schema="brownie.approval/1",digest=dep["digest"],generation=str(2**64-1),
                    frames="1",feeds="2",deadline_ms="5000",memory=dep["session_bytes"],
@@ -80,6 +83,12 @@ def exchange(sdk,tmp):
                     dict(frame_fuel=str(int(grant["frame_fuel"])-1))):
             approval.write_text(json.dumps({**grant,**bad}))
             assert not run(*command,fail=True)
+        for field in ("generation","memory","deadline_ms","frames","feeds","total_fuel","frame_fuel"):
+            assert not validators["approval"].is_valid({**grant,field:"0"})
+        for field,value in (("frames","4097"),("deadline_ms","60001")):
+            assert not validators["approval"].is_valid({**grant,field:value})
+        approval.write_text('{"generation":"0",'+json.dumps(grant)[1:])
+        assert not run(*command,fail=True)
         approval.write_text(json.dumps(grant))
         evidence=target/"evidence.json"
         text=run(*command,"--evidence",evidence)
@@ -91,6 +100,10 @@ def exchange(sdk,tmp):
         assert read(evidence)["run_sha256"]==hashlib.sha256(text.encode()).hexdigest()
         assert int(result["fuel_used"])<=int(grant["frame_fuel"])
         if wire=="stream":
+            eof={**result,"progress":"complete","final":True,"produced":0,"result":None,
+                 "guest":"none","consumed":"0","frame_index":"1"}
+            validators["run"].validate(eof)
+            assert not validators["run"].is_valid({**eof,"frame_index":"0"})
             assert dep["features"]==49 and dep["contract"]["projection"]=="body/1"
             changed=command.copy()
             changed[changed.index("stream")]="packet"
@@ -125,6 +138,20 @@ def exchange(sdk,tmp):
             validators["run"].validate(bad)
             assert bad["status"]==10 and bad["result"] is None and bad["absolute_offset"]=="6"
             run(*command[:-1],payload+"00",fail=True)
+    # The 1 MiB body bound excludes framing bytes.
+    binary=tmp/"maximum.bin"
+    binary.write_bytes((1048576).to_bytes(4,"little")+bytes(1048576))
+    length=tmp/"length.brc"
+    length.write_text("rule length(x: bytes): i32 { return narrow[i32](x.len) }")
+    params=[length,"--wire","u32le","--size","1048576"]
+    dep=json.loads(run(cli,"migrate",*params,"--output",tmp/"large"))["deployment"]
+    grant=dict(schema="brownie.approval/1",digest=dep["digest"],generation="1",
+               frames="1",feeds="1",deadline_ms="5000",memory=dep["session_bytes"],
+               frame_fuel=dep["frame_fuel"],total_fuel=dep["frame_fuel"])
+    approval=tmp/"length-grant.json"
+    approval.write_text(json.dumps(grant))
+    accepted=json.loads(run(cli,"run",*params,"--approval",approval,"--input-file",binary))
+    assert accepted["result"]==dict(tag="value",bits="1048576") and accepted["consumed"]=="1048580"
     src=tmp/"unbounded.brc"
     src.write_text("rule f(n: index): index { for i in 0..n {}\nreturn n }")
     report=json.loads(run(cli,"migrate",src,"--wire","cells","--size","8","--output",tmp/"stay",fail=True))
@@ -239,6 +266,17 @@ def table(sdk,tmp):
     assert json.loads(run(*command))["skipped"]==0
     facts.write_text('{"tag":256}')
     assert not run(*command,fail=True)
+    doc=json.loads(source.read_text())
+    doc["rules"][0]["source"]="rule fail_first(x: u8): i32 { if i32(x) == 7 { fail Blocked }\nreturn 2 }"
+    candidate=tmp/"fail-table.json"
+    candidate.write_text(json.dumps(doc))
+    proof=json.loads(run(cli,"policy-check",candidate))
+    approval.write_text(json.dumps(dict(grant,digest=proof["digest"],fuel=proof["fuel"],memory=proof["memory"],
+                                        image=proof["indexed_image"],cert_fuel=proof["cert_fuel"])))
+    facts.write_text('{"tag":7}')
+    failed=json.loads(run(cli,"policy-run",candidate,*command[3:],fail=True))
+    assert failed["result"] is None and failed["failure"]=="Blocked" and failed["node"]==10
+    assert failed["source_offset"]==doc["rules"][0]["source"].index("Blocked")
     print("PASS tag table CLI, exact image approval and sequential rollback")
 
 if __name__=="__main__":
