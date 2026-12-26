@@ -83,6 +83,19 @@ typedef struct {
     void (*drop_image)(bc6_image *);
 } bc6_api;
 uint32_t bc_get_api_v6(uint32_t abi,size_t capacity,bc6_api *);
+/* Optional physical execution controls for the tagged u16 sum profile.
+   Input is borrowed only for the duration of a step. The same approval,
+   session, event and ownership rules apply as for bc6_api.step. */
+enum bc6_segment_flags { B6_LANES=1, B6_BORROW=2, B6_COPY_SEGMENTS=4 };
+typedef struct {
+    uint64_t copied,borrowed,vector_bytes,scalar_bytes;
+} bc6_segment_stats;
+typedef struct {
+    uint32_t version,size;
+    uint32_t (*step)(bc6_session *,uint64_t,const uint8_t *,size_t,uint32_t,
+                     bc6_output *,bc6_event *,uint32_t flags,bc6_segment_stats *);
+} bc6_segment_api;
+uint32_t bc_get_segments_v1(uint32_t,size_t,bc6_segment_api *);
 #ifdef __cplusplus
 }
 #endif

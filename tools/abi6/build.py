@@ -35,6 +35,13 @@ def build():
     shutil.copyfile(HERE / "review.py",out / "bin/brownie_review.py")
     shutil.copyfile(HERE / "table.py",out / "bin/brownie_table.py")
     (out / "bin/brownie").chmod(0o755)
+    # Specialization is tied to this audited source, never just a rule name.
+    profile=ROOT/"examples/v4/segments.brc"
+    if digest(profile)!="4036a2d3e112f14603efb7ab5ac1bfa5706844a123a9b93b42f82f7e487ab59a":
+        raise ValueError("segment profile needs a new equivalence review")
+    shutil.copyfile(profile,out/"segments.brc")
+    (out/"segment_source.h").write_text("static const uint8_t segment_source[]={"+
+        ",".join(map(str,profile.read_bytes()))+"};\n")
     compiler=ROOT/"build/abi5-dev/kit/bin/fairyc"
     if digest(compiler)!=PIN["linuxAmd64"]:
         raise ValueError("expected the pinned Fairy C 4.38 compiler")
@@ -49,10 +56,11 @@ def build():
     subprocess.run(["gcc", "-std=gnu11", "-D_GNU_SOURCE", "-O2", "-fPIC", "-shared",
                     "-pthread", "-ffunction-sections", "-fdata-sections",
                     "-Wl,--gc-sections,-z,defs,-soname,libbrownie.so.6,--version-script=" + str(HERE/"exports.map"),
-                    "-I", out/"include", "-I", host, HERE/"session.c", host/"reference_clock.c",
+                    "-I", out/"include", "-I", out, "-I", host, HERE/"session.c", host/"reference_clock.c",
                     host/"runtime.c", obj, "-L", out/"lib", "-lbc6frame", "-Wl,-rpath,$ORIGIN", "-l:libcrypto.so.3", "-o", lib], check=True)
+    (out/"segment_source.h").unlink()
     (out/"lib/libbrownie.so").symlink_to(lib.name)
-    (out/"receipt.json").write_text(json.dumps(dict(version="4.7.0", frame=digest(frame), abi=6, fuel=5,
+    (out/"receipt.json").write_text(json.dumps(dict(version="4.8.0", frame=digest(frame), abi=6, fuel=5,
         compilerRevision=PIN["revision"], engine=digest(obj), library=digest(lib)),indent=2)+"\n")
     link = out/"current"
     link.symlink_to(out)

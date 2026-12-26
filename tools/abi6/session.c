@@ -44,6 +44,7 @@ static void release_plan(bc6_plan *p) {
 }
 #include "frame.inc"
 #include "packet.inc"
+#include "segments.inc"
 
 static size_t prefix(const bc6_image *im) {
     if (packet_wire(im->contract.wire)) return 2;
@@ -218,7 +219,8 @@ static uint32_t revoke6(bc6_image *im,uint64_t generation) {
     return rc?B6_BUSY:B6_OK;
 }
 
-static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_event *e,uint64_t ceiling) {
+static uint32_t receive_mode(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_event *e,
+                             uint64_t ceiling,uint32_t flags,bc6_segment_stats *stats) {
     bc6_plan *p=s->plan;
     const bc6_contract *c=&p->image->contract;
     const size_t head=prefix(p->image);
@@ -233,7 +235,22 @@ static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_
         return B6_INPUT;
     }
     const uint8_t *body=buf+head;
-    if (packet_wire(c->wire)) {
+    int profile=stats && target>=129 && (target&1);
+    int segmented=profile && (s->width || ((flags&(B6_BORROW|B6_COPY_SEGMENTS)) && !s->filled && n &&
+                      fairy_bc6_segment_width(in[0],0,0,0)));
+    if (segmented) {
+        uint32_t status=segment_feed(s,buf,in,n,flags,stats);
+        if (status) { e->fuel_known=0; return status; }
+        s->filled+=n;
+        e->consumed=n;
+        e->relative_offset=e->absolute_offset=e->available=s->filled;
+        e->required=target;
+        if (s->filled<target) {
+            if (final) { e->guest=B6_INVALID; return B6_INPUT; }
+            e->progress=B6_NEED_INPUT;
+            return B6_OK;
+        }
+    } else if (packet_wire(c->wire)) {
         uint32_t status=read_packet(s,&p->image->packet,c->wire==B6_PACKET,buf,in,n,final,e,&body);
         if (status || e->progress==B6_NEED_INPUT) return status;
         target=head+(c->wire==B6_PACKET?PROJECTION_BYTES:s->width);
@@ -245,6 +262,7 @@ static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_
         size_t take=target-s->filled;
         if (take>n-e->consumed) take=n-e->consumed;
         if (take) memcpy(buf+s->filled,in+e->consumed,take);
+        if (stats) stats->copied+=take;
         s->filled+=take;
         e->consumed+=take;
         e->relative_offset=s->filled;
@@ -286,8 +304,23 @@ static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_
     bc5_result result={0};
     bc5_limits limits=p->engine->grant.limits;
     if (ceiling && ceiling<limits.fuel) limits.fuel=ceiling;
-    uint32_t rc=run_row(1,p->engine,&limits,body,target-head,
+    /* The exact reviewed rule has one tag branch and one reduction.
+       Execute the branch on its empty record set. The only varying costs
+       are admission blocks (ir.admission_cost) and the projected byte count
+       (vm.execute). Invalid tags or lengths always take the original VM. */
+    int automatic=!segmented && profile && (flags&B6_LANES) && (body[0]==1 || body[0]==2);
+    uint32_t rc=run_row(automatic?0:1,p->engine,&limits,body,segmented?1:target-head,
                         &result,s->storage,s->deadline);
+    if (!rc && segmented) {
+        if (result.outcome!=BC5_RETURN || result.value) { e->fuel_known=0; return B6_LIMIT; }
+        result.value=s->width-1;
+        result.fuel_used+=target-1+(target-1)/32;
+    }
+    if (!rc && stats && !segmented && result.outcome==BC5_RETURN) {
+        unsigned width=automatic?bc5_width():1;
+        stats->vector_bytes=width>1?(target-1)/width*width:0;
+        stats->scalar_bytes=target-1-stats->vector_bytes;
+    }
     if (rc==BC5_DENIED || rc==BC5_ARGUMENT) { e->guest=B6_INVALID; return B6_INPUT; }
     if (rc) { e->fuel_known=0; return rc==BC5_REVOKED?B6_STALE:B6_DEADLINE; }
     if (result.fuel_used>p->engine->grant.limits.fuel) { e->fuel_known=0; return B6_LIMIT; }
@@ -311,8 +344,12 @@ static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_
     return B6_OK;
 }
 
-static uint32_t step6(bc6_session *s,uint64_t gen,const uint8_t *in,size_t n,uint32_t final,
-                      bc6_output *out,bc6_event *e) {
+static uint32_t receive(bc6_session *s,const uint8_t *in,size_t n,int final,bc6_event *e,uint64_t ceiling) {
+    return receive_mode(s,in,n,final,e,ceiling,0,NULL);
+}
+
+static uint32_t step_mode(bc6_session *s,uint64_t gen,const uint8_t *in,size_t n,uint32_t final,
+                          bc6_output *out,bc6_event *e,uint32_t flags,bc6_segment_stats *stats) {
     if (!s || !e || (n && !in) || final>1) return B6_ARGUMENT;
     if (atomic_exchange(&s->busy,1)) return B6_BUSY;
     bc6_plan *p=s->plan;
@@ -334,7 +371,9 @@ static uint32_t step6(bc6_session *s,uint64_t gen,const uint8_t *in,size_t n,uin
     } else if (!rc && !s->pending) {
         s->feeds++;
         pthread_mutex_unlock(gate);
-        rc=receive(s,in,n,final,e,0);
+        bc6_segment_stats ignored={0};
+        if (!stats && p->image->contract.wire==B6_FIXED && s->width) stats=&ignored;
+        rc=receive_mode(s,in,n,final,e,0,flags,stats);
         pthread_mutex_lock(gate);
         uint32_t after=live(s);
         if (after) rc=after;
@@ -362,6 +401,22 @@ static uint32_t step6(bc6_session *s,uint64_t gen,const uint8_t *in,size_t n,uin
     pthread_mutex_unlock(gate);
     atomic_store(&s->busy,0);
     return rc;
+}
+static uint32_t step6(bc6_session *s,uint64_t gen,const uint8_t *in,size_t n,uint32_t final,
+                      bc6_output *out,bc6_event *e) {
+    return step_mode(s,gen,in,n,final,out,e,0,NULL);
+}
+static uint32_t step_segments(bc6_session *s,uint64_t gen,const uint8_t *in,size_t n,uint32_t final,
+                              bc6_output *out,bc6_event *e,uint32_t flags,bc6_segment_stats *stats) {
+    if (!s || !stats || flags>5) return B6_ARGUMENT;
+    *stats=(bc6_segment_stats){0};
+    if (!segment_profile(s->plan->image)) return B6_UNSUPPORTED;
+    return step_mode(s,gen,in,n,final,out,e,flags,stats);
+}
+uint32_t bc_get_segments_v1(uint32_t version,size_t capacity,bc6_segment_api *out) {
+    if (!out || version!=1 || capacity<sizeof *out) return B6_UNSUPPORTED;
+    *out=(bc6_segment_api){1,sizeof *out,step_segments};
+    return B6_OK;
 }
 static void close6(bc6_session *s) {
     if (s) {

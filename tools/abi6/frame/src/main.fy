@@ -77,3 +77,13 @@ export slot_present(slot: i64, version: i64, kind: i64, sequence: i64,
     }
     return 1
 }
+
+// The closed tagged layout has two branches, each with a stride of two.
+// Only complete fields inside the current borrow can use unaligned lanes.
+export segment_width(tag: i64, span: i64, available: i64, enabled: i64) -> i64 {
+    if tag != 1 && tag != 2 { return 0 }
+    if enabled == 0 || span < 128 { return 1 }
+    if available == 32 { return 32 }
+    if available == 16 { return 16 }
+    return 1
+}

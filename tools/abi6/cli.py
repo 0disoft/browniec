@@ -136,6 +136,22 @@ def emit(args,src,c,contract,proof):
                 session_bytes=str(proof.session_bytes))
     print(json.dumps(report))
 
+def run_segments(session,generation,raw,chunk,out,e):
+    stats=struct("Stats",*fields(L,"copied borrowed vector_bytes scalar_bytes"))()
+    extension=struct("Segments",*fields(U,"version size"),("step",fn(P,L,P,L,U,P,P,U,P)))()
+    check(library.bc_get_segments_v1(1,C.sizeof(extension),ref(extension)))
+    pos=0
+    while True:
+        part=raw[pos:pos+chunk]
+        final=pos+len(part)==len(raw)
+        status=extension.step(session,generation,part,len(part),final,ref(out),ref(e),3,ref(stats))
+        if status or final:
+            e.consumed+=pos
+            return status
+        if e.progress!=1 or e.consumed!=len(part):
+            raise ValueError("expected one segmented frame")
+        pos+=e.consumed
+
 def run(args,image,proof):
     g=json.loads(args.approval.read_bytes())
     if (not isinstance(g,dict) or set(g)!={"schema","digest",*limits} or g["schema"]!="brownie.approval/1"
@@ -149,12 +165,25 @@ def run(args,image,proof):
         session=P()
         check(api.open(plan,mem,len(mem),ref(session)))
         try:
-            raw=bytes.fromhex(args.hex)
+            if args.input_file is not None:
+                with args.input_file.open("rb") as stream:
+                    raw=stream.read(1048577)
+                if len(raw)>1048576:
+                    raise ValueError("input exceeds 1 MiB")
+            else:
+                raw=bytes.fromhex(args.hex)
             # The CLI is a single-unit consumer. It cannot silently discard a tail.
             if args.wire=="u32le" and len(raw)>=4 and len(raw)>4+int.from_bytes(raw[:4],"little"):
                 raise ValueError("expected exactly one u32le frame")
             out,e=Output(),Event()
-            status=api.step(session,a.generation,raw,len(raw),1,ref(out),ref(e))
+            if args.segment_size is None:
+                status=api.step(session,a.generation,raw,len(raw),1,ref(out),ref(e))
+            else:
+                if args.wire!="fixed" or len(raw)>args.size or not 1<=args.segment_size<=1048576:
+                    raise ValueError("expected one fixed frame and a positive segment size up to 1 MiB")
+                status=run_segments(session,a.generation,raw,args.segment_size,out,e)
+                if status==2:
+                    raise ValueError("unsupported segment profile")
             if args.wire in ("span","packet","stream") and status==0 and e.consumed!=len(raw):
                 raise ValueError("expected exactly one frame")
             result=None
@@ -188,7 +217,7 @@ def run(args,image,proof):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--version",action="version",version="Brownie C 4.7.0 ABI 6 Fuel 5")
+    parser.add_argument("--version",action="version",version="Brownie C 4.8.0 ABI 6 Fuel 5")
     cmds=parser.add_subparsers(required=True,dest="cmd")
     for op in ("migrate","run"):
         sub=cmds.add_parser(op)
@@ -204,7 +233,10 @@ def main():
             sub.add_argument("--output",type=Path,required=True)
         else:
             sub.add_argument("--approval",type=Path,required=True)
-            sub.add_argument("--hex",required=True)
+            inputs=sub.add_mutually_exclusive_group(required=True)
+            inputs.add_argument("--hex")
+            inputs.add_argument("--input-file",type=Path)
+            sub.add_argument("--segment-size",type=int)
             sub.add_argument("--evidence",type=Path)
     for command in ("policy-check","policy-run"):
         sub=cmds.add_parser(command)

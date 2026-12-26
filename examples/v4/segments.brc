@@ -1,0 +1,7 @@
+layout LE { v: u16le }
+layout BE { v: u16be }
+rule total(x: bytes): i64 {
+    if x[0] == 1 { return sum(i64, records[LE](x[1..x.len]).v) }
+    if x[0] == 2 { return sum(i64, records[BE](x[1..x.len]).v) }
+    fail BadTag
+}

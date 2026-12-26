@@ -19,11 +19,11 @@ def run(*args,fail=False):
 def consumers(sdk,tmp):
     lib=sdk/"lib"
     symbols=run("nm","-D","--defined-only",lib/"libbrownie.so.6")
-    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_frame_policy_v1@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6","bc_get_review_v1@@BROWNIE_6","bc_get_tag_table_v1@@BROWNIE_6"]
-    for test in ("session","frames","packet","stream","policy","combined","table"):
+    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_frame_policy_v1@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6","bc_get_review_v1@@BROWNIE_6","bc_get_segments_v1@@BROWNIE_6","bc_get_tag_table_v1@@BROWNIE_6"]
+    for test in ("session","frames","packet","stream","policy","combined","table","segments"):
         run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/(test+".c"),
             "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/test)
-        print(run(tmp/test))
+        print(run(tmp/test,sdk/"segments.brc") if test=="segments" else run(tmp/test))
     old=ROOT/"build/sdk5"
     run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include","-I",old/"include",
         TEST/"parallel.c",lib/"libbrownie.so.6",old/"lib/libbrownie.so.5",
@@ -193,6 +193,28 @@ def policy(sdk,tmp):
     print("PASS combined CLI and read-only scalar oracle")
     print("PASS isolated policy CLI, typed facts and capped diagnostics")
 
+def segments(sdk,tmp):
+    cli=sdk/"bin/brownie"
+    spec=[sdk/"segments.brc","--wire","fixed","--size","65537"]
+    dep=json.loads(run(cli,"migrate",*spec,"--output",tmp/"segments-project"))["deployment"]
+    grant=dict(schema="brownie.approval/1",digest=dep["digest"],generation=str(2**53+1),
+               frames="1",feeds="17",deadline_ms="5000",memory=dep["session_bytes"],
+               frame_fuel=dep["frame_fuel"],total_fuel=dep["frame_fuel"])
+    approval=tmp/"segments-grant.json"
+    approval.write_text(json.dumps(grant))
+    data=tmp/"frame.bin"
+    command=[cli,"run",*spec,"--approval",approval,"--input-file",data]
+    for tag,value in [(1,0x3412),(2,0x1234)]:
+        data.write_bytes(bytes([tag])+b"\x12\x34"*32768)
+        expected=json.loads(run(*command))
+        actual=json.loads(run(*command,"--segment-size","4096"))
+        assert actual==expected and actual["result"]["bits"]==str(value*32768)
+        assert actual["consumed"]=="65537" and actual["generation"]==str(2**53+1)
+    assert json.loads(run(*command,"--segment-size","256",fail=True))["status"]==5
+    data.write_bytes(data.read_bytes()[:-1])
+    assert run(*command,fail=True)==run(*command,"--segment-size","4096",fail=True)
+    print("PASS segmented file CLI, exact results, truncation and feed cap")
+
 def table(sdk,tmp):
     cli=sdk/"bin/brownie"
     source=ROOT/"examples/v4/tag-table.json"
@@ -230,4 +252,5 @@ if __name__=="__main__":
         exchange(sdk,tmp)
         policy(sdk,tmp)
         table(sdk,tmp)
+        segments(sdk,tmp)
         print(run("/usr/bin/python3","-B",TEST/"review.py",sdk))
