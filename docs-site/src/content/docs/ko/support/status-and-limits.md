@@ -1,21 +1,23 @@
 ---
 title: 현재 지원 범위와 제한 사항
-description: Brownie C 4.6.0(ABI 6) 및 3.70.0(ABI 5)의 검증된 한계와 플랫폼 범위를 정리합니다.
+description: Brownie C 4.7.0(ABI 6) 및 3.70.0(ABI 5)의 검증된 한계와 플랫폼 범위를 정리합니다.
 ---
 
-Brownie C는 가볍고 예측 가능한 임베디드 규칙 실행을 위해 엄격한 컴파일·런타임 경계를 둡니다. 이 페이지는 최신 Linux AMD64 **Brownie C 4.6.0 (`ABI 6`)**과 **Brownie C 3.70.0 (`ABI 5`)** SDK의 지원 한계를 정리합니다.
+Brownie C는 가볍고 예측 가능한 임베디드 규칙 실행을 위해 엄격한 컴파일·런타임 경계를 둡니다. 이 페이지는 최신 Linux AMD64 **Brownie C 4.7.0 (`ABI 6`)**과 **Brownie C 3.70.0 (`ABI 5`)** SDK의 지원 한계를 정리합니다.
 
-> **검증 기준**: `2026-12-22` · 커밋 [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · 커밋 [`41289b5d`](https://github.com/0disoft/browniec/commit/41289b5d) (`ABI 6`)
+> **검증 기준**: `2026-12-22` · 커밋 [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · 커밋 [`46e8f964`](https://github.com/0disoft/browniec/commit/46e8f964) (`ABI 6`)
 
 > **주의**: `v7.7.0` 버전이 나오기 전까지는 중요한 프로젝트에 사용하는 것을 권장하지 않습니다. `v7.0.0`이 릴리스되면 이전의 모든 릴리스와 하위 의존성은 제거됩니다.
 
-## Brownie C 4.6.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.7.0 (`ABI 6`, `Fuel 5`)
 
 격리된 `build/sdk6` 개발용 SDK는 Fairy C `v4.38.0`(`fairyc-language/24`) 기반으로 `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, C 헤더, Rust 바인딩을 포함합니다. 단위당 단일 규칙을 실행하며 모든 경로의 증명을 요구하고, 호출자 소유 정렬 세션 메모리와 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다.
 
 C 정책 API와 CLI는 최대 16개의 필수 스칼라 규칙을 지원합니다. 모든 검사가 끝난 뒤 결정이나 값 묶음을 공개하며 거절이 허용보다 우선합니다. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
 검증된 패킷 필드와 호스트 사실을 한 번의 승인으로 정책 그래프에 연결합니다. (`bc_get_frame_policy_v1`, `brownie.frame-policy/1`)
+
+태그 테이블은 최대 256개 u8 규칙을 지원합니다. 인덱스 승인 시 지정한 태그를 제외한 모든 입력을 검증합니다. (`bc_get_tag_table_v1`, `brownie.tag-table/1`)
 
 `policy-review`는 승인된 동일한 테스트 자료로 두 승인을 재생하고 입력 원문을 제외한 첫 차이를 보고합니다.
 
@@ -43,5 +45,5 @@ Linux AMD64 규칙 SDK는 Fairy C `v4.38.0`(`fairyc-language/24`) 기반으로 `
 
 ## 플랫폼 및 제외 기능
 
-- **Linux AMD64**: `ABI 6` (`4.6.0`, `libbrownie.so.6`, `libbc6frame.so`)과 `ABI 5` (`3.70.0`, `libbrownie.so.5`)의 주 검증 대상 환경입니다.
+- **Linux AMD64**: `ABI 6` (`4.7.0`, `libbrownie.so.6`, `libbc6frame.so`)과 `ABI 5` (`3.70.0`, `libbrownie.so.5`)의 주 검증 대상 환경입니다.
 - **영구 제외 기능**: JIT, 가비지 컬렉션, 부동소수점(`f32`/`f64`), 원시 포인터(`ptr`), 임의 C FFI, 재귀, import, 게스트 스레드는 설계상 포함하지 않습니다.

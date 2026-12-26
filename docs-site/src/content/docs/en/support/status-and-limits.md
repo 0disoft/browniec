@@ -1,21 +1,23 @@
 ---
 title: Current Support and Limitations
-description: Verified limits and platform scope for Brownie C 4.6.0 (ABI 6) and 3.70.0 (ABI 5).
+description: Verified limits and platform scope for Brownie C 4.7.0 (ABI 6) and 3.70.0 (ABI 5).
 ---
 
-Brownie C keeps strict compile and runtime boundaries on purpose so guest evaluation stays small and predictable. This page lists the limits for the current Linux AMD64 **Brownie C 4.6.0 (`ABI 6`)** and **Brownie C 3.70.0 (`ABI 5`)** SDKs.
+Brownie C keeps strict compile and runtime boundaries on purpose so guest evaluation stays small and predictable. This page lists the limits for the current Linux AMD64 **Brownie C 4.7.0 (`ABI 6`)** and **Brownie C 3.70.0 (`ABI 5`)** SDKs.
 
-> **Verified snapshot**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · commit [`41289b5d`](https://github.com/0disoft/browniec/commit/41289b5d) (`ABI 6`)
+> **Verified snapshot**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · commit [`46e8f964`](https://github.com/0disoft/browniec/commit/46e8f964) (`ABI 6`)
 
 > **Warning**: Do not use Brownie C for critical projects before `v7.7.0`. Once `v7.0.0` is released, all prior releases and downstream dependencies will be removed.
 
-## Brownie C 4.6.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.7.0 (`ABI 6`, `Fuel 5`)
 
 The isolated `build/sdk6` development SDK ships `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, C headers, and Rust bindings built on Fairy C `v4.38.0` (`fairyc-language/24`). Its single-rule API runs one rule per unit, requires proofs on every path, reserves caller-owned aligned session storage, and supports explicit `span` and optional `field` framing bounds (wire `4`).
 
 The C policy API and CLI support up to 16 mandatory scalar rules. All must finish before publishing a decision or a set of values. A deny overrides an allow. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
 One approval binds validated packet fields and host facts to a policy graph. (`bc_get_frame_policy_v1`, `brownie.frame-policy/1`)
+
+Tag tables support up to 256 u8 votes. Indexed approval verifies every off-key input before skipping a rule. (`bc_get_tag_table_v1`, `brownie.tag-table/1`)
 
 `policy-review` replays two approvals on the same approved test data and reports the first difference without raw input values.
 
@@ -43,5 +45,5 @@ The Linux AMD64 rule SDK ships `./brownie`, `libbrownie.so.5`, C and Rust bindin
 
 ## Platform and Out of Scope
 
-- **Linux AMD64**: Primary verified target for both `ABI 6` (`4.6.0`, `libbrownie.so.6`, `libbc6frame.so`) and `ABI 5` (`3.70.0`, `libbrownie.so.5`).
+- **Linux AMD64**: Primary verified target for both `ABI 6` (`4.7.0`, `libbrownie.so.6`, `libbc6frame.so`) and `ABI 5` (`3.70.0`, `libbrownie.so.5`).
 - **Out of scope**: JIT, GC, floating point (`f32`/`f64`), raw pointers (`ptr`), arbitrary C FFI, recursion, imports, and guest threads.

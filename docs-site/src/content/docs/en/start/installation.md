@@ -1,6 +1,6 @@
 ---
 title: Installation and Setup
-description: Build and verify the Brownie C 3.70.0 (ABI 5) and 4.6.0 (ABI 6) Linux AMD64 SDKs with Fairy C v4.38.0.
+description: Build and verify the Brownie C 3.70.0 (ABI 5) and 4.7.0 (ABI 6) Linux AMD64 SDKs with Fairy C v4.38.0.
 ---
 
 Build the Linux AMD64 SDKs from the repository root using **Fairy C `v4.38.0` (`fairyc-language/24`)**.
@@ -29,7 +29,7 @@ python3 -B tools/build-abi5.py
 
 `./brownie` invokes `build/sdk5/bin/brownie` and `libbrownie.so.5`.
 
-## 4. Build the Isolated Proof SDK (`4.6.0`, `ABI 6`)
+## 4. Build the Isolated Proof SDK (`4.7.0`, `ABI 6`)
 
 ```sh
 source build/abi5-dev/env.sh

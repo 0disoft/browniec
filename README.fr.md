@@ -4,7 +4,7 @@
 
 Brownie C (`.brc`) permet d’intégrer des règles dans une application pour calculer une remise ou vérifier un enregistrement binaire. Une machine virtuelle à bytecode écrite en Fairy C vérifie chaque programme avant son exécution sous un budget Fuel explicite, sans ramasse-miettes, virgule flottante ni E/S ambiantes.
 
-[SDK 4.6.0 (ABI 6)](docs/embedding/abi6.md) ·
+[SDK 4.7.0 (ABI 6)](docs/embedding/abi6.md) ·
 [SDK de règles 3.70.0 (ABI 5)](docs/embedding/abi5.md) ·
 [Guide du langage](tools/abi5/spec/language.md) ·
 [Grammaire](tools/abi5/grammar.ebnf) ·
@@ -21,13 +21,15 @@ L’application hôte doit pouvoir intégrer les règles en toute sécurité et 
 
 Nous visons un moteur compact et des paquets limités aux fichiers nécessaires à chaque cible. Les vérifications couvrent les cibles et les cas indiqués. Mesurez la taille et la latence dans votre application.
 
-## Brownie C 4.6.0 (`ABI 6`, `Fuel 5`)
+## Brownie C 4.7.0 (`ABI 6`, `Fuel 5`)
 
 Le SDK de développement isolé pour Linux AMD64 (`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) exporte `bc_get_api_v6` avec des interfaces C et Rust et la CLI `./brownie4` (`migrate`, `run`, `--version`). Il lie une copie privée de Fairy C `v4.38.0` (`fairyc-language/24`), exige une preuve sur chaque chemin, exécute une seule règle dans une mémoire de session alignée appartenant à l’appelant et ajoute les limites explicites `span` et `field` optionnel (wire `4`).
 
 L’API C et la CLI prennent en charge jusqu’à 16 règles scalaires obligatoires. Le refus prime sur l’autorisation après toutes les vérifications. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
 Une seule approbation lie les champs validés du paquet et les faits de l’hôte au graphe de règles. (`bc_get_frame_policy_v1`, `brownie.frame-policy/1`)
+
+Une table accepte jusqu’à 256 règles u8. L’approbation de l’index vérifie toutes les entrées autres que la valeur indiquée. (`bc_get_tag_table_v1`, `brownie.tag-table/1`)
 
 `policy-review` rejoue deux approbations avec les mêmes données de test autorisées et indique la première différence sans divulguer les valeurs brutes.
 

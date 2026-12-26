@@ -5,7 +5,7 @@ description: An embedded rule and byte-transformation language with a bounded VM
 
 Brownie C (`.brc`) is a small **embedded rule and byte-transformation language and bounded VM** implemented in Fairy C. Programs are statically checked before execution and run inside an explicit Fuel budget without garbage collection, floating-point math, or ambient I/O.
 
-The current Linux AMD64 development SDKs are **Brownie C 4.6.0 (`ABI 6`, `Fuel 5`)** via `./brownie4` and **Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)** via `./brownie`.
+The current Linux AMD64 development SDKs are **Brownie C 4.7.0 (`ABI 6`, `Fuel 5`)** via `./brownie4` and **Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)** via `./brownie`.
 
 > **Warning**: Do not use Brownie C for critical projects before `v7.7.0`. Once `v7.0.0` is released, all prior releases and downstream dependencies will be removed.
 
