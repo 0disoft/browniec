@@ -9,9 +9,12 @@ const profile=fs.readFileSync(root+"/profile.json");
 const grant={...JSON.parse(profile).targets[2],generation:"9007199254740993",deadline_ms:5000,
     profileHash:createHash("sha256").update(profile).digest("hex")};
 const assets=new Set(["profile.mjs","profile.json","worker.mjs","scalar.mjs","packet.wasm","scalar.wasm"]);
+let unavailable=true;
 const server=http.createServer((request,response)=>{
     const name=request.url.slice(1);
     if(!name) return response.end("<!doctype html><title>Brownie parity</title>");
+    if(name==="packet.wasm" && unavailable)
+        return response.writeHead(503,{"Cache-Control":"no-store"}).end("private server detail");
     if(!assets.has(name)) return response.writeHead(404).end();
     response.setHeader("Content-Type",name.endsWith(".mjs")?"text/javascript":name.endsWith(".wasm")?"application/wasm":"application/json");
     response.end(fs.readFileSync(root+"/"+name));
@@ -25,6 +28,12 @@ async function main(){
         page.on("worker",()=>workers++);
         page.on("pageerror",e=>console.error(e));
         await page.goto("http://127.0.0.1:"+server.address().port);
+        const failure=await page.evaluate(async grant=>{
+            const {approve}=await import("/profile.mjs");
+            return approve(grant).then(c=>{c.close();return null;},e=>[e.message,e.code,e.asset,e.status]);
+        },grant);
+        assert.deepEqual(failure,["profile stopped","http","packet.wasm",503]);
+        unavailable=false;
         const result=await page.evaluate(async ({grant,corpus})=>{
             const {approve}=await import("/profile.mjs");
             const client=await approve(grant);
@@ -34,14 +43,20 @@ async function main(){
             const sample=new Uint8Array(corpus[0][3]);
             const pending=client.run(sample,false);
             client.close();
-            if(await pending.then(()=>true,()=>false)) throw Error("late publication");
+            if(await pending.then(()=>true,e=>{
+                if(e.code!=="closed") throw Error("missing close cause");
+                return false;
+            })) throw Error("late publication");
             const restored=await approve({...grant,generation:"9007199254740994"});
             const stale=await restored.run(sample,false,grant.generation);
             const resumed=await restored.run(sample,false);
             restored.close();
             for(const patch of [{features:2},{features:4},{target:1},{memory:grant.memory-1},
                 {fuel:grant.fuel-1},{deadline_ms:0},{generation:2**53+1},{profileHash:"0".repeat(64)}]){
-                const allowed=await approve({...grant,...patch}).then(x=>{x.close();return true;},()=>false);
+                const allowed=await approve({...grant,...patch}).then(x=>{x.close();return true;},e=>{
+                    if(e.code!==(patch.profileHash?"digest":"rejected")) throw Error("wrong approval failure");
+                    return false;
+                });
                 if(allowed) throw Error("accepted invalid grant");
             }
             return {events,stale,resumed};

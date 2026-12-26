@@ -2,15 +2,28 @@ import {inspect,openModule} from "./scalar.mjs";
 
 const unknown=2n**64n-1n;
 let active;
+class ProfileFailure extends Error {
+    constructor(code,asset,status) {
+        super(code);
+        this.detail={code,asset,status};
+    }
+}
 function requireValid(ok) {
-    if (!ok) throw Error("unapproved packet profile");
+    if (!ok) throw new ProfileFailure(active?"execution":"rejected");
 }
 async function verified(name,expected) {
-    const res=await fetch(new URL(name,import.meta.url),{redirect:"error"});
-    requireValid(res.ok);
-    const bytes=new Uint8Array(await res.arrayBuffer());
+    let bytes;
+    try {
+        const res=await fetch(new URL(name,import.meta.url),{redirect:"error"});
+        if (!res.ok) throw new ProfileFailure("http",name,res.status);
+        bytes=new Uint8Array(await res.arrayBuffer());
+    } catch (error) {
+        if (error instanceof ProfileFailure) throw error;
+        throw new ProfileFailure("network",name);
+    }
     const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",bytes));
-    requireValid(Array.from(hash,b=>b.toString(16).padStart(2,"0")).join("")===expected);
+    if (Array.from(hash,b=>b.toString(16).padStart(2,"0")).join("")!==expected)
+        throw new ProfileFailure("digest",name);
     return bytes;
 }
 function generation(text) {
@@ -80,7 +93,8 @@ function run({bytes,suspended,cancelled,expected}) {
             reason=next===3?node.vote.deny:node.vote.allow;
         }
     }
-    requireValid(event[5]+1<=grant.fuel && performance.now()-start<grant.deadline_ms);
+    requireValid(event[5]+1<=grant.fuel);
+    if (performance.now()-start>=grant.deadline_ms) throw new ProfileFailure("deadline");
     event[2]=tag; event[3]=reason; event[4]=winner; event[5]++; event[8]=1;
     return stop(0);
 }
@@ -90,8 +104,9 @@ self.onmessage=async ({data})=>{
             await prepare(data);
             self.postMessage({ready:true});
         } else self.postMessage({event:run(data)});
-    } catch {
-        self.postMessage({rejected:true});
+    } catch (error) {
+        const detail=error instanceof ProfileFailure?error.detail:{code:active?"execution":"prepare"};
+        self.postMessage({rejected:true,...detail});
         self.close();
     }
 };
