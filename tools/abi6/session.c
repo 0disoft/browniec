@@ -292,17 +292,25 @@ static uint32_t receive_mode(bc6_session *s,const uint8_t *in,size_t n,int final
     }
     const uint8_t *body=buf+head;
     int profile=stats && target>=129 && (target&1);
-    int segmented=profile && (s->width || ((flags&(B6_BORROW|B6_COPY_SEGMENTS)) && !s->filled && n &&
-                      fairy_bc6_segment_width(in[0],0,0,0)));
+    int segmented=profile &&
+        (s->width ||
+         ((flags&(B6_BORROW|B6_COPY_SEGMENTS)) && !s->filled && n &&
+          fairy_bc6_segment_width(in[0],0,0,0)));
     if (segmented) {
         uint32_t status=segment_feed(s,buf,in,n,flags,stats);
-        if (status) { e->fuel_known=0; return status; }
+        if (status) {
+            e->fuel_known=0;
+            return status;
+        }
         s->filled+=n;
         e->consumed=n;
         e->relative_offset=e->absolute_offset=e->available=s->filled;
         e->required=target;
         if (s->filled<target) {
-            if (final) { e->guest=B6_INVALID; return B6_INPUT; }
+            if (final) {
+                e->guest=B6_INVALID;
+                return B6_INPUT;
+            }
             e->progress=B6_NEED_INPUT;
             return B6_OK;
         }
@@ -314,40 +322,47 @@ static uint32_t receive_mode(bc6_session *s,const uint8_t *in,size_t n,int final
         uint32_t status=read_frame(s,buf,in,n,final,e);
         if (status || e->progress==B6_NEED_INPUT) return status;
         target=head+s->width;
-    } else for (;;) {
-        size_t take=target-s->filled;
-        if (take>n-e->consumed) take=n-e->consumed;
-        /* A complete byte body lives through run_row. Only its staged
-           result can survive this call. Preserve explicit copy modes. */
-        if (!stats && (c->wire==B6_FIXED || c->wire==B6_U32LE) &&
-            s->filled==head && take==target-head && take)
-            body=in+e->consumed;
-        else if (take) memcpy(buf+s->filled,in+e->consumed,take);
-        if (stats) stats->copied+=take;
-        s->filled+=take;
-        e->consumed+=take;
-        e->relative_offset=s->filled;
-        e->absolute_offset=s->bytes+s->filled;
-        e->available=s->filled;
-        e->required=target;
-        if (s->filled<target) {
-            if (final) { e->guest=B6_INVALID; return B6_INPUT; }
-            e->progress=B6_NEED_INPUT;
-            return B6_OK;
+    } else {
+        for (;;) {
+            size_t take=target-s->filled;
+            if (take>n-e->consumed) take=n-e->consumed;
+            /* A complete byte body lives through run_row. Only its staged
+               result can survive this call. Preserve explicit copy modes. */
+            if (!stats && (c->wire==B6_FIXED || c->wire==B6_U32LE) &&
+                s->filled==head && take==target-head && take) {
+                body=in+e->consumed;
+            } else if (take) {
+                memcpy(buf+s->filled,in+e->consumed,take);
+            }
+            if (stats) stats->copied+=take;
+            s->filled+=take;
+            e->consumed+=take;
+            e->relative_offset=s->filled;
+            e->absolute_offset=s->bytes+s->filled;
+            e->available=s->filled;
+            e->required=target;
+            if (s->filled<target) {
+                if (final) {
+                    e->guest=B6_INVALID;
+                    return B6_INPUT;
+                }
+                e->progress=B6_NEED_INPUT;
+                return B6_OK;
+            }
+            if (!head || target!=head || s->width) break;
+            uint32_t size;
+            memcpy(&size,buf,4);
+            s->used++;
+            if (size>c->input_bytes) {
+                e->required=size; e->available=c->input_bytes;
+                e->relative_offset=0; e->absolute_offset=s->bytes;
+                e->guest=B6_INVALID;
+                return B6_INPUT;
+            }
+            s->width=size;
+            target=head+size;
+            if (!size) break;
         }
-        if (!head || target!=head || s->width) break;
-        uint32_t size;
-        memcpy(&size,buf,4);
-        s->used++;
-        if (size>c->input_bytes) {
-            e->required=size; e->available=c->input_bytes;
-            e->relative_offset=0; e->absolute_offset=s->bytes;
-            e->guest=B6_INVALID;
-            return B6_INPUT;
-        }
-        s->width=size;
-        target=head+size;
-        if (!size) break;
     }
     s->final=final && e->consumed==n;
     if (!head || s->frames+1==p->grant.frames) s->final=1;
