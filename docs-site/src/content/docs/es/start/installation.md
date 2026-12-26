@@ -1,9 +1,9 @@
 ---
 title: Instalación y configuración
-description: Compila y verifica los SDK de Brownie C 3.70.0 (ABI 5) y 4.9.0 (ABI 6) para Linux AMD64 con Fairy C v4.38.0.
+description: Compila y verifica los SDK de Brownie C 3.70.0 (ABI 5) y 4.9.0 (ABI 6) para Linux AMD64 con Fairy C v4.43.0.
 ---
 
-Compila los SDK de Linux AMD64 desde la raíz del repositorio usando **Fairy C `v4.38.0` (`fairyc-language/24`)**.
+Compila los SDK de Linux AMD64 desde la raíz del repositorio usando **Fairy C `v4.43.0` (`fairyc-language/24`)**.
 
 ## 1. Clonar el repositorio
 
@@ -14,7 +14,7 @@ cd browniec
 
 ## 2. Requisitos previos
 
-1. **Fairy C `v4.38.0` (`fairyc-language/24`)** configurado en el entorno de desarrollo ABI 5 (consulta `tools/abi5/fc24/README.md`).
+1. **Fairy C `v4.43.0` (`fairyc-language/24`)** configurado en el entorno de desarrollo ABI 5 (consulta `tools/abi5/fc24/README.md`).
 2. **Python 3.10+** (`python3`) para ejecutar los scripts de compilación y verificación.
 3. **GCC, glibc, OpenSSL `libcrypto.so.3`, Cargo, `tsc` y `jsonschema` / `referencing` en Python** para ejecutar las verificaciones completas.
 

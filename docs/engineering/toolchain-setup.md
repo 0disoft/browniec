@@ -2,7 +2,7 @@
 
 ## Linux AMD64
 
-For current Linux ABI 5 development use the [v4.38.0 profile](../../tools/abi5/fc24/README.md).
+For current Linux ABI 5 development use the [v4.43.0 profile](../../tools/abi5/fc24/README.md).
 The following setup applies to the historical root and legacy builds.
 
 Legacy Linux and Windows AMD64 builds use [Fairy C v3.30.0](https://github.com/0disoft/fairyc/releases/tag/v3.30.0),

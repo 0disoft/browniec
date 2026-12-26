@@ -23,7 +23,7 @@ Buscamos un entorno de ejecución pequeño y paquetes que incluyan solo los arch
 
 ## Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)
 
-El SDK aislado en desarrollo para Linux AMD64 (`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) exporta `bc_get_api_v6` con interfaces C y Rust y la CLI `./brownie4` (`migrate`, `run`, `--version`). Enlaza una copia privada de Fairy C `v4.38.0` (`fairyc-language/24`), exige prueba en cada ruta, ejecuta una sola regla en memoria de sesión alineada del llamador y admite límites explícitos `span` y `field` opcional (wire `4`).
+El SDK aislado en desarrollo para Linux AMD64 (`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) exporta `bc_get_api_v6` con interfaces C y Rust y la CLI `./brownie4` (`migrate`, `run`, `--version`). Enlaza una copia privada de Fairy C `v4.43.0` (`fairyc-language/24`), exige prueba en cada ruta, ejecuta una sola regla en memoria de sesión alineada del llamador y admite límites explícitos `span` y `field` opcional (wire `4`).
 
 La API de políticas en C y la CLI admiten hasta 16 reglas escalares obligatorias. Todas deben terminar antes de publicar el resultado. La denegación tiene prioridad. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
@@ -45,7 +45,7 @@ rule frame(body: bytes): i32 {
 }
 ```
 
-Compila, verifica y ejecuta desde un entorno configurado ABI 5 con Fairy C `v4.38.0`:
+Compila, verifica y ejecuta desde un entorno configurado ABI 5 con Fairy C `v4.43.0`:
 
 ```sh
 source build/abi5-dev/env.sh
@@ -58,7 +58,7 @@ Consulta la [guía ABI 6](docs/embedding/abi6.md) y los [ejemplos v4](examples/v
 
 ## SDK de autoría y reglas múltiples (`3.70.0`, `ABI 5`, `brownie.fuel/4`)
 
-El SDK de Linux AMD64 ofrece `./brownie`, `libbrownie.so.5`, enlaces C y Rust (`brownie_embed`), siete esquemas JSON y el modelo de costos `brownie.fuel/4` sobre [Fairy C `v4.38.0` y `fairyc-language/24`](tools/abi5/fc24/README.md).
+El SDK de Linux AMD64 ofrece `./brownie`, `libbrownie.so.5`, enlaces C y Rust (`brownie_embed`), siete esquemas JSON y el modelo de costos `brownie.fuel/4` sobre [Fairy C `v4.43.0` y `fairyc-language/24`](tools/abi5/fc24/README.md).
 
 - **Fuel estático y rangos escalares**: explica cotas sensibles al camino, especializa llamadas auxiliares, aplica rangos `i32`/`i64`/`u64`, compara límites y presupuestos (`analyze --compare-limits`) y genera imágenes compactas.
 - **Layouts empaquetados y SIMD**: define registros con endianness explícita (`le`/`be`) y agrega campos (`sum`, `min`, `max`, `count`, `find`) sobre rangos acotados.
@@ -130,7 +130,7 @@ Ejecuta `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5` para verificar el 
 | --- | --- |
 | SDK ABI 6 y ejemplos | [Guía ABI 6](docs/embedding/abi6.md) · [Ejemplos v4](examples/v4) |
 | SDK ABI 5 y lenguaje | [Guía ABI 5](docs/embedding/abi5.md) · [Guía del lenguaje](tools/abi5/spec/language.md) · [Gramática](tools/abi5/grammar.ebnf) · [Ejemplos v3](examples/v3) |
-| Paquetes, navegador y toolchain | [Paquetes locales](docs/engineering/abi5-bundles.md) · [SDK navegador](docs/engineering/abi5-web.md) · [Perfil Fairy C `v4.38.0`](tools/abi5/fc24/README.md) |
+| Paquetes, navegador y toolchain | [Paquetes locales](docs/engineering/abi5-bundles.md) · [SDK navegador](docs/engineering/abi5-web.md) · [Perfil Fairy C `v4.43.0`](tools/abi5/fc24/README.md) |
 | Sitio de documentación | [docs-site](docs-site/src/content/docs/es/index.md) |
 | Desarrollo y contribución | [DEVELOPMENT.md](DEVELOPMENT.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 

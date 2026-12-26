@@ -17,7 +17,7 @@ def main():
             command.add_argument("candidate", type=Path)
         if name == "build":
             command.add_argument("--fairy-kit", type=Path,
-                                 help="build the language 24 bundle with the pinned v4.38 Linux kit")
+                                 help="build the language 24 bundle with the pinned v4.43 Linux kit")
         if name in ("activate", "rollback", "status"):
             command.add_argument("--root", type=Path, required=True)
         if name in ("activate", "rollback"):

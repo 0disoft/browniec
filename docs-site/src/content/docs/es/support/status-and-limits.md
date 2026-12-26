@@ -11,7 +11,7 @@ Brownie C mantiene límites estrictos de compilación y tiempo de ejecución a p
 
 ## Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)
 
-El SDK aislado en desarrollo `build/sdk6` incluye `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, cabeceras C y enlaces Rust sobre Fairy C `v4.38.0` (`fairyc-language/24`). Ejecuta una sola regla por unidad, exige prueba en cada ruta, usa memoria de sesión alineada del llamador y admite límites explícitos `span` y `field` opcional (wire `4`).
+El SDK aislado en desarrollo `build/sdk6` incluye `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, cabeceras C y enlaces Rust sobre Fairy C `v4.43.0` (`fairyc-language/24`). Ejecuta una sola regla por unidad, exige prueba en cada ruta, usa memoria de sesión alineada del llamador y admite límites explícitos `span` y `field` opcional (wire `4`).
 
 La API de políticas en C y la CLI admiten hasta 16 reglas escalares obligatorias. Todas deben terminar antes de publicar el resultado. La denegación tiene prioridad. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
@@ -31,7 +31,7 @@ El formato 6 (stream) toma prestado el cuerpo completo durante una llamada y gua
 
 ## Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)
 
-El SDK de reglas para Linux AMD64 incluye `./brownie`, `libbrownie.so.5`, enlaces C y Rust, siete archivos de esquema JSON y el modelo de costos `brownie.fuel/4` sobre Fairy C `v4.38.0` (`fairyc-language/24`). Consulta los límites activos con `./brownie limits --json`.
+El SDK de reglas para Linux AMD64 incluye `./brownie`, `libbrownie.so.5`, enlaces C y Rust, siete archivos de esquema JSON y el modelo de costos `brownie.fuel/4` sobre Fairy C `v4.43.0` (`fairyc-language/24`). Consulta los límites activos con `./brownie limits --json`.
 
 | Elemento | Límite ABI 5 |
 | --- | --- |

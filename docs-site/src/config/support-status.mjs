@@ -10,7 +10,7 @@ export const supportStatus = {
 		version: '3.70.0',
 		abi: '5',
 		costModel: 'brownie.fuel/4',
-		fairyVersion: 'v4.38.0',
+		fairyVersion: 'v4.43.0',
 	},
 	abi6: {
 		version: '4.9.0',
@@ -41,7 +41,7 @@ export const supportStatus = {
 		'3.70.0',
 		'ABI 5',
 		'brownie.fuel/4',
-		'v4.38.0',
+		'v4.43.0',
 		'libbrownie.so.5',
 		'libbrownie.so.6',
 	],

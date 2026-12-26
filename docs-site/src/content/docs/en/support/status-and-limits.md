@@ -11,7 +11,7 @@ Brownie C keeps strict compile and runtime boundaries on purpose so guest evalua
 
 ## Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)
 
-The isolated `build/sdk6` development SDK ships `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, C headers, and Rust bindings built on Fairy C `v4.38.0` (`fairyc-language/24`). Its single-rule API runs one rule per unit, requires proofs on every path, reserves caller-owned aligned session storage, and supports explicit `span` and optional `field` framing bounds (wire `4`).
+The isolated `build/sdk6` development SDK ships `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, C headers, and Rust bindings built on Fairy C `v4.43.0` (`fairyc-language/24`). Its single-rule API runs one rule per unit, requires proofs on every path, reserves caller-owned aligned session storage, and supports explicit `span` and optional `field` framing bounds (wire `4`).
 
 The C policy API and CLI support up to 16 mandatory scalar rules. All must finish before publishing a decision or a set of values. A deny overrides an allow. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
@@ -31,7 +31,7 @@ Wire 6 (stream) borrows a complete validated body for one call and retains split
 
 ## Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)
 
-The Linux AMD64 rule SDK ships `./brownie`, `libbrownie.so.5`, C and Rust bindings, seven JSON schema files, and the `brownie.fuel/4` cost model built on Fairy C `v4.38.0` (`fairyc-language/24`). Query live limits with `./brownie limits --json`.
+The Linux AMD64 rule SDK ships `./brownie`, `libbrownie.so.5`, C and Rust bindings, seven JSON schema files, and the `brownie.fuel/4` cost model built on Fairy C `v4.43.0` (`fairyc-language/24`). Query live limits with `./brownie limits --json`.
 
 | Item | ABI 5 Limit |
 | --- | --- |

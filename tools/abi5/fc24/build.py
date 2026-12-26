@@ -48,7 +48,7 @@ def stage_host(engine, repository, revision):
 def compile_host(compiler, engine, lib):
     pin = json.loads((PROFILE / "toolchain.json").read_bytes())
     if hashlib.sha256(compiler.read_bytes()).hexdigest() != pin["linuxAmd64"]:
-        raise ValueError("Expected the pinned Fairy C v4.38.0 Linux AMD64 compiler")
+        raise ValueError("Expected the pinned Fairy C v4.43.0 Linux AMD64 compiler")
     config = json.loads((ROOT / "toolchain.json").read_bytes())
     repository = ROOT / config["source"]["localRepository"]
     engine.mkdir()

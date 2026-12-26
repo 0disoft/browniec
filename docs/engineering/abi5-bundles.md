@@ -318,10 +318,10 @@ Worker with its own approved generation. The retained candidate still
 defers the second call with five total Fuel. See the
 [3.60 handoff](abi5-360-handoff.md) for scope, timings and limitations.
 
-## Fairy 4.38 Linux migration candidate
+## Fairy 4.43 Linux migration candidate
 
 Use the isolated language 24 path with the exact Linux consumer kit from
-the reviewed 4.38 tag. The kit supplies the published compiler plus the
+the reviewed 4.43 tag. The kit supplies the published compiler plus the
 matching reference and web adapter, its two reviewed web descriptors
 and support files. The public compiler archive alone lacks that adapter.
 Use the Emscripten version from the review and the existing ABI 5 Linux

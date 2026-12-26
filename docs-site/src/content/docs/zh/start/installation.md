@@ -1,9 +1,9 @@
 ---
 title: 安装与环境准备
-description: 使用 Fairy C v4.38.0 构建并验证 Linux AMD64 上的 Brownie C 3.70.0(ABI 5) 与 4.9.0(ABI 6) SDK。
+description: 使用 Fairy C v4.43.0 构建并验证 Linux AMD64 上的 Brownie C 3.70.0(ABI 5) 与 4.9.0(ABI 6) SDK。
 ---
 
-在仓库根目录使用 **Fairy C `v4.38.0`（`fairyc-language/24`）** 构建 Linux AMD64 SDK。
+在仓库根目录使用 **Fairy C `v4.43.0`（`fairyc-language/24`）** 构建 Linux AMD64 SDK。
 
 ## 1. 克隆仓库
 
@@ -14,7 +14,7 @@ cd browniec
 
 ## 2. 前置条件
 
-1. 已在 ABI 5 开发工作区配置好的 **Fairy C `v4.38.0`（`fairyc-language/24`）**（见 `tools/abi5/fc24/README.md`）。
+1. 已在 ABI 5 开发工作区配置好的 **Fairy C `v4.43.0`（`fairyc-language/24`）**（见 `tools/abi5/fc24/README.md`）。
 2. **Python 3.10+**（`python3`）：用于运行 SDK 构建与验证脚本。
 3. **GCC、glibc、OpenSSL `libcrypto.so.3`、Cargo、`tsc` 以及 Python `jsonschema` / `referencing`**：运行完整验证套件时需要。
 

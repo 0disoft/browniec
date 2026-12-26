@@ -23,7 +23,7 @@ Brownie C(`.brc`)는 할인액 계산이나 바이너리 레코드 검사 같은
 
 ## Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)
 
-Linux AMD64의 격리된 개발용 SDK(`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`)는 C·Rust 인터페이스와 `./brownie4` CLI(`migrate`, `run`, `--version`)로 `bc_get_api_v6`을 내보냅니다. Fairy C `v4.38.0`(`fairyc-language/24`) 사본을 링크하며 모든 경로의 증명을 요구하고, 호출자 소유 정렬 세션 메모리에서 단일 규칙을 실행하며 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다.
+Linux AMD64의 격리된 개발용 SDK(`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`)는 C·Rust 인터페이스와 `./brownie4` CLI(`migrate`, `run`, `--version`)로 `bc_get_api_v6`을 내보냅니다. Fairy C `v4.43.0`(`fairyc-language/24`) 사본을 링크하며 모든 경로의 증명을 요구하고, 호출자 소유 정렬 세션 메모리에서 단일 규칙을 실행하며 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다.
 
 C 정책 API와 CLI는 최대 16개의 필수 스칼라 규칙을 지원합니다. 모든 검사가 끝난 뒤 결정이나 값 묶음을 공개하며 거절이 허용보다 우선합니다. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
@@ -47,7 +47,7 @@ rule frame(body: bytes): i32 {
 }
 ```
 
-구성된 Fairy C `v4.38.0` ABI 5 개발 환경에서 빌드·검증·실행합니다.
+구성된 Fairy C `v4.43.0` ABI 5 개발 환경에서 빌드·검증·실행합니다.
 
 ```sh
 source build/abi5-dev/env.sh
@@ -60,7 +60,7 @@ python3 -B tools/abi6/build.py
 
 ## 규칙 작성 및 다중 규칙 SDK (`3.70.0`, `ABI 5`, `brownie.fuel/4`)
 
-Linux AMD64 규칙 SDK는 [Fairy C `v4.38.0` 및 `fairyc-language/24`](tools/abi5/fc24/README.md) 기반으로 `./brownie`, `libbrownie.so.5`, C/Rust(`brownie_embed`) 바인딩, JSON 스키마 7개, `brownie.fuel/4` 비용 모델을 제공합니다.
+Linux AMD64 규칙 SDK는 [Fairy C `v4.43.0` 및 `fairyc-language/24`](tools/abi5/fc24/README.md) 기반으로 `./brownie`, `libbrownie.so.5`, C/Rust(`brownie_embed`) 바인딩, JSON 스키마 7개, `brownie.fuel/4` 비용 모델을 제공합니다.
 
 - **정적 Fuel 분석과 스칼라 범위**: 경로별 Fuel 상한을 설명하고, 헬퍼 호출 문맥을 특화하며, 승인된 `i32`/`i64`/`u64` 범위 강제, 입력 한도·예산 비교(`analyze --compare-limits`), 경량 이미지 생성을 지원합니다.
 - **패킹 레이아웃과 SIMD 바이트 연산**: `le`/`be` 엔디언을 명시한 패킹 레코드와 제한된 범위 집계(`sum`, `min`, `max`, `count`, `find`)를 지원합니다.
@@ -132,7 +132,7 @@ python3 -B tools/build-abi5.py
 | --- | --- |
 | ABI 6 SDK 및 예제 | [ABI 6 가이드](docs/embedding/abi6.md) · [v4 예제](examples/v4) |
 | ABI 5 SDK 및 언어 | [ABI 5 가이드](docs/embedding/abi5.md) · [언어 요약 명세](tools/abi5/spec/language.md) · [문법](tools/abi5/grammar.ebnf) · [v3 예제](examples/v3) |
-| 번들·브라우저·툴체인 | [로컬 번들](docs/engineering/abi5-bundles.md) · [브라우저 SDK](docs/engineering/abi5-web.md) · [Fairy C `v4.38.0` 프로필](tools/abi5/fc24/README.md) |
+| 번들·브라우저·툴체인 | [로컬 번들](docs/engineering/abi5-bundles.md) · [브라우저 SDK](docs/engineering/abi5-web.md) · [Fairy C `v4.43.0` 프로필](tools/abi5/fc24/README.md) |
 | 튜토리얼 사이트 | [docs-site](docs-site/src/content/docs/ko/index.md) |
 | 개발 및 기여 | [DEVELOPMENT.md](DEVELOPMENT.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 

@@ -2,7 +2,7 @@
 
 ## Development and release decisions
 
-Linux AMD64 development may use the pinned Fairy C v4.38.0 language 24
+Linux AMD64 development may use the pinned Fairy C v4.43.0 language 24
 profile for ABI 5. Keep the [frozen kit](abi5-370-baseline.md) and the
 legacy toolchain available for recovery. This decision covers local
 development only. It grants no deployment or publication approval.

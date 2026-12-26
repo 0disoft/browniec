@@ -23,7 +23,7 @@ Brownie C (`.brc`) से आप छूट की गणना या बाइ�
 
 ## Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)
 
-Linux AMD64 का अलग विकासाधीन SDK (`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) C और Rust इंटरफ़ेस व `./brownie4` CLI (`migrate`, `run`, `--version`) के साथ `bc_get_api_v6` निर्यात करता है। यह Fairy C `v4.38.0` (`fairyc-language/24`) की निजी प्रति लिंक करता है, हर पथ पर प्रमाण माँगता है, कॉलर के संरेखित सेशन बफ़र में एकल नियम चलाता है और स्पष्ट `span` व वैकल्पिक `field` फ़्रेम सीमाएँ (wire `4`) समर्थित करता है।
+Linux AMD64 का अलग विकासाधीन SDK (`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) C और Rust इंटरफ़ेस व `./brownie4` CLI (`migrate`, `run`, `--version`) के साथ `bc_get_api_v6` निर्यात करता है। यह Fairy C `v4.43.0` (`fairyc-language/24`) की निजी प्रति लिंक करता है, हर पथ पर प्रमाण माँगता है, कॉलर के संरेखित सेशन बफ़र में एकल नियम चलाता है और स्पष्ट `span` व वैकल्पिक `field` फ़्रेम सीमाएँ (wire `4`) समर्थित करता है।
 
 C नीति API और CLI अधिकतम 16 अनिवार्य स्केलर नियम चलाते हैं। सभी जाँच पूरी होने पर ही परिणाम मिलता है और अस्वीकृति को प्राथमिकता मिलती है। (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
@@ -45,7 +45,7 @@ rule frame(body: bytes): i32 {
 }
 ```
 
-कॉन्फ़िगर किए गए Fairy C `v4.38.0` ABI 5 विकास वातावरण से बिल्ड, जाँच और चलाएँ:
+कॉन्फ़िगर किए गए Fairy C `v4.43.0` ABI 5 विकास वातावरण से बिल्ड, जाँच और चलाएँ:
 
 ```sh
 source build/abi5-dev/env.sh
@@ -58,7 +58,7 @@ python3 -B tools/abi6/build.py
 
 ## नियम लेखन और बहु-नियम SDK (`3.70.0`, `ABI 5`, `brownie.fuel/4`)
 
-Linux AMD64 नियम SDK [Fairy C `v4.38.0` और `fairyc-language/24`](tools/abi5/fc24/README.md) के साथ `./brownie`, `libbrownie.so.5`, C और Rust (`brownie_embed`) बाइंडिंग, सात JSON स्कीमा और `brownie.fuel/4` लागत मॉडल प्रदान करता है।
+Linux AMD64 नियम SDK [Fairy C `v4.43.0` और `fairyc-language/24`](tools/abi5/fc24/README.md) के साथ `./brownie`, `libbrownie.so.5`, C और Rust (`brownie_embed`) बाइंडिंग, सात JSON स्कीमा और `brownie.fuel/4` लागत मॉडल प्रदान करता है।
 
 - **स्टैटिक Fuel और स्केलर रेंज**: पाथ-संवेदनशील Fuel सीमाएँ समझें, हेल्पर कॉल संदर्भ विशेषज्ञता और स्वीकृत `i32`/`i64`/`u64` रेंज लागू करें, सीमा/बजट तुलना (`analyze --compare-limits`) करें और कॉम्पैक्ट इमेज बनाएँ।
 - **पैक्ड लेआउट और SIMD बाइट ऑपरेशन**: स्पष्ट `le`/`be` एंडियननेस वाले पैक्ड रिकॉर्ड परिभाषित करें और सीमित रेंज में `sum`, `min`, `max`, `count`, `find` चलाएँ।
@@ -130,7 +130,7 @@ python3 -B tools/build-abi5.py
 | --- | --- |
 | ABI 6 SDK और उदाहरण | [ABI 6 गाइड](docs/embedding/abi6.md) · [v4 उदाहरण](examples/v4) |
 | ABI 5 SDK और भाषा | [ABI 5 गाइड](docs/embedding/abi5.md) · [भाषा गाइड](tools/abi5/spec/language.md) · [व्याकरण](tools/abi5/grammar.ebnf) · [v3 उदाहरण](examples/v3) |
-| बंडल, ब्राउज़र और टूलचेन | [स्थानीय बंडल](docs/engineering/abi5-bundles.md) · [ब्राउज़र SDK](docs/engineering/abi5-web.md) · [Fairy C `v4.38.0` प्रोफ़ाइल](tools/abi5/fc24/README.md) |
+| बंडल, ब्राउज़र और टूलचेन | [स्थानीय बंडल](docs/engineering/abi5-bundles.md) · [ब्राउज़र SDK](docs/engineering/abi5-web.md) · [Fairy C `v4.43.0` प्रोफ़ाइल](tools/abi5/fc24/README.md) |
 | दस्तावेज़ साइट (EN) | [docs-site](docs-site/src/content/docs/en/index.md) |
 | विकास और योगदान | [DEVELOPMENT.md](DEVELOPMENT.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 

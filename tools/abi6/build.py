@@ -1,4 +1,4 @@
-"""Link the reviewed Fairy C 4.38 scalar engine into a separate Linux SDK."""
+"""Link the reviewed Fairy C 4.43 scalar engine into a separate Linux SDK."""
 import json
 import shutil
 import subprocess
@@ -50,7 +50,7 @@ def build():
         ",".join(map(str,profile.read_bytes()))+"};\n")
     compiler=ROOT/"build/abi5-dev/kit/bin/fairyc"
     if digest(compiler)!=PIN["linuxAmd64"]:
-        raise ValueError("expected the pinned Fairy C 4.38 compiler")
+        raise ValueError("expected the pinned Fairy C 4.43 compiler")
     frame=out/"lib/libbc6frame.so"
     with tempfile.TemporaryDirectory() as temp:
         stage=Path(temp)/"frame"

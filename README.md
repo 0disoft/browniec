@@ -23,7 +23,7 @@ We aim to keep the runtime small and ship only the artifacts each target needs. 
 
 ## Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)
 
-The isolated Linux AMD64 development SDK (`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) exports `bc_get_api_v6` with C and Rust interfaces and the `./brownie4` CLI (`migrate`, `run`, `--version`). It links a private copy of Fairy C `v4.38.0` (`fairyc-language/24`), requires proofs on every path, runs single-rule units in caller-owned aligned session storage, and supports explicit `span` and optional `field` framing bounds (wire `4`).
+The isolated Linux AMD64 development SDK (`build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`) exports `bc_get_api_v6` with C and Rust interfaces and the `./brownie4` CLI (`migrate`, `run`, `--version`). It links a private copy of Fairy C `v4.43.0` (`fairyc-language/24`), requires proofs on every path, runs single-rule units in caller-owned aligned session storage, and supports explicit `span` and optional `field` framing bounds (wire `4`).
 
 The C policy API and CLI support up to 16 mandatory scalar rules. All must finish before publishing a decision or a set of values. A deny overrides an allow. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
@@ -47,7 +47,7 @@ rule frame(body: bytes): i32 {
 }
 ```
 
-Build, verify, and run from a configured Fairy C `v4.38.0` ABI 5 development environment:
+Build, verify, and run from a configured Fairy C `v4.43.0` ABI 5 development environment:
 
 ```sh
 source build/abi5-dev/env.sh
@@ -60,7 +60,7 @@ See the [ABI 6 guide](docs/embedding/abi6.md) and [v4 examples](examples/v4) for
 
 ## Rule Authoring & Multi-Rule SDK (`3.70.0`, `ABI 5`, `brownie.fuel/4`)
 
-The Linux AMD64 rule SDK exposes `./brownie`, `libbrownie.so.5`, C and Rust (`brownie_embed`) bindings, seven JSON schemas, and the `brownie.fuel/4` cost model using [Fairy C `v4.38.0` and `fairyc-language/24`](tools/abi5/fc24/README.md).
+The Linux AMD64 rule SDK exposes `./brownie`, `libbrownie.so.5`, C and Rust (`brownie_embed`) bindings, seven JSON schemas, and the `brownie.fuel/4` cost model using [Fairy C `v4.43.0` and `fairyc-language/24`](tools/abi5/fc24/README.md).
 
 - **Static Fuel & scalar ranges**: Explain path-sensitive Fuel bounds, specialize helper call contexts, enforce approved `i32`/`i64`/`u64` ranges, compare limit/budget pairs (`analyze --compare-limits`), and emit compact rule images.
 - **Packed layouts & SIMD byte ops**: Define packed records with explicit `le`/`be` endianness and aggregate fields (`sum`, `min`, `max`, `count`, `find`) over bounded spans.
@@ -132,7 +132,7 @@ Run `/usr/bin/python3 -B tools/verify-abi5.py build/sdk5` to verify the built SD
 | --- | --- |
 | ABI 6 SDK & examples | [ABI 6 Guide](docs/embedding/abi6.md) · [v4 Examples](examples/v4) |
 | ABI 5 SDK & language | [ABI 5 Guide](docs/embedding/abi5.md) · [Language Guide](tools/abi5/spec/language.md) · [Grammar](tools/abi5/grammar.ebnf) · [v3 Examples](examples/v3) |
-| Bundles, browser & toolchain | [Local Bundles](docs/engineering/abi5-bundles.md) · [Browser SDK](docs/engineering/abi5-web.md) · [Fairy C `v4.38.0` Profile](tools/abi5/fc24/README.md) |
+| Bundles, browser & toolchain | [Local Bundles](docs/engineering/abi5-bundles.md) · [Browser SDK](docs/engineering/abi5-web.md) · [Fairy C `v4.43.0` Profile](tools/abi5/fc24/README.md) |
 | Tutorial site | [docs-site](docs-site/src/content/docs/en/index.md) |
 | Development & contributing | [DEVELOPMENT.md](DEVELOPMENT.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 

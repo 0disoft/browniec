@@ -4,15 +4,21 @@ This development profile builds Brownie 3.70.0, ABI 5, Engine 1, Rule 3 and Fuel
 The output is a development candidate. It has no deployment approval.
 Keep the existing root toolchain.json and archived bundles intact.
 
-Use the published [Fairy C v4.38.0](https://github.com/0disoft/fairyc/releases/tag/v4.38.0)
-compiler from commit 9727260478b8cf284b676163b4e285edc2f6a7b2.
+Use the published [Fairy C v4.43.0](https://github.com/0disoft/fairyc/releases/tag/v4.43.0)
+compiler from commit 68308e2596627f562d8b6558dd127d08ababeefc.
 The Linux archive SHA-256 is
-13f28df72f067171a5453d31d53d39b5bebb58e18aec413629a09eb635dba9bd.
+f901c0988f2c70fcc841449992121f6d0d856cf2917be93da9cbd7ae27a22b26.
 Verify the archive before extracting it. Use the executable named fairyc
 from this archive. Keep a local Fairy Git repository at the path configured
 in the root toolchain.json, with the pinned commit available. Its working
 tree is never compiled. The build reads the runtime sources and the two
 compiler-specific bridge files from the pinned Git objects.
+
+For the reference and Web builds, run tools/consumer-v4/package.sh
+from a clean checkout of the same Fairy commit. Use the published
+fairyc and fairyc-lsp in the resulting kit/bin and keep the matching
+fairyc-brownie adapter. The compiler and adapter hashes are pinned
+separately in this directory's toolchain.json.
 
 ## Development selection
 

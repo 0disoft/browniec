@@ -3,7 +3,7 @@
 This Linux AMD64 SDK exports bc_get_api_v6 for individual rules,
 bc_get_policy_v1 for scalar policy graphs and bc_get_frame_policy_v1 for
 packet-bound graphs. bc_get_review_v1 provides offline inspection. It links a private copy of the reviewed Fairy C
-4.38.0 language 24 scalar engine. The parser, static analysis, verifier and
+4.43.0 language 24 scalar engine. The parser, static analysis, verifier and
 VM are shared with 3.70. The new host requires a proof on every path.
 Existing ABI 5 programs, installations and the ./brownie command remain separate.
 

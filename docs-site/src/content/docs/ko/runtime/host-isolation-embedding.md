@@ -5,7 +5,7 @@ description: Brownie C 4.9.0(ABI 6)과 3.70.0(ABI 5)의 C·Rust 네이티브 임
 
 ## 격리된 개발용 SDK: Brownie C 4.9.0 (`ABI 6`)
 
-`build/sdk6`는 `libbrownie.so.6`과 `libbc6frame.so`에서 `bc_get_api_v6`을 내보내며 `./brownie4` CLI(`migrate`, `run`, `--version`)를 제공합니다. Fairy C `v4.38.0`(`fairyc-language/24`) 스칼라 엔진 사본을 링크하고 모든 경로의 `Fuel 5` 증명을 요구하며, 호출자 소유 정렬 세션 메모리로 단일 규칙을 실행하고 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다. 자세한 계약은 저장소의 `docs/embedding/abi6.md`를 참고하세요.
+`build/sdk6`는 `libbrownie.so.6`과 `libbc6frame.so`에서 `bc_get_api_v6`을 내보내며 `./brownie4` CLI(`migrate`, `run`, `--version`)를 제공합니다. Fairy C `v4.43.0`(`fairyc-language/24`) 스칼라 엔진 사본을 링크하고 모든 경로의 `Fuel 5` 증명을 요구하며, 호출자 소유 정렬 세션 메모리로 단일 규칙을 실행하고 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다. 자세한 계약은 저장소의 `docs/embedding/abi6.md`를 참고하세요.
 
 C 정책 API와 CLI는 최대 16개의 필수 스칼라 규칙을 지원합니다. 모든 검사가 끝난 뒤 결정이나 값 묶음을 공개하며 거절이 허용보다 우선합니다. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 

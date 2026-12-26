@@ -11,7 +11,7 @@ Brownie C는 가볍고 예측 가능한 임베디드 규칙 실행을 위해 엄
 
 ## Brownie C 4.9.0 (`ABI 6`, `Fuel 5`)
 
-격리된 `build/sdk6` 개발용 SDK는 Fairy C `v4.38.0`(`fairyc-language/24`) 기반으로 `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, C 헤더, Rust 바인딩을 포함합니다. 단위당 단일 규칙을 실행하며 모든 경로의 증명을 요구하고, 호출자 소유 정렬 세션 메모리와 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다.
+격리된 `build/sdk6` 개발용 SDK는 Fairy C `v4.43.0`(`fairyc-language/24`) 기반으로 `./brownie4`, `libbrownie.so.6`, `libbc6frame.so`, C 헤더, Rust 바인딩을 포함합니다. 단위당 단일 규칙을 실행하며 모든 경로의 증명을 요구하고, 호출자 소유 정렬 세션 메모리와 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다.
 
 C 정책 API와 CLI는 최대 16개의 필수 스칼라 규칙을 지원합니다. 모든 검사가 끝난 뒤 결정이나 값 묶음을 공개하며 거절이 허용보다 우선합니다. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
@@ -31,7 +31,7 @@ Linux C API와 CLI에서 검증된 `segments.brc` 규칙으로 분할된 16비�
 
 ## Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)
 
-Linux AMD64 규칙 SDK는 Fairy C `v4.38.0`(`fairyc-language/24`) 기반으로 `./brownie`, `libbrownie.so.5`, C·Rust 바인딩, JSON 스키마 파일 7개, `brownie.fuel/4` 비용 모델을 포함합니다. 현재 제한값은 `./brownie limits --json`으로 조회할 수 있습니다.
+Linux AMD64 규칙 SDK는 Fairy C `v4.43.0`(`fairyc-language/24`) 기반으로 `./brownie`, `libbrownie.so.5`, C·Rust 바인딩, JSON 스키마 파일 7개, `brownie.fuel/4` 비용 모델을 포함합니다. 현재 제한값은 `./brownie limits --json`으로 조회할 수 있습니다.
 
 | 항목 | ABI 5 상한 |
 | --- | --- |

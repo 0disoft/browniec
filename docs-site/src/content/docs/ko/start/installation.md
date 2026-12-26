@@ -1,9 +1,9 @@
 ---
 title: 설치와 환경 준비
-description: Fairy C v4.38.0으로 Linux AMD64용 Brownie C 3.70.0(ABI 5) 및 4.9.0(ABI 6) SDK를 빌드·검증합니다.
+description: Fairy C v4.43.0으로 Linux AMD64용 Brownie C 3.70.0(ABI 5) 및 4.9.0(ABI 6) SDK를 빌드·검증합니다.
 ---
 
-**Fairy C `v4.38.0`(`fairyc-language/24`)**을 사용해 저장소 루트에서 Linux AMD64 SDK를 빌드합니다.
+**Fairy C `v4.43.0`(`fairyc-language/24`)**을 사용해 저장소 루트에서 Linux AMD64 SDK를 빌드합니다.
 
 ## 1. 저장소 내려받기
 
@@ -14,7 +14,7 @@ cd browniec
 
 ## 2. 필요한 도구
 
-1. ABI 5 개발 워크스페이스에 구성된 **Fairy C `v4.38.0`(`fairyc-language/24`)** (`tools/abi5/fc24/README.md` 참고)
+1. ABI 5 개발 워크스페이스에 구성된 **Fairy C `v4.43.0`(`fairyc-language/24`)** (`tools/abi5/fc24/README.md` 참고)
 2. **Python 3.10+** (`python3`): SDK 빌드 및 검증 스크립트 실행용
 3. **GCC, glibc, OpenSSL `libcrypto.so.3`, Cargo, `tsc`, Python `jsonschema` / `referencing`**: 전체 검증 스크립트 실행 시 필요
 

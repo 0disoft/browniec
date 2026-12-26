@@ -11,7 +11,7 @@ Brownie C 刻意保持严格的编译期与运行期边界，使 Guest 求值保
 
 ## Brownie C 4.9.0（`ABI 6`，`Fuel 5`）
 
-隔离的 `build/sdk6` 开发版 SDK 基于 Fairy C `v4.38.0`（`fairyc-language/24`），包含 `./brownie4`、`libbrownie.so.6`、`libbc6frame.so`、C 头文件与 Rust 绑定。每个单元运行一条规则，要求每条路径都有证明，使用调用方持有的对齐会话内存，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。
+隔离的 `build/sdk6` 开发版 SDK 基于 Fairy C `v4.43.0`（`fairyc-language/24`），包含 `./brownie4`、`libbrownie.so.6`、`libbc6frame.so`、C 头文件与 Rust 绑定。每个单元运行一条规则，要求每条路径都有证明，使用调用方持有的对齐会话内存，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。
 
 C 策略接口和命令行支持最多 16 条必执行的标量规则。所有检查完成后才发布结果，拒绝优先于允许。 (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
@@ -31,7 +31,7 @@ Linux C API 和命令行可使用已验证的 `segments.brc` 规则对分段的 
 
 ## Brownie C 3.70.0（`ABI 5`，`brownie.fuel/4`）
 
-Linux AMD64 规则 SDK 基于 Fairy C `v4.38.0`（`fairyc-language/24`），包含 `./brownie`、`libbrownie.so.5`、C/Rust 绑定、7 个 JSON Schema 文件以及 `brownie.fuel/4` 成本模型。运行 `./brownie limits --json` 可查看实时限制。
+Linux AMD64 规则 SDK 基于 Fairy C `v4.43.0`（`fairyc-language/24`），包含 `./brownie`、`libbrownie.so.5`、C/Rust 绑定、7 个 JSON Schema 文件以及 `brownie.fuel/4` 成本模型。运行 `./brownie limits --json` 可查看实时限制。
 
 | 项目 | ABI 5 上限 |
 | --- | --- |

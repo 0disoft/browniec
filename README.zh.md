@@ -23,7 +23,7 @@ Brownie C（`.brc`）让应用程序可以嵌入计算折扣、校验二进制�
 
 ## Brownie C 4.9.0（`ABI 6`，`Fuel 5`）
 
-Linux AMD64 上的隔离开发版 SDK（`build/sdk6`、`libbrownie.so.6`、`libbc6frame.so`）通过 C 与 Rust 接口及 `./brownie4` CLI（`migrate`、`run`、`--version`）导出 `bc_get_api_v6`。它链接一份独立的 Fairy C `v4.38.0`（`fairyc-language/24`）标量引擎副本，要求每条执行路径都有证明，在调用方持有的对齐会话内存中执行单规则单元，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。
+Linux AMD64 上的隔离开发版 SDK（`build/sdk6`、`libbrownie.so.6`、`libbc6frame.so`）通过 C 与 Rust 接口及 `./brownie4` CLI（`migrate`、`run`、`--version`）导出 `bc_get_api_v6`。它链接一份独立的 Fairy C `v4.43.0`（`fairyc-language/24`）标量引擎副本，要求每条执行路径都有证明，在调用方持有的对齐会话内存中执行单规则单元，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。
 
 C 策略接口和命令行支持最多 16 条必执行的标量规则。所有检查完成后才发布结果，拒绝优先于允许。 (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
@@ -45,7 +45,7 @@ rule frame(body: bytes): i32 {
 }
 ```
 
-在已配置的 Fairy C `v4.38.0` ABI 5 开发环境中构建、验证并运行：
+在已配置的 Fairy C `v4.43.0` ABI 5 开发环境中构建、验证并运行：
 
 ```sh
 source build/abi5-dev/env.sh
@@ -58,7 +58,7 @@ python3 -B tools/abi6/build.py
 
 ## 规则编写与多规则 SDK（`3.70.0`，`ABI 5`，`brownie.fuel/4`）
 
-Linux AMD64 规则 SDK 基于 [Fairy C `v4.38.0` 与 `fairyc-language/24`](tools/abi5/fc24/README.md)，提供 `./brownie`、`libbrownie.so.5`、C/Rust（`brownie_embed`）绑定、7 个 JSON Schema 以及 `brownie.fuel/4` 成本模型。
+Linux AMD64 规则 SDK 基于 [Fairy C `v4.43.0` 与 `fairyc-language/24`](tools/abi5/fc24/README.md)，提供 `./brownie`、`libbrownie.so.5`、C/Rust（`brownie_embed`）绑定、7 个 JSON Schema 以及 `brownie.fuel/4` 成本模型。
 
 - **静态 Fuel 与标量范围**：解释路径敏感的 Fuel 上界、按调用上下文特化辅助函数、强制已批准的 `i32`/`i64`/`u64` 范围、比较两组限额与预算（`analyze --compare-limits`）并生成紧凑镜像。
 - **紧凑布局与 SIMD 字节操作**：定义显式 `le`/`be` 字节序的紧凑记录，并在有界范围内聚合字段（`sum`、`min`、`max`、`count`、`find`）。
@@ -130,7 +130,7 @@ python3 -B tools/build-abi5.py
 | --- | --- |
 | ABI 6 SDK 与示例 | [ABI 6 指南](docs/embedding/abi6.md) · [v4 示例](examples/v4) |
 | ABI 5 SDK 与语言 | [ABI 5 指南](docs/embedding/abi5.md) · [语言指南](tools/abi5/spec/language.md) · [语法](tools/abi5/grammar.ebnf) · [v3 示例](examples/v3) |
-| 软件包、浏览器与工具链 | [本地软件包](docs/engineering/abi5-bundles.md) · [浏览器 SDK](docs/engineering/abi5-web.md) · [Fairy C `v4.38.0` 配置](tools/abi5/fc24/README.md) |
+| 软件包、浏览器与工具链 | [本地软件包](docs/engineering/abi5-bundles.md) · [浏览器 SDK](docs/engineering/abi5-web.md) · [Fairy C `v4.43.0` 配置](tools/abi5/fc24/README.md) |
 | 文档站点 | [docs-site](docs-site/src/content/docs/zh/index.md) |
 | 开发与贡献 | [DEVELOPMENT.md](DEVELOPMENT.md) · [CONTRIBUTING.md](CONTRIBUTING.md) |
 
