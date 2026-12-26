@@ -1,9 +1,9 @@
 ---
 title: 宿主集成与嵌入
-description: 介绍 Brownie C 4.7.0(ABI 6) 与 3.70.0(ABI 5) 的 C 与 Rust 原生嵌入。
+description: 介绍 Brownie C 4.8.0(ABI 6) 与 3.70.0(ABI 5) 的 C 与 Rust 原生嵌入。
 ---
 
-## 隔离开发版 SDK：Brownie C 4.7.0（`ABI 6`）
+## 隔离开发版 SDK：Brownie C 4.8.0（`ABI 6`）
 
 `build/sdk6` 从 `libbrownie.so.6` 与 `libbc6frame.so` 导出 `bc_get_api_v6`，并提供 `./brownie4` CLI（`migrate`、`run`、`--version`）。它链接一份独立的 Fairy C `v4.38.0`（`fairyc-language/24`）标量引擎副本，要求每条路径都有 `Fuel 5` 证明，使用调用方持有的对齐会话内存执行单规则单元，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。详情见仓库中的 `docs/embedding/abi6.md`。
 
@@ -12,6 +12,8 @@ C 策略接口和命令行支持最多 16 条必执行的标量规则。所有�
 一次审批即可将已验证的数据包字段和主机事实绑定到策略图。 (`bc_get_frame_policy_v1`, `brownie.frame-policy/1`)
 
 标签表支持最多 256 条 u8 规则。索引审批会验证指定标签以外的所有输入。 (`bc_get_tag_table_v1`, `brownie.tag-table/1`)
+
+Linux C API 和命令行可使用已验证的 `segments.brc` 规则对分段的 16 位记录进行向量求和。 (`bc_get_segments_v1`, `--segment-size`)
 
 `policy-review` 使用同一组已批准的测试数据重放两项审批，报告首个差异并隐藏原始输入值。
 

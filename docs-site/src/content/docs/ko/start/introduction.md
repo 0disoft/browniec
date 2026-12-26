@@ -9,7 +9,7 @@ Brownie C는 이런 용도를 위해 **기능을 의도적으로 제한하고, �
 
 ## 최신 SDK 구성
 
-- **Brownie C 4.7.0 (`ABI 6`, `Fuel 5`)**: 격리된 Linux AMD64 단일 규칙 SDK(`./brownie4`, `build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`)로 `bc_get_api_v6`을 내보냅니다. 모든 경로의 증명을 요구하며 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다.
+- **Brownie C 4.8.0 (`ABI 6`, `Fuel 5`)**: 격리된 Linux AMD64 단일 규칙 SDK(`./brownie4`, `build/sdk6`, `libbrownie.so.6`, `libbc6frame.so`)로 `bc_get_api_v6`을 내보냅니다. 모든 경로의 증명을 요구하며 명시적 `span`·선택형 `field` 프레이밍 경계(wire `4`)를 지원합니다.
 - **Brownie C 3.70.0 (`ABI 5`, `brownie.fuel/4`)**: Linux AMD64 규칙 작성·다중 규칙 SDK(`./brownie`, `libbrownie.so.5`)로 C/Rust 바인딩, 패킹 레이아웃, 정적 Fuel 분석, `2`~`8`단계 파이프라인, 재개 가능 프레이밍 스트림, 스냅샷 라우트, 선택형 실행 카운터를 제공합니다. 시작은 [첫 규칙 실행](../../v3/first-rule/)을 참고하세요.
 
 ## Lua, Python과 무엇이 다른가요?

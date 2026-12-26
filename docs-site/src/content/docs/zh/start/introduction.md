@@ -9,7 +9,7 @@ Brownie C 是用 Fairy C 构建的**有界嵌入式规则与字节转换语言 +
 
 ## 当前 SDK
 
-- **Brownie C 4.7.0（`ABI 6`，`Fuel 5`）**：隔离的 Linux AMD64 单规则 SDK（`./brownie4`、`build/sdk6`、`libbrownie.so.6`、`libbc6frame.so`），仅导出 `bc_get_api_v6`。要求每条执行路径都有证明，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。
+- **Brownie C 4.8.0（`ABI 6`，`Fuel 5`）**：隔离的 Linux AMD64 单规则 SDK（`./brownie4`、`build/sdk6`、`libbrownie.so.6`、`libbc6frame.so`），仅导出 `bc_get_api_v6`。要求每条执行路径都有证明，并支持显式 `span` 与可选 `field` 帧边界（wire `4`）。
 - **Brownie C 3.70.0（`ABI 5`，`brownie.fuel/4`）**：Linux AMD64 规则编写与多规则 SDK（`./brownie`、`libbrownie.so.5`），提供 C 与 Rust 绑定、紧凑布局、静态 Fuel 分析、`2`–`8` 阶段流水线、可恢复分帧流、快照路由与可选执行计数器。请从[第一个规则](../../v3/first-rule/)开始。
 
 ## 与 Lua、Python 有何不同？
