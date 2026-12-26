@@ -250,6 +250,28 @@ static void revisions(void) {
     assert(api.publish(r,7,plan,grant.digest)==BP_REVIEW);
     close_handle(short_trace); api.drop_plan(limited);
     assert(!api.compare(r,a.s,b.s,&diff) && diff.first_id==1);
+    char wrong[64];
+    memcpy(wrong,grant.digest,sizeof wrong);
+    wrong[63]=wrong[63]=='0'?'1':'0';
+    assert(api.publish(r,7,plan,wrong)==BP_REVIEW);
+
+    /* Equal generation and digest do not transfer a review to another plan. */
+    bp_plan *replacement,*active;
+    grant.details=16;
+    assert(!api.approve(graph,&grant,&replacement));
+    assert(api.publish(r,7,replacement,grant.digest)==BP_REVIEW);
+    handle shadow=acquire(replacement);
+    assert(execute(shadow,UINT64_MAX,0)==B6_STOPPED && !strcmp(report.failure,"Blocked"));
+    assert(!api.compare(r,a.s,shadow.s,&diff) && diff.first_id==1);
+    assert(api.publish(r,7,plan,grant.digest)==BP_REVIEW);
+    assert(!api.revoke(replacement));
+    assert(api.publish(r,7,replacement,grant.digest)==B6_STALE);
+    assert(!api.acquire(r,7,&active) && active==held);
+    api.drop_plan(active);
+    close_handle(shadow);
+    api.drop_plan(replacement);
+
+    assert(!api.compare(r,a.s,b.s,&diff) && diff.first_id==1);
     assert(api.publish(r,7,plan,NULL)==BP_REVIEW);
     assert(api.publish(r,6,plan,grant.digest)==B6_STALE);
     assert(!api.publish(r,7,plan,grant.digest));
