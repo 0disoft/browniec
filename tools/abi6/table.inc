@@ -156,12 +156,7 @@ static uint32_t table_approve(bt_image *im,const bt_grant *grant,bt_plan **out) 
     atomic_init(&p->revoked,0);
     p->grant=a;
     for (unsigned i=0;i<q->count;i++) {
-        const bc6_proof *info=&im->rules[i]->proof;
-        bc6_approval inner={.size=sizeof inner,.abi=6,.generation=a.generation,
-            .frame_fuel=info->frame_fuel,.total_fuel=info->frame_fuel,.memory=info->session_bytes,
-            .frames=1,.feeds=1,.deadline_ms=a.deadline_ms};
-        memcpy(inner.digest,info->digest,64);
-        uint32_t rc=approve6(im->rules[i],&inner,&p->rules[i]);
+        uint32_t rc=approve_policy_rule(im->rules[i],a.generation,a.deadline_ms,&p->rules[i]);
         if (rc) { table_drop_plan(p); return rc; }
     }
     if (a.indexed) {

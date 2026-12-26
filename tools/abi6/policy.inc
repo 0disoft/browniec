@@ -195,6 +195,15 @@ static void policy_drop(bp_plan *p) {
     pthread_mutex_destroy(&p->gate);
     free(p);
 }
+static uint32_t approve_policy_rule(bc6_image *image,uint64_t generation,uint64_t deadline_ms,
+                                    bc6_plan **out) {
+    const bc6_proof *proof=&image->proof;
+    bc6_approval inner={.size=sizeof inner,.abi=BC6_ABI,.generation=generation,
+        .frame_fuel=proof->frame_fuel,.total_fuel=proof->frame_fuel,.memory=proof->session_bytes,
+        .frames=1,.feeds=1,.deadline_ms=deadline_ms};
+    memcpy(inner.digest,proof->digest,sizeof inner.digest);
+    return approve6(image,&inner,out);
+}
 static uint32_t policy_approve(bp_graph *g,const bp_grant *grant,bp_plan **out) {
     if (!g || !out || !grant) return B6_ARGUMENT;
     *out=NULL;
@@ -211,12 +220,7 @@ static uint32_t policy_approve(bp_graph *g,const bp_grant *grant,bp_plan **out) 
     p->graph=g;
     p->grant=a;
     for (unsigned i=0;i<g->key.nodes;i++) {
-        bc6_proof *proof=&g->images[i]->proof;
-        bc6_approval inner={.size=sizeof inner,.abi=6,.generation=a.generation,
-            .frame_fuel=proof->frame_fuel,.total_fuel=proof->frame_fuel,.memory=proof->session_bytes,
-            .frames=1,.feeds=1,.deadline_ms=a.deadline_ms};
-        memcpy(inner.digest,proof->digest,64);
-        uint32_t rc=approve6(g->images[i],&inner,&p->nodes[i]);
+        uint32_t rc=approve_policy_rule(g->images[i],a.generation,a.deadline_ms,&p->nodes[i]);
         if (rc) { policy_drop(p); return rc; }
     }
     *out=p;
