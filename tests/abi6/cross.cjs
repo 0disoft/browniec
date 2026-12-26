@@ -34,13 +34,19 @@ async function main(){
         },grant);
         assert.deepEqual(failure,["profile stopped","http","packet.wasm",503]);
         unavailable=false;
-        const result=await page.evaluate(async ({grant,corpus})=>{
+        const {first,retry,...result}=await page.evaluate(async ({grant,corpus})=>{
             const {approve}=await import("/profile.mjs");
             const client=await approve(grant);
             const events=[];
             for (const [expected,suspended,cancelled,bytes] of corpus)
                 events.push(await client.run(new Uint8Array(bytes),suspended,expected,cancelled));
             const sample=new Uint8Array(corpus[0][3]);
+            // Submit both calls before the Worker response can be dispatched.
+            const inFlight=client.run(sample,false);
+            const busy=await client.run(sample,true).then(()=>null,e=>e.message);
+            if(busy!=="closed or busy") throw Error("overlapping call was not rejected as busy");
+            const first=await inFlight;
+            const retry=await client.run(sample,true);
             const pending=client.run(sample,false);
             client.close();
             if(await pending.then(()=>true,e=>{
@@ -59,8 +65,10 @@ async function main(){
                 });
                 if(allowed) throw Error("accepted invalid grant");
             }
-            return {events,stale,resumed};
+            return {events,stale,resumed,first,retry};
         },{grant,corpus});
+        assert.deepEqual(first,result.events[0]);
+        assert.deepEqual(retry,result.events[1]);
         assert.equal(result.stale[1],"7");
         assert.equal(result.stale[8],"0");
         assert.deepEqual(result.resumed.slice(1),result.events[0].slice(1));
