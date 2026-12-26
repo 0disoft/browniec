@@ -1,15 +1,17 @@
 ---
 title: Host Integration and Embedding
-description: Native embedding in C and Rust for Brownie C 4.5.0 (ABI 6) and 3.70.0 (ABI 5).
+description: Native embedding in C and Rust for Brownie C 4.6.0 (ABI 6) and 3.70.0 (ABI 5).
 ---
 
-## Isolated Development SDK: Brownie C 4.5.0 (`ABI 6`)
+## Isolated Development SDK: Brownie C 4.6.0 (`ABI 6`)
 
 `build/sdk6` exports `bc_get_api_v6` (`libbrownie.so.6` and `libbc6frame.so`) with the `./brownie4` CLI (`migrate`, `run`, `--version`). It links a private copy of the Fairy C `v4.38.0` (`fairyc-language/24`) scalar engine, enforces `Fuel 5` proofs on every path, runs single-rule units with caller-owned aligned session storage, and adds explicit `span` and optional `field` framing bounds (wire `4`). See `docs/embedding/abi6.md` in the repository.
 
 The C policy API and CLI support up to 16 mandatory scalar rules. All must finish before publishing a decision or a set of values. A deny overrides an allow. (`bc_get_policy_v1`, `policy-check`, `policy-run`)
 
 One approval binds validated packet fields and host facts to a policy graph. (`bc_get_frame_policy_v1`, `brownie.frame-policy/1`)
+
+`policy-review` replays two approvals on the same approved test data and reports the first difference without raw input values.
 
 ## Rule Authoring & Multi-Rule SDK: Brownie C 3.70.0 (`ABI 5`)
 

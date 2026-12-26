@@ -5,7 +5,7 @@ description: Fairy C로 구현한 작고 결정적인 임베디드 규칙·바�
 
 Brownie C(`.brc`)는 프로그램 안에 끼워 넣어 **작은 규칙 계산이나 바이트 데이터 검사를 안전하게 실행하는 임베디드 언어와 제한된 VM 런타임**입니다. 실행 전 정적 검사를 거치며, 가비지 컬렉션·부동소수점 연산·임의 외부 입출력 없이 명시적 Fuel 예산 안에서 동작합니다.
 
-현재 Linux AMD64 개발용 SDK는 `./brownie4` 기반 **Brownie C 4.5.0(`ABI 6`, `Fuel 5`)**과 `./brownie` 기반 **Brownie C 3.70.0(`ABI 5`, `brownie.fuel/4`)**입니다.
+현재 Linux AMD64 개발용 SDK는 `./brownie4` 기반 **Brownie C 4.6.0(`ABI 6`, `Fuel 5`)**과 `./brownie` 기반 **Brownie C 3.70.0(`ABI 5`, `brownie.fuel/4`)**입니다.
 
 > **주의**: `v7.7.0` 버전이 나오기 전까지는 중요한 프로젝트에 사용하는 것을 권장하지 않습니다. `v7.0.0`이 릴리스되면 이전의 모든 릴리스와 하위 의존성은 제거됩니다.
 
