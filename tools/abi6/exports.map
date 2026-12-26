@@ -1,1 +1,1 @@
-BROWNIE_6 { global: bc_get_api_v6; bc_get_frame_policy_v1; bc_get_policy_v1; local: *; };
+BROWNIE_6 { global: bc_get_api_v6; bc_get_frame_policy_v1; bc_get_policy_v1; bc_get_review_v1; local: *; };

@@ -1,5 +1,6 @@
 """Trusted Linux CLI for bounded policy manifests. Only the native host evaluates rules."""
 import ctypes as C
+from contextlib import contextmanager
 import json
 import re
 
@@ -73,10 +74,18 @@ for item in range(3):
         SLOTS[f"item.{item}.{part}"]=10+8*item+index
 
 def execute(args,library,Config,Event,number,check):
+    if args.cmd=="policy-review":
+        import brownie_review
+        return brownie_review.review(args,library,Config,Event,number,check)
+    with operation(args,library,Config,Event,number,check) as status:
+        return status
+
+@contextmanager
+def operation(args,library,Config,Event,number,check,*,snapshot=None):
     Node=layout("Node",(U,"id publish reason count"),(C.c_char_p,"source"),(L,"bytes"),
                 (Config,"contract"),(Edge*8,"edges"))
     Spec=layout("Spec",(U,"size abi target fuel fields nodes"),(Field*16,"schema"),(Node*16,"rules"))
-    doc=load(args.source)
+    doc=load(args.source) if snapshot is None else snapshot[0]
     framed=doc.get("schema")=="brownie.frame-policy/1"
     if framed:
         require(set(doc)=={"schema","fields","nodes","packet","slots"})
@@ -133,15 +142,16 @@ def execute(args,library,Config,Event,number,check):
         if args.cmd=="policy-check":
             print(json.dumps(dict(digest=digest,fuel=str(proof.fuel),memory=str(proof.memory),
                                   order=list(proof.order[:proof.count]),bounds=list(map(str,proof.bounds[:proof.count])))))
-            return 0
-        a=load(args.approval)
+            yield 0
+            return
+        a=load(args.approval) if snapshot is None else snapshot[1]
         limits="generation fuel memory deadline_ms calls".split()
         require(set(a)=={"schema","digest","details","safe_integer",*limits}
                 and a["schema"]==("brownie.frame-policy-approval/1" if framed else "brownie.policy-approval/1") and a["digest"]==digest
                 and type(a["safe_integer"]) is bool,"invalid policy approval")
         grant=Grant(proof.digest,*(number(a[k]) for k in limits),integer(a["details"],0,16),a["safe_integer"])
         check(api.approve(graph,C.byref(grant),C.byref(plan)))
-        values=load(args.facts)
+        values=load(args.facts) if snapshot is None else snapshot[2]
         require(values.keys()==hosts,"fact set differs")
         facts=(Fact*16)()
         for i,(key,v) in enumerate(values.items()):
@@ -162,6 +172,9 @@ def execute(args,library,Config,Event,number,check):
                        error=e.error,offset=e.absolute_offset,field=None if e.field_index==MASK else e.field_index))
         else:
             rc=api.step(session,proof.fuel,0,C.byref(output),C.byref(report))
+        if snapshot is not None:
+            yield session,proof,report,output,rc
+            return
         result=None
         if report.produced:
             if output.tag:
@@ -177,7 +190,7 @@ def execute(args,library,Config,Event,number,check):
                           reason=report.reasons[i]) for i in range(report.matches)],
             truncated=bool(report.truncated),steps=[dict(id=t.id,tag=t.tag,reason=t.reason,fuel=str(t.fuel))
                 for t in report.trace[:report.details]])))
-        return int(bool(rc))
+        yield int(bool(rc))
     finally:
         if session: api.close(session)
         if plan: api.drop_plan(plan)

@@ -19,7 +19,7 @@ def run(*args,fail=False):
 def consumers(sdk,tmp):
     lib=sdk/"lib"
     symbols=run("nm","-D","--defined-only",lib/"libbrownie.so.6")
-    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_frame_policy_v1@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6"]
+    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_frame_policy_v1@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6","bc_get_review_v1@@BROWNIE_6"]
     for test in ("session","frames","packet","stream","policy","combined"):
         run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/(test+".c"),
             "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/test)
@@ -45,7 +45,7 @@ def exchange(sdk,tmp):
         schema=read(path)
         Draft202012Validator.check_schema(schema)
         validators[path.name.split(".")[0]]=Draft202012Validator(schema)
-    assert len(validators)==5
+    assert len(validators)==6
     for case,wire,cap,payload,want in [
         ("frame","stream",30,"000401021234",dict(tag="value",bits="73")),
         ("packet","packet",30,"0006020101341200",dict(tag="value",bits="4660")),
@@ -129,7 +129,7 @@ def exchange(sdk,tmp):
     src.write_text("rule f(n: index): index { for i in 0..n {}\nreturn n }")
     report=json.loads(run(cli,"migrate",src,"--wire","cells","--size","8","--output",tmp/"stay",fail=True))
     assert report=={"migration":"stay","status":4} and not (tmp/"stay").exists()
-    print("PASS TypeScript, five schemas, CLI migration, approval and evidence")
+    print("PASS TypeScript, six schemas, CLI migration, approval and evidence")
 
 def policy(sdk,tmp):
     cli=sdk/"bin/brownie"
@@ -203,3 +203,4 @@ if __name__=="__main__":
         consumers(sdk,tmp)
         exchange(sdk,tmp)
         policy(sdk,tmp)
+        print(run("/usr/bin/python3","-B",TEST/"review.py",sdk))

@@ -188,7 +188,7 @@ def run(args,image,proof):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--version",action="version",version="Brownie C 4.5.0 ABI 6 Fuel 5")
+    parser.add_argument("--version",action="version",version="Brownie C 4.6.0 ABI 6 Fuel 5")
     cmds=parser.add_subparsers(required=True,dest="cmd")
     for op in ("migrate","run"):
         sub=cmds.add_parser(op)
@@ -213,6 +213,11 @@ def main():
             sub.add_argument("--approval",type=Path,required=True)
             sub.add_argument("--facts",type=Path,required=True)
             sub.add_argument("--hex")
+    review=cmds.add_parser("policy-review")
+    review.add_argument("baseline",type=Path)
+    review.add_argument("candidate",type=Path)
+    review.add_argument("--suite",type=Path,required=True)
+    review.add_argument("--approved-sha256",required=True)
     args=parser.parse_args()
     try:
         if args.cmd.startswith("policy-"):

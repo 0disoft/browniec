@@ -92,6 +92,25 @@ typedef struct {
                      uint32_t final,bp_result *,bc6_event *,bp_report *);
 } bp_frame_api;
 uint32_t bc_get_frame_policy_v1(uint32_t,size_t,bp_frame_api *);
+
+/* Offline review only. The owner supplies completed sessions from one
+   approved test snapshot and serializes inspection with close. */
+#define BP_PROBES 256
+typedef struct { uint32_t node,offset,spent; } bp_site;
+typedef struct {
+    uint32_t count,truncated,probes,fuel;
+    /* Descriptor order. A binding below BP_MAX selects a schema field.
+       Larger bindings select the producer at binding minus BP_MAX. */
+    uint32_t counts[BP_MAX],bindings[BP_MAX][BP_ARGS];
+    bp_site sites[BP_PROBES];
+} bp_path;
+typedef struct {
+    uint32_t version,size;
+    uint32_t (*path)(bp_session *,uint32_t probe_limit,bp_path *);
+    /* Bit i compares scalar results at the same logical plan position. */
+    uint32_t (*changes)(const bp_session *,const bp_session *,uint32_t *mask);
+} bp_review_api;
+uint32_t bc_get_review_v1(uint32_t,size_t,bp_review_api *);
 #ifdef __cplusplus
 }
 #endif

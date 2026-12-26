@@ -16,7 +16,43 @@ REASON = {"type": "integer", "minimum": 1, "maximum": 4294967295}
 def record(**fields):
     return dict(type="object", properties=fields, required=list(fields), additionalProperties=False)
 
+def review_schema():
+    uint={"type":"integer","minimum":0,"maximum":4294967295}
+    def array(item,cap):
+        return dict(type="array",items=item,maxItems=cap)
+    def optional(item):
+        return {"oneOf":[item,{"type":"null"}]}
+    slot={"type":"string","pattern":r"^(host|kind|version|flags|has_sequence|sequence|status|count|total|item\.[0-2]\.(tag|length|data\.[0-5]))$"}
+    binding={"oneOf":[record(producer=REASON),record(field=uint,slot=slot)]}
+    site=record(offset=uint,spent=uint)
+    node=record(id=REASON,inputs=array(binding,8),sites=array(site,256),
+                tag=uint,reason=uint,spent=U64,bound=U64)
+    packet=record(depth={"const":2},items=uint,data_bytes=uint,fields=uint)
+    side=record(digest=HASH,generation=U64,packet=optional(packet),nodes=array(node,16),
+                decision=uint,winner=uint,reason=uint,spent=U64,fuel=U64,memory=U64,
+                probes=uint,probe_fuel=uint)
+    kind={"enum":("packet_limits field_source field_contract order binding logical_site value_or_type "
+                  "tag reason spent bound node_count decision winner fuel memory identity approval_fuel "
+                  "approval_memory approval_deadline_ms approval_calls approval_details approval_safe_integer").split()}
+    change=record(kind=kind,node=optional(REASON),site=optional(uint))
+    limits=dict(type="object",additionalProperties=False,properties={
+        k:dict(type="array",minItems=2,maxItems=2,items=t)
+        for k,t in dict(fuel=U64,memory=U64,deadline_ms=U64,calls=U64,details=uint,
+                        safe_integer={"type":"boolean"}).items()})
+    evidence=record(case=uint,first=optional(change),changes=array(change,128),
+                    limits=limits,baseline=side,candidate=side)
+    schema=record(schema={"const":"brownie.policy-review/1"},
+                  status={"enum":["equivalent","different","unreproducible"]},
+                  truncated={"type":"boolean"},cases={"type":"integer","minimum":0,"maximum":32},
+                  kinds=array(kind,32),evidence=optional(evidence))
+    schema["$schema"]="https://json-schema.org/draft/2020-12/schema"
+    schema["if"]={"properties":{"status":{"const":"unreproducible"}}}
+    schema["then"]={"properties":{"evidence":{"type":"null"},"cases":{"const":0}}}
+    schema["else"]={"properties":{"evidence":{"type":"object"},"cases":{"minimum":1},"truncated":{"const":False}}}
+    return schema
+
 def schemas():
+    yield "policy-review",review_schema()
     result = {"oneOf": [record(tag={"const": tag}, **(
         {"bits": U64} if tag == "value" else {} if tag == "no_match" else {"reason": REASON}
     )) for tag in TAGS]}

@@ -291,16 +291,21 @@ static void policy_close(bp_session *s) {
     }
 }
 extern int64_t fairy_bc6_policy_wins(int64_t,int64_t,int64_t,int64_t);
+static void node_cells(const bp_session *s,unsigned i,uint64_t cells[BP_ARGS]) {
+    const policy_key *key=s->plan->graph->key.order+i;
+    const bc6_proof *proof=&s->plan->graph->images[i]->proof;
+    for (unsigned j=0;j<proof->count;j++) {
+        unsigned from=key->args[j];
+        cells[j]=from<BP_MAX?s->facts[from]:s->values[from-BP_MAX];
+    }
+}
 static uint32_t evaluate_node(bp_session *s,unsigned i,uint64_t ceiling) {
     bp_plan *p=s->plan;
     const policy_key *key=p->graph->key.order+i;
     bc6_plan *node=p->nodes[i];
     bc6_proof *proof=&node->image->proof;
     uint64_t cells[BP_ARGS];
-    for (unsigned j=0;j<proof->count;j++) {
-        unsigned from=key->args[j];
-        cells[j]=from<BP_MAX?s->facts[from]:s->values[from-BP_MAX];
-    }
+    node_cells(s,i,cells);
     bc6_session *unit;
     uint32_t rc=open6(node,s->scratch,proof->session_bytes,&unit);
     if (rc) return rc;
