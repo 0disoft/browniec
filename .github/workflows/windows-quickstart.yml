@@ -43,7 +43,7 @@ on:
       - 'tests/m2/cli_locations.fy'
       - 'toolchain.json'
       - 'docs-site/cli-output.json'
-      - 'docs-site/src/content/docs/**/cli/commands-and-errors.md'
+      - 'docs/cli/legacy-output-*.md'
       - 'tools/sync-cli-output.py'
       - 'tools/check-cli-contract.py'
       - 'tools/check-cli-examples.py'

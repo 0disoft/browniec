@@ -40,7 +40,7 @@ def main():
     args = parser.parse_args()
     rows = json.loads(DATA.read_bytes())
     for locale in HEADERS:
-        target = ROOT / f'docs-site/src/content/docs/{locale}/cli/commands-and-errors.md'
+        target = ROOT / f'docs/cli/legacy-output-{locale}.md'
         original = target.read_text(encoding='utf-8')
         before, _, rest = original.partition(START)
         _, _, after = rest.partition(END)
