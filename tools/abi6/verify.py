@@ -287,6 +287,8 @@ if __name__=="__main__":
         sdk=tmp/"sdk"
         built=(ROOT/"build/sdk6").resolve(strict=True)
         shutil.copytree(built,sdk,symlinks=True)
+        from cross_owner import fingerprints
+        before=fingerprints(sdk)
         consumers(sdk,tmp)
         exchange(sdk,tmp)
         policy(sdk,tmp)
@@ -294,9 +296,8 @@ if __name__=="__main__":
         segments(sdk,tmp)
         print(run("/usr/bin/python3","-B",TEST/"review.py",sdk))
         from verify_cross import verify
-        from cross_owner import fingerprints
         receipt=verify(sdk,tmp)
-        if fingerprints(built)!=receipt["files"]:
+        if before!=receipt["files"] or fingerprints(built)!=receipt["files"]:
             raise RuntimeError("SDK changed during verification")
         with tempfile.NamedTemporaryFile(dir=built,delete=False) as pending:
             pending.write((sdk/"cross-verified.json").read_bytes())

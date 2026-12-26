@@ -83,6 +83,22 @@ def recovery(sdk,tmp,events,restored,web):
             raise AssertionError("unreviewed activation")
         deny("0"*64,start,GEN,5000)
         deny(receipt,4,GEN,5000)
+        folder="lib" if start==1 else "reference"
+        link=sdk/folder/"libbrownie.so"
+        saved=tmp/("original-"+folder)
+        link.rename(saved)
+        try:
+            deny(receipt,start,GEN,5000)
+            link.symlink_to("../reference/libbrownie.so.6" if start==1 else "../lib/libbrownie.so.6")
+            deny(receipt,start,GEN,5000)
+            link.unlink()
+            link.write_bytes(b"not the approved library")
+            deny(receipt,start,GEN,5000)
+            assert owner.db.execute("SELECT count(*) FROM active").fetchone()==(0,)
+            link.write_bytes((sdk/folder/"libbrownie.so.6").read_bytes())
+            assert fingerprints(sdk)==json.loads((sdk/"cross-verified.json").read_bytes())["files"]
+        finally:
+            saved.replace(link)
         module=sdk/"web/packet.wasm"
         original=module.read_bytes()
         try:

@@ -16,8 +16,30 @@ FILES={
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
+def target_files(sdk,target):
+    files={}
+    if target in (1,2):
+        # Both gcc -lbrownie and Rust link through the unversioned name.
+        folder="lib" if target==1 else "reference"
+        name=folder+"/libbrownie.so"
+        link=sdk/name
+        library=name+".6"
+        if link.is_symlink() and link.readlink()!=Path("libbrownie.so.6"):
+            raise ValueError("unexpected SDK linker target")
+        if (sdk/folder).is_symlink() or (sdk/library).is_symlink() or not link.is_file() or not (sdk/library).is_file():
+            raise ValueError("invalid SDK library path")
+        files[library]=digest(sdk/library)
+        files[name]=digest(link)
+        if files[name]!=files[library]:
+            raise ValueError("SDK linker input differs from the runtime library")
+    files.update({key:digest(sdk/key) for key in FILES[target] if key not in files})
+    return files
+
 def fingerprints(sdk):
-    return {k:digest(sdk/k) for k in {"web/profile.json","cross_owner.py",*(file for files in FILES.values() for file in files)}}
+    files={name:digest(sdk/name) for name in ("web/profile.json","cross_owner.py")}
+    for target in FILES:
+        files.update(target_files(sdk,target))
+    return files
 
 class Owner:
     """One local owner. Only trusted host code may submit runtime events."""
@@ -44,7 +66,7 @@ class Owner:
         if digest(sdk/"cross_owner.py")!=hashes["cross_owner.py"]:
             raise ValueError("owner changed")
         if hashlib.sha256(profile).hexdigest()!=hashes["web/profile.json"] or any(
-            digest(sdk/path)!=hashes[path] for path in FILES[target]):
+            value!=hashes.get(path) for path,value in target_files(sdk,target).items()):
             raise ValueError("package changed")
         proof=json.loads(profile)["targets"][target-1]
         if proof["target"]!=target or proof["digest"]!=report["digest"] or proof["features"]!=1:
