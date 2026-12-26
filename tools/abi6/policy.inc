@@ -84,8 +84,11 @@ static uint32_t graph_compile(const bp_spec *spec,bp_graph **out,bp_proof *proof
         if (!policy_name(f->name) || f->type>BC5_INDEX ||
             !canonical_cell(f->type,f->min) || !canonical_cell(f->type,f->max) ||
             ordered(f->type,f->min)>ordered(f->type,f->max)) goto fail;
-        for (unsigned j=0;j<i;j++) if (!strcmp(f->name,key->schema[j].name)) {
-            rc=BP_DUPLICATE; goto fail;
+        for (unsigned j=0;j<i;j++) {
+            if (!strcmp(f->name,key->schema[j].name)) {
+                rc=BP_DUPLICATE;
+                goto fail;
+            }
         }
         bp_field *d=key->schema+i;
         strcpy(d->name,f->name);
@@ -98,21 +101,33 @@ static uint32_t graph_compile(const bp_spec *spec,bp_graph **out,bp_proof *proof
         if (!node->id || node->count>BP_ARGS || node->publish>1 ||
             node->contract.wire!=B6_CELLS || node->contract.size!=sizeof(bc6_contract) ||
             (node->contract.decision && node->publish)) goto fail;
-        for (unsigned j=0;j<i;j++) if (node->id==spec->nodes[j].id) {
-            rc=BP_DUPLICATE; goto fail;
+        for (unsigned j=0;j<i;j++) {
+            if (node->id==spec->nodes[j].id) {
+                rc=BP_DUPLICATE;
+                goto fail;
+            }
         }
         for (unsigned a=0;a<node->count;a++) {
             const bp_edge *edge=node->edges+a;
             proof->argument=a;
             if (!policy_name(edge->parameter) || (!!edge->producer==!!edge->field[0]) ||
-                (!edge->producer && !policy_name(edge->field))) { rc=BP_BINDING; goto fail; }
-            for (unsigned b=0;b<a;b++) if (!strcmp(edge->parameter,node->edges[b].parameter)) {
-                rc=BP_DUPLICATE; goto fail;
+                (!edge->producer && !policy_name(edge->field))) {
+                rc=BP_BINDING;
+                goto fail;
+            }
+            for (unsigned b=0;b<a;b++) {
+                if (!strcmp(edge->parameter,node->edges[b].parameter)) {
+                    rc=BP_DUPLICATE;
+                    goto fail;
+                }
             }
             if (!edge->producer) continue;
             unsigned j=0;
             while (j<nn && spec->nodes[j].id!=edge->producer) j++;
-            if (j==nn) { rc=BP_BINDING; goto fail; }
+            if (j==nn) {
+                rc=BP_BINDING;
+                goto fail;
+            }
             deps[i]|=1u<<j;
         }
     }
@@ -129,8 +144,14 @@ static uint32_t graph_compile(const bp_spec *spec,bp_graph **out,bp_proof *proof
             if (pick==nn || spec->nodes[j].id<spec->nodes[pick].id) pick=j;
         }
         if (pick==nn) {
-            for (unsigned j=0;j<nn;j++) if (!(done&(1u<<j))) { proof->culprit=spec->nodes[j].id; break; }
-            rc=BP_CYCLE; goto fail;
+            for (unsigned j=0;j<nn;j++) {
+                if (!(done&(1u<<j))) {
+                    proof->culprit=spec->nodes[j].id;
+                    break;
+                }
+            }
+            rc=BP_CYCLE;
+            goto fail;
         }
         const bp_node *node=spec->nodes+pick;
         proof->culprit=node->id;
@@ -141,44 +162,71 @@ static uint32_t graph_compile(const bp_spec *spec,bp_graph **out,bp_proof *proof
         policy_key *k=key->order+i;
         k->id=node->id; k->publish=node->publish; k->reason=node->reason;
         memcpy(k->digest,im->proof.digest,64);
-        if (node->count!=desc->count) { rc=BP_BINDING; goto fail; }
+        if (node->count!=desc->count) {
+            rc=BP_BINDING;
+            goto fail;
+        }
         for (unsigned a=0;a<node->count;a++) {
             unsigned b=0;
             proof->argument=a;
             while (b<node->count && strcmp(node->edges[b].parameter,desc->fields[a].name)) b++;
-            if (b==node->count) { rc=BP_BINDING; goto fail; }
+            if (b==node->count) {
+                rc=BP_BINDING;
+                goto fail;
+            }
             const bp_edge *edge=node->edges+b;
             unsigned type;
             if (edge->producer) {
                 unsigned j=0;
                 while (spec->nodes[j].id!=edge->producer) j++;
                 unsigned from=slots[j];
-                if (g->images[from]->contract.decision) { rc=BP_TYPE; goto fail; }
+                if (g->images[from]->contract.decision) {
+                    rc=BP_TYPE;
+                    goto fail;
+                }
                 type=g->images[from]->proof.output;
                 k->args[a]=BP_MAX+from;
             } else {
                 unsigned j=0;
                 while (j<nf && strcmp(edge->field,key->schema[j].name)) j++;
-                if (j==nf) { rc=BP_BINDING; goto fail; }
+                if (j==nf) {
+                    rc=BP_BINDING;
+                    goto fail;
+                }
                 type=key->schema[j].type;
                 k->args[a]=j;
             }
-            if (type!=desc->fields[a].type) { rc=BP_TYPE; goto fail; }
+            if (type!=desc->fields[a].type) {
+                rc=BP_TYPE;
+                goto fail;
+            }
         }
         slots[pick]=i;
         done|=1u<<pick;
         proof->order[i]=node->id;
         proof->bounds[i]=im->proof.frame_fuel;
-        if (proof->fuel>=UINT64_MAX-proof->bounds[i]) { rc=B6_LIMIT; goto fail; }
+        if (proof->fuel>=UINT64_MAX-proof->bounds[i]) {
+            rc=B6_LIMIT;
+            goto fail;
+        }
         proof->fuel+=proof->bounds[i]+1;
         if (workspace<im->proof.session_bytes) workspace=im->proof.session_bytes;
         g->access|=im->contract.decision;
         outputs+=node->publish;
     }
-    if ((!outputs && !g->access) || (outputs && g->access)) { rc=BP_BINDING; goto fail; }
-    if (workspace>SIZE_MAX-sizeof(bp_session)) { rc=B6_LIMIT; goto fail; }
+    if ((!outputs && !g->access) || (outputs && g->access)) {
+        rc=BP_BINDING;
+        goto fail;
+    }
+    if (workspace>SIZE_MAX-sizeof(bp_session)) {
+        rc=B6_LIMIT;
+        goto fail;
+    }
     proof->memory=sizeof(bp_session)+workspace;
-    if (!policy_digest(key,sizeof *key,proof)) { rc=B6_LIMIT; goto fail; }
+    if (!policy_digest(key,sizeof *key,proof)) {
+        rc=B6_LIMIT;
+        goto fail;
+    }
     proof->culprit=proof->argument=0;
     g->proof=*proof;
     *out=g;
