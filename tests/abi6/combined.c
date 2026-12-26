@@ -90,6 +90,33 @@ int main(void) {
         assert(feed(7,packet,i,1,1)==B6_INPUT && event.error==B6_TRUNCATED && !report.completed);
         api.close(s);
     }
+    /* Input waits and output retries share the same five-call allowance. */
+    for (int ready=0;ready<=1;ready++) {
+        start();
+        assert(!feed(7,packet,1,0,1) && event.progress==B6_NEED_INPUT && event.consumed==1);
+        assert(!feed(7,NULL,0,0,1) && event.progress==B6_NEED_INPUT && !event.consumed);
+        assert(!feed(7,packet+1,sizeof packet-1,1,0) && event.progress==B6_NEED_OUTPUT);
+        assert(report.completed==2 && report.spent+1==cost);
+        assert(!feed(7,NULL,0,1,0) && event.progress==B6_NEED_OUTPUT && report.spent+1==cost);
+        assert(!feed(7,NULL,0,1,ready));
+        if (ready) {
+            assert(event.progress==B6_COMPLETE && event.final && event.produced==1);
+            assert(report.spent==cost && out.winner==1 && out.decision.tag==B6_ALLOW);
+            out.winner=999;
+        } else {
+            assert(event.progress==B6_NEED_OUTPUT && !event.final && report.spent+1==cost);
+            memset(&out,0xa5,sizeof out);
+            out.winner=999;
+            unsigned char before[sizeof out];
+            memcpy(before,&out,sizeof out);
+            assert(feed(7,NULL,0,1,1)==B6_LIMIT && event.progress==B6_HALTED && event.final);
+            assert(!event.produced && !event.consumed && report.completed==2 && report.spent+1==cost);
+            assert(!memcmp(before,&out,sizeof out));
+        }
+        assert(feed(7,NULL,0,1,1)==B6_STOPPED && event.final && !event.produced);
+        assert(report.spent==cost-(ready?0:1));
+        api.close(s);
+    }
     uint8_t bad[sizeof packet];
     memcpy(bad,packet,sizeof packet);
     bad[9]=2;
