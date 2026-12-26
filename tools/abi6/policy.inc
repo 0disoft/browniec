@@ -302,15 +302,18 @@ static void node_cells(const bp_session *s,unsigned i,uint64_t cells[BP_ARGS]) {
 static uint32_t run_policy_cells(bc6_plan *node,void *scratch,uint64_t deadline,
                               const uint64_t *cells,uint64_t ceiling,bc6_event *event,
                               bc6_output *result,uint64_t *fuel) {
-    bc6_session *unit;
+    /* The policy or table retains this private node for the entire call.
+       Its exclusive workspace cannot escape, and run_row checks the shared
+       deadline and generation before and after VM execution. */
+    bc6_session *unit=scratch;
     const bc6_proof *proof=&node->image->proof;
-    uint32_t rc=open6(node,scratch,proof->session_bytes,&unit);
-    if (rc) return rc;
+    memset(unit,0,sizeof *unit);
+    unit->plan=node;
     unit->deadline=deadline;
-    rc=receive(unit,(const uint8_t *)cells,proof->count*8,1,event,ceiling);
+    uint32_t rc=receive(unit,(const uint8_t *)cells,proof->count*8,1,event,ceiling);
     *result=unit->staged;
     *fuel=unit->used+(!rc);
-    close6(unit);
+    memset(unit,0,proof->session_bytes);
     return rc;
 }
 static uint32_t evaluate_node(bp_session *s,unsigned i,uint64_t ceiling) {
