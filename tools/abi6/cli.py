@@ -234,7 +234,7 @@ def run(args,image,proof,header=0):
                            for k in "relative_offset absolute_offset source_offset field_index".split()})
             text=json.dumps(report,sort_keys=True)
             if args.evidence:
-                with args.evidence.open("x") as f:
+                with staged_output(args.evidence) as staged, staged.open("x") as f:
                     json.dump(dict(schema="brownie.evidence/1",digest=g["digest"],
                                    library=hashlib.sha256(lib.read_bytes()).hexdigest(),
                                    input_sha256=hashlib.sha256(raw).hexdigest(),

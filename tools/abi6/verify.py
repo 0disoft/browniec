@@ -109,7 +109,14 @@ def exchange(sdk,tmp):
         assert not run(*command,fail=True)
         approval.write_text(json.dumps(grant))
         evidence=target/"evidence.json"
+        if want["tag"]=="allow":
+            expect_write_failure(evidence,128,*command,"--evidence",evidence)
         text=run(*command,"--evidence",evidence)
+        if want["tag"]=="allow":
+            previous=evidence.read_bytes()
+            assert len(previous)>128
+            assert not run(*command,"--evidence",evidence,fail=True)
+            assert evidence.read_bytes()==previous
         result=json.loads(text)
         validators["run"].validate(result)
         assert result["result"]==want and result["generation"]==grant["generation"]
