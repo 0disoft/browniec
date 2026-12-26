@@ -262,7 +262,12 @@ static uint32_t receive_mode(bc6_session *s,const uint8_t *in,size_t n,int final
     } else for (;;) {
         size_t take=target-s->filled;
         if (take>n-e->consumed) take=n-e->consumed;
-        if (take) memcpy(buf+s->filled,in+e->consumed,take);
+        /* A complete byte body lives through run_row. Only its staged
+           result can survive this call. Preserve explicit copy modes. */
+        if (!stats && (c->wire==B6_FIXED || c->wire==B6_U32LE) &&
+            s->filled==head && take==target-head && take)
+            body=in+e->consumed;
+        else if (take) memcpy(buf+s->filled,in+e->consumed,take);
         if (stats) stats->copied+=take;
         s->filled+=take;
         e->consumed+=take;
