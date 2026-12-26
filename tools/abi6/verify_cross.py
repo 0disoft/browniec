@@ -126,7 +126,16 @@ def recovery(sdk,tmp,events,restored,web):
         owner.close()
         owner=Owner(path.with_suffix(f".{start}"))
         deny(receipt,start,GEN,5000)
+        deny(receipt,start,GEN+1,5000)
+        assert owner.db.execute("SELECT target,generation FROM active").fetchall()==[(3,str(GEN+1))]
+        # Isolate each fence with a fresh key and otherwise publishable events.
+        assert not owner.publish(start,"wrong-target",web["resumed"])
+        assert not owner.publish(3,"old-generation",web["events"][1])
+        assert owner.db.execute("SELECT id,generation,tag,reason FROM published ORDER BY id").fetchall()==[
+            ("one",str(GEN),2,101),("two",str(GEN+1),2,101)]
         owner.activate(sdk,receipt,start,GEN+2,5000)
+        assert not owner.publish(start,"late-after-restore",events[0])
+        assert not owner.publish(3,"wrong-after-restore",restored[start])
         assert not owner.publish(3,"three",web["resumed"])
         assert not owner.publish(start,"two",restored[start])
         assert owner.publish(start,"three",restored[start])
