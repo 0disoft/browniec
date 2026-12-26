@@ -5,7 +5,7 @@ description: Brownie C 4.9.0(ABI 6) 및 3.70.0(ABI 5)의 검증된 한계와 플
 
 Brownie C는 가볍고 예측 가능한 임베디드 규칙 실행을 위해 엄격한 컴파일·런타임 경계를 둡니다. 이 페이지는 최신 Linux AMD64 **Brownie C 4.9.0 (`ABI 6`)**과 **Brownie C 3.70.0 (`ABI 5`)** SDK의 지원 한계를 정리합니다.
 
-> **검증 기준**: `2026-12-22` · 커밋 [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · 커밋 [`28012d0a`](https://github.com/0disoft/browniec/commit/28012d0a) (`ABI 6`)
+> **검증 기준**: `2026-12-22` · 커밋 [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · 커밋 [`1ec96b5a`](https://github.com/0disoft/browniec/commit/1ec96b5a) (`ABI 6`)
 
 > **주의**: `v7.7.0` 버전이 나오기 전까지는 중요한 프로젝트에 사용하는 것을 권장하지 않습니다. `v7.0.0`이 릴리스되면 이전의 모든 릴리스와 하위 의존성은 제거됩니다.
 

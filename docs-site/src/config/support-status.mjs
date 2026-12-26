@@ -17,7 +17,7 @@ export const supportStatus = {
 		abi: '6',
 		costModel: 'Fuel 5',
 		date: '2026-12-26',
-		commit: '28012d0a',
+		commit: '1ec96b5a',
 	},
 	abi5Limits: {
 		sourceBytes: '65536',
@@ -37,7 +37,7 @@ export const supportStatus = {
 		'4.9.0',
 		'ABI 6',
 		'Fuel 5',
-		'28012d0a',
+		'1ec96b5a',
 		'3.70.0',
 		'ABI 5',
 		'brownie.fuel/4',

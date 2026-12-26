@@ -5,7 +5,7 @@ description: Límites verificados y alcance de plataforma para Brownie C 4.9.0 (
 
 Brownie C mantiene límites estrictos de compilación y tiempo de ejecución a propósito para que la evaluación del código huésped siga siendo pequeña y predecible. Esta página recoge los límites de los SDK actuales para Linux AMD64 **Brownie C 4.9.0 (`ABI 6`)** y **Brownie C 3.70.0 (`ABI 5`)**.
 
-> **Referencia verificada**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · commit [`28012d0a`](https://github.com/0disoft/browniec/commit/28012d0a) (`ABI 6`)
+> **Referencia verificada**: `2026-12-22` · commit [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0) (`ABI 5`) · `2026-12-26` · commit [`1ec96b5a`](https://github.com/0disoft/browniec/commit/1ec96b5a) (`ABI 6`)
 
 > **Advertencia**: No se recomienda usar Brownie C en proyectos críticos antes de `v7.7.0`. Cuando se publique `v7.0.0`, todas las versiones anteriores y sus dependencias descendentes serán eliminadas.
 

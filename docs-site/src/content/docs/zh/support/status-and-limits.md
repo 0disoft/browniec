@@ -5,7 +5,7 @@ description: Brownie C 4.9.0(ABI 6) 与 3.70.0(ABI 5) 的已验证上限与平�
 
 Brownie C 刻意保持严格的编译期与运行期边界，使 Guest 求值保持小巧且可预测。本页列出当前 Linux AMD64 **Brownie C 4.9.0（`ABI 6`）**与 **Brownie C 3.70.0（`ABI 5`）** SDK 的限制。
 
-> **验证基线**：`2026-12-22` · 提交 [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0)（`ABI 5`） · `2026-12-26` · 提交 [`28012d0a`](https://github.com/0disoft/browniec/commit/28012d0a)（`ABI 6`）
+> **验证基线**：`2026-12-22` · 提交 [`b2e7fdd0`](https://github.com/0disoft/browniec/commit/b2e7fdd0)（`ABI 5`） · `2026-12-26` · 提交 [`1ec96b5a`](https://github.com/0disoft/browniec/commit/1ec96b5a)（`ABI 6`）
 
 > <strong>警告</strong>：在 `v7.7.0` 发布之前，不建议将 Brownie C 用于重要项目。`v7.0.0` 发布后，之前的所有版本及其下游依赖将被移除。
 
