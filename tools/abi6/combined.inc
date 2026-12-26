@@ -1,5 +1,13 @@
 extern int64_t fairy_bc6_slot_present(int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t,int64_t);
 
+_Static_assert((unsigned)BP_ITEM_BASE==PROJ_ITEMS,"item slots are projection offsets");
+static const struct { unsigned offset,field; } packet_slots[BP_ITEM_BASE]={
+    [BP_VERSION]={PROJ_VERSION,VERSION}, [BP_KIND]={PROJ_KIND,KIND},
+    [BP_FLAGS]={PROJ_FLAGS,FLAGS}, [BP_HAS_SEQUENCE]={PROJ_HAS_SEQUENCE,FLAGS},
+    [BP_SEQUENCE]={PROJ_SEQUENCE,SEQUENCE}, [BP_STATUS]={PROJ_STATUS,STATUS},
+    [BP_COUNT]={PROJ_COUNT,COUNT}, [BP_TOTAL]={PROJ_TOTAL,COUNT}
+};
+
 static uint32_t frame_compile(const bp_spec *spec,const bc6_packet *limits,
                               const uint32_t *sources,size_t count,bp_graph **out,bp_proof *proof) {
     if (!out || !proof) return B6_ARGUMENT;
@@ -12,8 +20,8 @@ static uint32_t frame_compile(const bp_spec *spec,const bc6_packet *limits,
         unsigned slot=sources[i];
         if (!slot) continue;
         proof->argument=i;
-        if (slot==9 || slot>=BP_ITEM_BASE+8*limits->items ||
-            (slot>=BP_ITEM_BASE && (slot-BP_ITEM_BASE)%8>=2+limits->data_bytes))
+        if ((slot<BP_ITEM_BASE && !packet_slots[slot].field) || slot>=projected_item(limits->items) ||
+            (slot>=BP_ITEM_BASE && (slot-BP_ITEM_BASE)%ITEM_STRIDE>=ITEM_DATA+limits->data_bytes))
             return BP_BINDING;
         unsigned type=slot==BP_HAS_SEQUENCE?BP_BOOL:
                       slot==BP_SEQUENCE || slot==BP_STATUS?BP_U16:BP_U8;
@@ -45,11 +53,11 @@ static uint32_t frame_compile(const bp_spec *spec,const bc6_packet *limits,
 }
 
 static uint32_t binding_error(bc6_event *e,unsigned slot,unsigned error) {
-    static const unsigned fields[]={0,VERSION,KIND,FLAGS,FLAGS,SEQUENCE,STATUS,COUNT,COUNT};
-    if (slot<BP_ITEM_BASE) e->field_index=fields[slot];
+    if (slot<BP_ITEM_BASE) e->field_index=packet_slots[slot].field;
     else {
         unsigned part=slot-BP_ITEM_BASE;
-        e->field_index=TAG+3*(part/8)+(part%8<2?part%8:2);
+        unsigned member=part%ITEM_STRIDE;
+        e->field_index=TAG+3*(part/ITEM_STRIDE)+(member<ITEM_DATA?member:ITEM_DATA);
     }
     e->guest=B6_INVALID;
     e->error=error;
@@ -69,12 +77,12 @@ static uint32_t bind_packet(bp_session *s,const uint8_t *in,size_t n,unsigned fi
         unsigned slot=g->frame.sources[i];
         if (!slot) continue;
         unsigned pos_in_items=slot<BP_ITEM_BASE?0:slot-BP_ITEM_BASE;
-        unsigned item=pos_in_items/8, length=v[11+8*item];
+        unsigned item=pos_in_items/ITEM_STRIDE, length=v[projected_item(item)+ITEM_LENGTH];
         const bp_field *f=g->key.schema+i;
-        if (!fairy_bc6_slot_present(slot,v[0],v[1],v[3],v[8],length,item,(int)(pos_in_items%8)-2))
+        if (!fairy_bc6_slot_present(slot,v[PROJ_VERSION],v[PROJ_KIND],v[PROJ_HAS_SEQUENCE],
+                                   v[PROJ_COUNT],length,item,(int)(pos_in_items%ITEM_STRIDE)-ITEM_DATA))
             return binding_error(e,slot,B6_MISSING_SLOT);
-        static const unsigned offsets[]={0,0,1,2,3,4,6,8,9};
-        unsigned pos=slot>=BP_ITEM_BASE?slot:offsets[slot];
+        unsigned pos=slot>=BP_ITEM_BASE?slot:packet_slots[slot].offset;
         uint64_t bits=v[pos];
         if (f->type==BP_U16) bits|=(uint64_t)v[pos+1]<<8;
         if (bits-f->min>f->max-f->min) return binding_error(e,slot,B6_SLOT_RANGE);

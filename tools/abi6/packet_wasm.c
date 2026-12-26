@@ -36,6 +36,6 @@ uint64_t *parse(unsigned n) {
     event[3]=e.absolute_offset;
     event[4]=e.consumed;
     event[5]=s.used;
-    input[0]=projection?projection[3]:0;
+    input[0]=projection?projection[PROJ_HAS_SEQUENCE]:0;
     return event;
 }

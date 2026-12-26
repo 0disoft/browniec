@@ -7,7 +7,19 @@ typedef struct {
     uint8_t field, start, index;
 } packet_state;
 
-enum { PACKET_WIRE_BYTES=32, PROJECTION_BYTES=34, PACKET_V42_BYTES=69 };
+enum {
+    PROJ_VERSION=0, PROJ_KIND, PROJ_FLAGS, PROJ_HAS_SEQUENCE,
+    PROJ_SEQUENCE, PROJ_STATUS=PROJ_SEQUENCE+2, PROJ_COUNT=PROJ_STATUS+2,
+    PROJ_TOTAL, PROJ_ITEMS,
+    ITEM_TAG=0, ITEM_LENGTH, ITEM_DATA, ITEM_CAPACITY=6, ITEM_STRIDE=ITEM_DATA+ITEM_CAPACITY,
+    PACKET_ITEMS=3, PROJECTION_BYTES=PROJ_ITEMS+PACKET_ITEMS*ITEM_STRIDE,
+    PACKET_WIRE_BYTES=32, PACKET_V42_BYTES=69
+};
+_Static_assert(PROJECTION_BYTES==34,"packet/1 projection size");
+
+static unsigned projected_item(unsigned index) {
+    return PROJ_ITEMS+ITEM_STRIDE*index;
+}
 
 _Static_assert(PACKET_WIRE_BYTES+sizeof(packet_state)+PROJECTION_BYTES==PACKET_V42_BYTES,
                "preserve the wire 5 proof");
@@ -18,8 +30,8 @@ static int packet_wire(uint32_t wire) {
 
 static int valid_packet(const bc6_packet *limits) {
     /* Bound operands before deriving counts, strides or storage. */
-    return limits->depth==2 && limits->items>=1 && limits->items<=3 &&
-           limits->data_bytes<=6 && limits->fields==5+3*limits->items;
+    return limits->depth==2 && limits->items>=1 && limits->items<=PACKET_ITEMS &&
+           limits->data_bytes<=ITEM_CAPACITY && limits->fields==5+3*limits->items;
 }
 
 /* Borrow only if the entire body can be consumed in this call. A split
@@ -47,7 +59,7 @@ static uint32_t read_packet(bc6_session *s,const bc6_packet *limits,int project,
     while (state->field) {
         unsigned field=state->field;
         size_t start=state->start;
-        size_t slot=10+8*state->index;
+        size_t slot=projected_item(state->index);
         size_t width=field==DATA?buf[1]:(field==SEQUENCE || field==STATUS?2:1);
         e->field_index=field<TAG?field:field+3*state->index;
         if (width>end-start) {
@@ -94,15 +106,15 @@ static uint32_t read_packet(bc6_session *s,const bc6_packet *limits,int project,
         if (field==COUNT) buf[0]=value;
         if (field==LENGTH) buf[1]=value;
         if (v) switch (field) {
-            case VERSION: v[0]=value; break;
-            case KIND: v[1]=value; break;
-            case FLAGS: v[2]=value; break;
-            case SEQUENCE: v[3]=1; memcpy(v+4,part,2); break;
-            case STATUS: v[6]=part[1]; v[7]=value; break;
-            case COUNT: v[8]=value; break;
-            case TAG: v[slot]=value; break;
-            case LENGTH: v[slot+1]=value; break;
-            case DATA: memcpy(v+slot+2,part,width); v[9]+=width; break;
+            case VERSION: v[PROJ_VERSION]=value; break;
+            case KIND: v[PROJ_KIND]=value; break;
+            case FLAGS: v[PROJ_FLAGS]=value; break;
+            case SEQUENCE: v[PROJ_HAS_SEQUENCE]=1; memcpy(v+PROJ_SEQUENCE,part,2); break;
+            case STATUS: v[PROJ_STATUS]=part[1]; v[PROJ_STATUS+1]=value; break;
+            case COUNT: v[PROJ_COUNT]=value; break;
+            case TAG: v[slot+ITEM_TAG]=value; break;
+            case LENGTH: v[slot+ITEM_LENGTH]=value; break;
+            case DATA: memcpy(v+slot+ITEM_DATA,part,width); v[PROJ_TOTAL]+=width; break;
         }
         if (field==DATA) state->index++;
         state->start=s->filled;
