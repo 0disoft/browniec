@@ -44,7 +44,7 @@ const languageOptions = languageSelectorOptions.map((option) => ({
 
 {
 	config.isMultilingual && (
-		<starlight-lang-select data-storage-key={languagePreference.storageKey}>
+		<starlight-lang-select>
 			<label style="--sl-select-width: 7em">
 				<span class="sr-only">{Astro.locals.t('languageSelect.accessibleLabel')}</span>
 				<Icon name="translate" class="icon label-icon" />
@@ -77,17 +77,8 @@ const languageOptions = languageSelectorOptions.map((option) => ({
 				window.addEventListener('pageshow', (event) => {
 					if (!event.persisted) return;
 
-					const storageKey = this.dataset.storageKey;
-					const storedLocale = storageKey ? localStorage.getItem(storageKey) : undefined;
-					const storedOption = storedLocale
-						? select.querySelector(`option[data-locale="${storedLocale}"]`)
-						: undefined;
-					const fallbackOption = select.querySelector('option[selected]');
-					const selectedIndex = storedOption?.index ?? fallbackOption?.index ?? 0;
-
-					if (selectedIndex !== select.selectedIndex) {
-						select.selectedIndex = selectedIndex;
-					}
+					const pageOption = Array.from(select.options).find((option) => option.defaultSelected);
+					if (pageOption) select.selectedIndex = pageOption.index;
 				});
 			}
 		}
