@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Trusted local operator CLI. All execution uses the public ABI 6 table."""
 import argparse
+from contextlib import contextmanager
 import ctypes as C
 import hashlib
 import json
+import os
 import re
 import sys
+import tempfile
 from pathlib import Path
 
 sys.dont_write_bytecode=True
@@ -126,16 +129,33 @@ def config(args):
 def write(path,data):
     path.write_text(json.dumps(data,indent=2)+"\n")
 
+@contextmanager
+def staged_output(destination):
+    # A sibling keeps publication on one filesystem. Plain rename could
+    # replace a directory created by a different writer, even if empty.
+    with tempfile.TemporaryDirectory(dir=destination.parent,prefix=".brownie-") as tmp:
+        staged=Path(tmp)/"output"
+        yield staged
+        rename=getattr(C.CDLL(None,use_errno=True),"renameat2",None)
+        if rename is None:
+            raise OSError("atomic publication requires renameat2")
+        rename.argtypes=(C.c_int,C.c_char_p,C.c_int,C.c_char_p,C.c_uint)
+        rename.restype=C.c_int
+        at_fdcwd,no_replace=-100,1
+        if rename(at_fdcwd,os.fsencode(staged),at_fdcwd,os.fsencode(destination),no_replace):
+            error=C.get_errno()
+            raise OSError(error,os.strerror(error),destination)
+
 def emit(args,src,c,contract,proof):
-    directory=args.output
     project=dict(source_sha256=hashlib.sha256(src).hexdigest(),inputs=list(proof.types[:proof.count]),contract=contract)
     dep=dict(schema="brownie.deployment/5",**project,target="linux-amd64",features=c.features,
              abi=6,language=24,fuel=5,digest=proof.digest.decode(),rule=proof.rule.decode(),
              output=proof.output,frame_fuel=str(proof.frame_fuel),session_bytes=str(proof.session_bytes))
-    directory.mkdir()
-    (directory/"rule.brc").write_bytes(src)
-    write(directory/"project.json",dict(schema="brownie.project/5",**project))
-    write(directory/"deployment.json",dep)
+    with staged_output(args.output) as directory:
+        directory.mkdir()
+        (directory/"rule.brc").write_bytes(src)
+        write(directory/"project.json",dict(schema="brownie.project/5",**project))
+        write(directory/"deployment.json",dep)
     report=dict(migration="review" if c.decision or c.wire>=3 else "automatic",deployment=dep)
     if c.wire in (5,6):
         # One shared session reservation covers both alternatives.

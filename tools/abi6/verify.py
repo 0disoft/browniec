@@ -1,4 +1,5 @@
 """Exercise a relocated SDK using only its public ABI. Run with /usr/bin/python3."""
+import errno
 import hashlib
 import json
 import shutil
@@ -36,6 +37,14 @@ def consumers(sdk,tmp):
     print(run(tmp/"rs"))
     run("tsc","--strict","--noEmit",sdk/"brownie.d.ts")
 
+def expect_write_failure(destination,limit,*command):
+    before=set(destination.parent.iterdir())
+    result=subprocess.run(["prlimit",f"--fsize={limit}","--",*command],
+                          capture_output=True,text=True,timeout=60)
+    assert result.returncode==2 and f"[Errno {errno.EFBIG}]" in result.stderr,result
+    assert not result.stdout and not destination.exists()
+    assert set(destination.parent.iterdir())==before
+
 def exchange(sdk,tmp):
     cli=sdk/"bin/brownie"
     def read(p):
@@ -62,7 +71,16 @@ def exchange(sdk,tmp):
             params.extend(["--prefix","u16be","1","excludes","3","--field","4","u8le","1","excludes","0","6"])
         if case=="access":
             params.extend(["--decision","11","12"])
+        if want["tag"]=="allow":
+            # Permit the source and project but interrupt the final deployment file.
+            expect_write_failure(target,320,cli,"migrate",*params,"--output",target)
+            occupied=tmp/"occupied"
+            occupied.mkdir()
+            run(cli,"migrate",*params,"--output",occupied,fail=True)
+            assert occupied.is_dir() and not list(occupied.iterdir())
         report=json.loads(run(cli,"migrate",*params,"--output",target))
+        if want["tag"]=="allow":
+            assert (target/"project.json").stat().st_size<=320<(target/"deployment.json").stat().st_size
         assert report["migration"]==("automatic" if wire=="fixed" else "review")
         run(cli,"migrate",*params,"--output",target,fail=True)
         assert (target/"rule.brc").read_bytes()==src.read_bytes()
