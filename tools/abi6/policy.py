@@ -86,6 +86,11 @@ def operation(args,library,Config,Event,number,check,*,snapshot=None):
                 (Config,"contract"),(Edge*8,"edges"))
     Spec=layout("Spec",(U,"size abi target fuel fields nodes"),(Field*16,"schema"),(Node*16,"rules"))
     doc=load(args.source) if snapshot is None else snapshot[0]
+    if snapshot is None and doc.get("schema")=="brownie.tag-table/1":
+        import brownie_table
+        yield brownie_table.run(args,doc,library,number,check)
+        return
+    require(not getattr(args,"sequential",False),"--sequential requires a tag table")
     framed=doc.get("schema")=="brownie.frame-policy/1"
     if framed:
         require(set(doc)=={"schema","fields","nodes","packet","slots"})

@@ -299,6 +299,20 @@ static void node_cells(const bp_session *s,unsigned i,uint64_t cells[BP_ARGS]) {
         cells[j]=from<BP_MAX?s->facts[from]:s->values[from-BP_MAX];
     }
 }
+static uint32_t run_policy_cells(bc6_plan *node,void *scratch,uint64_t deadline,
+                              const uint64_t *cells,uint64_t ceiling,bc6_event *event,
+                              bc6_output *result,uint64_t *fuel) {
+    bc6_session *unit;
+    const bc6_proof *proof=&node->image->proof;
+    uint32_t rc=open6(node,scratch,proof->session_bytes,&unit);
+    if (rc) return rc;
+    unit->deadline=deadline;
+    rc=receive(unit,(const uint8_t *)cells,proof->count*8,1,event,ceiling);
+    *result=unit->staged;
+    *fuel=unit->used+(!rc);
+    close6(unit);
+    return rc;
+}
 static uint32_t evaluate_node(bp_session *s,unsigned i,uint64_t ceiling) {
     bp_plan *p=s->plan;
     const policy_key *key=p->graph->key.order+i;
@@ -306,15 +320,10 @@ static uint32_t evaluate_node(bp_session *s,unsigned i,uint64_t ceiling) {
     bc6_proof *proof=&node->image->proof;
     uint64_t cells[BP_ARGS];
     node_cells(s,i,cells);
-    bc6_session *unit;
-    uint32_t rc=open6(node,s->scratch,proof->session_bytes,&unit);
-    if (rc) return rc;
-    unit->deadline=s->deadline;
     bc6_event event={.source_offset=BC6_UNKNOWN,.fuel_known=1};
-    rc=receive(unit,(const uint8_t *)cells,proof->count*8,1,&event,ceiling);
-    bc6_output result=unit->staged;
-    uint64_t fuel=unit->used+(!rc);
-    close6(unit);
+    bc6_output result={0};
+    uint64_t fuel=0;
+    uint32_t rc=run_policy_cells(node,s->scratch,s->deadline,cells,ceiling,&event,&result,&fuel);
     bp_report *r=&s->report;
     if (!event.fuel_known || fuel>proof->frame_fuel) {
         r->known=0;

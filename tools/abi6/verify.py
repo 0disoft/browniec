@@ -19,8 +19,8 @@ def run(*args,fail=False):
 def consumers(sdk,tmp):
     lib=sdk/"lib"
     symbols=run("nm","-D","--defined-only",lib/"libbrownie.so.6")
-    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_frame_policy_v1@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6","bc_get_review_v1@@BROWNIE_6"]
-    for test in ("session","frames","packet","stream","policy","combined"):
+    assert [x.split()[-1] for x in symbols.splitlines() if " T " in x]==["bc_get_api_v6@@BROWNIE_6","bc_get_frame_policy_v1@@BROWNIE_6","bc_get_policy_v1@@BROWNIE_6","bc_get_review_v1@@BROWNIE_6","bc_get_tag_table_v1@@BROWNIE_6"]
+    for test in ("session","frames","packet","stream","policy","combined","table"):
         run("gcc","-std=c11","-Wall","-Wextra","-Werror","-I",sdk/"include",TEST/(test+".c"),
             "-L",lib,"-Wl,-rpath,"+str(lib),"-lbrownie","-o",tmp/test)
         print(run(tmp/test))
@@ -193,6 +193,32 @@ def policy(sdk,tmp):
     print("PASS combined CLI and read-only scalar oracle")
     print("PASS isolated policy CLI, typed facts and capped diagnostics")
 
+def table(sdk,tmp):
+    cli=sdk/"bin/brownie"
+    source=ROOT/"examples/v4/tag-table.json"
+    proof=json.loads(run(cli,"policy-check",source))
+    assert proof["count"]==2 and int(proof["indexed_image"])==int(proof["image"])+int(proof["index_bytes"])
+    grant=dict(schema="brownie.tag-approval/1",digest=proof["digest"],generation="8",
+               fuel=proof["fuel"],memory=proof["memory"],image=proof["indexed_image"],
+               cert_fuel=proof["cert_fuel"],deadline_ms="5000",indexed=True,details=2)
+    approval=tmp/"table-approval.json"
+    facts=tmp/"table-facts.json"
+    approval.write_text(json.dumps(grant))
+    command=[cli,"policy-run",source,"--approval",approval,"--facts",facts]
+    for tag,decision,misses in [(7,"allow",1),(9,"deny",1),(255,"no_match",2)]:
+        facts.write_text(json.dumps(dict(tag=tag)))
+        indexed=json.loads(run(*command))
+        sequential=json.loads(run(*command,"--sequential"))
+        assert indexed.pop("skipped")==misses and sequential.pop("skipped")==0
+        assert indexed==sequential and indexed["result"]["tag"]==decision
+    approval.write_text(json.dumps(dict(grant,image=proof["image"])))
+    assert not run(*command,fail=True)
+    approval.write_text(json.dumps(dict(grant,image=proof["image"],indexed=False,cert_fuel="0")))
+    assert json.loads(run(*command))["skipped"]==0
+    facts.write_text('{"tag":256}')
+    assert not run(*command,fail=True)
+    print("PASS tag table CLI, exact image approval and sequential rollback")
+
 if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("tests require assertions")
@@ -203,4 +229,5 @@ if __name__=="__main__":
         consumers(sdk,tmp)
         exchange(sdk,tmp)
         policy(sdk,tmp)
+        table(sdk,tmp)
         print(run("/usr/bin/python3","-B",TEST/"review.py",sdk))

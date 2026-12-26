@@ -1,0 +1,13 @@
+{
+  "schema": "brownie.tag-table/1",
+  "rules": [
+    {
+      "id": 10, "equals": 7, "allow": 101, "deny": 102,
+      "source": "rule accepted(tag: u8): i32 { if i32(tag) == 7 { return 1 }\nreturn 2 }"
+    },
+    {
+      "id": 20, "equals": 9, "allow": 201, "deny": 202,
+      "source": "rule blocked(tag: u8): i32 { if i32(tag) == 9 { return 0 }\nreturn 2 }"
+    }
+  ]
+}

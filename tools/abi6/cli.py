@@ -188,7 +188,7 @@ def run(args,image,proof):
 
 def main():
     parser=argparse.ArgumentParser()
-    parser.add_argument("--version",action="version",version="Brownie C 4.6.0 ABI 6 Fuel 5")
+    parser.add_argument("--version",action="version",version="Brownie C 4.7.0 ABI 6 Fuel 5")
     cmds=parser.add_subparsers(required=True,dest="cmd")
     for op in ("migrate","run"):
         sub=cmds.add_parser(op)
@@ -213,6 +213,7 @@ def main():
             sub.add_argument("--approval",type=Path,required=True)
             sub.add_argument("--facts",type=Path,required=True)
             sub.add_argument("--hex")
+            sub.add_argument("--sequential",action="store_true",help="disable the approved tag index")
     review=cmds.add_parser("policy-review")
     review.add_argument("baseline",type=Path)
     review.add_argument("candidate",type=Path)

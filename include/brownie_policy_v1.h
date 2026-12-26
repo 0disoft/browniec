@@ -111,6 +111,48 @@ typedef struct {
     uint32_t (*changes)(const bp_session *,const bp_session *,uint32_t *mask);
 } bp_review_api;
 uint32_t bc_get_review_v1(uint32_t,size_t,bp_review_api *);
+
+/* Closed single-u8 vote tables. An equality hint is never a proof.
+   BP_ALWAYS keeps a rule on the mandatory scalar path. */
+#define BP_TAGS 256
+#define BP_ALWAYS 256
+typedef struct bt_image bt_image;
+typedef struct bt_plan bt_plan;
+typedef struct {
+    uint32_t id,equals,allow,deny;
+    const uint8_t *source;
+    size_t bytes;
+} bt_rule;
+typedef struct {
+    char digest[64];
+    uint64_t fuel,memory,image,index_bytes,cert_fuel;
+    uint32_t count,culprit;
+} bt_proof;
+typedef struct {
+    char digest[64];
+    uint64_t generation,fuel,memory,image,cert_fuel,deadline_ms;
+    uint32_t details,indexed;
+} bt_grant;
+typedef struct { bc6_output decision; uint32_t winner; } bt_result;
+typedef struct {
+    uint64_t generation,spent;
+    uint32_t produced,completed,node,known,details,truncated,skipped;
+    bp_trace stop,trace[BP_TAGS];
+    char failure[65];
+} bt_report;
+typedef struct {
+    uint32_t version,size;
+    uint32_t (*compile)(const bt_rule *,size_t,bt_image **,bt_proof *);
+    uint32_t (*approve)(bt_image *,const bt_grant *,bt_plan **);
+    /* One call per snapshot. The caller holds the plan throughout the call
+       and supplies disjoint, eight-byte aligned workspace for each thread. */
+    uint32_t (*run)(bt_plan *,uint64_t generation,uint32_t tag,uint32_t indexed,
+                    uint64_t vm_ceiling,void *,size_t,bt_result *,bt_report *);
+    uint32_t (*revoke)(bt_plan *);
+    void (*drop_plan)(bt_plan *);
+    void (*drop_image)(bt_image *);
+} bt_api;
+uint32_t bc_get_tag_table_v1(uint32_t,size_t,bt_api *);
 #ifdef __cplusplus
 }
 #endif
