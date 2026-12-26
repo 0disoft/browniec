@@ -1,11 +1,11 @@
 // @ts-check
 
-const arrowDirections = {
-	ArrowDown: 'down',
-	ArrowLeft: 'left',
-	ArrowRight: 'right',
-	ArrowUp: 'up',
-};
+const arrowDirections = new Map([
+	['ArrowDown', 'down'],
+	['ArrowLeft', 'left'],
+	['ArrowRight', 'right'],
+	['ArrowUp', 'up'],
+]);
 
 const focusableSelector = [
 	'a[href]',
@@ -42,11 +42,11 @@ const widgetScopeSelector = [
 	'[data-pagefind-ui]',
 ].join(',');
 
-const getFocusableElements = () =>
-	Array.from(document.querySelectorAll(focusableSelector)).filter(
-		/** @param {Element} element */
-		(element) => {
-			if (!(element instanceof HTMLElement)) return false;
+/** @param {ParentNode} root */
+const getFocusableElements = (root) =>
+	Array.from(root.querySelectorAll(focusableSelector))
+		.filter((element) => element instanceof HTMLElement)
+		.filter((element) => {
 			if (element.matches('[disabled], [aria-disabled="true"]')) return false;
 			if (element.closest('[hidden], [inert], [aria-hidden="true"]')) return false;
 
@@ -55,8 +55,7 @@ const getFocusableElements = () =>
 
 			const rect = element.getBoundingClientRect();
 			return rect.width > 0 && rect.height > 0;
-		}
-	);
+		});
 
 /** @param {DOMRect} rect */
 const centerOf = (rect) => ({
@@ -64,6 +63,12 @@ const centerOf = (rect) => ({
 	y: rect.top + rect.height / 2,
 });
 
+/**
+ * @param {number} firstStart
+ * @param {number} firstEnd
+ * @param {number} secondStart
+ * @param {number} secondEnd
+ */
 const rangesOverlap = (firstStart, firstEnd, secondStart, secondEnd) =>
 	Math.max(firstStart, secondStart) <= Math.min(firstEnd, secondEnd);
 
@@ -136,7 +141,8 @@ const scoreCandidate = (currentRect, candidateRect, direction) => {
 const findNextFocusableElement = (current, direction) => {
 	const currentRect = current.getBoundingClientRect();
 
-	return getFocusableElements()
+	const root = current.closest('#starlight__mobile-toc[open]') ?? document;
+	return getFocusableElements(root)
 		.filter((candidate) => candidate !== current)
 		.map((candidate) => ({
 			candidate,
@@ -149,7 +155,6 @@ const findNextFocusableElement = (current, direction) => {
 /** @param {KeyboardEvent} event */
 const shouldUseDirectionalFocus = (event) => {
 	if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false;
-	if (!(event.key in arrowDirections)) return false;
 
 	const target = event.target;
 	if (!(target instanceof HTMLElement)) return false;
@@ -165,7 +170,8 @@ document.addEventListener('keydown', (event) => {
 	const current = event.target;
 	if (!(current instanceof HTMLElement)) return;
 
-	const direction = arrowDirections[event.key];
+	const direction = arrowDirections.get(event.key);
+	if (!direction) return;
 	const next = findNextFocusableElement(current, direction);
 	if (!next) return;
 
